@@ -1,8 +1,8 @@
 # kdx
 
-A Rust implementation of the Haxial KDX protocol: a client, a tracker, and later
-a server, all compatible with the original KDX programs (Server 1.620, Client
-1.600, Tracker 1.110).
+Rust libraries for the Haxial KDX protocol, with a command-line client, a
+tracker, and later a server built on them. All work with the original KDX
+programs (Server 1.620, Client 1.600, Tracker 1.110).
 
 **New here? Read [the protocol reference](docs/protocol/README.md).** It
 describes how KDX connections work and every message on them, with the evidence
@@ -33,11 +33,19 @@ for each claim.
 | `kdx-codec` | `tokio_util::codec` framing for connections | [crates/kdx-codec/README.md](crates/kdx-codec/README.md) |
 | `kdx-client` | Async library for writing KDX clients | [crates/kdx-client/README.md](crates/kdx-client/README.md) |
 | `kdx-cli` | The `kdx` and `kdx-probe` programs | [crates/kdx-cli/README.md](crates/kdx-cli/README.md) |
-| `kdx-tracker` | The tracker program and library | [crates/kdx-tracker/README.md](crates/kdx-tracker/README.md) |
+| `kdx-tracker` | The tracker library, with its program | [crates/kdx-tracker/README.md](crates/kdx-tracker/README.md) |
 | `kdx-dissect` | The capture dissector | [crates/kdx-dissect/README.md](crates/kdx-dissect/README.md) |
 | `kdx-test-tables` | Gives the tests the challenge tables | [crates/kdx-test-tables/README.md](crates/kdx-test-tables/README.md) |
 | `kdx-server` | Empty placeholder for the server library | [crates/kdx-server/README.md](crates/kdx-server/README.md) |
 | `kdx-daemon` | Empty placeholder for the server program | [crates/kdx-daemon/README.md](crates/kdx-daemon/README.md) |
+
+The libraries are the main product: any Rust program can speak KDX with a
+dependency on the crate it needs. They hold the protocol and the behavior of the
+original programs, with defaults that match them. The programs are thin apps on
+top. They hold the product's choices, such as the front end and the packaging,
+and show how to use the libraries. `kdx-tracker`'s program is small, so it lives
+in the library's crate. Graphical clients and servers are out of scope; build
+them on the crates in their own projects.
 
 ## Documentation
 
