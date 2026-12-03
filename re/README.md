@@ -31,6 +31,12 @@ re/ghidra /work/projects KDXServer1600-Win -import /work/bin/KDXServer1600-Win/e
 re/ghidra /work/projects KDXServer0921-Mac -import "/work/bin/KDX0921.sit/extracted/*KDX0921/KDXServer Folder/KDXServer"
 re/ghidra /work/projects KDXClient0921-Mac -import "/work/bin/KDX0921.sit/extracted/*KDX0921/KDXClient"
 re/ghidra /work/projects KDXServer1000-Mac -import /work/bin/kdx-server-1000/extracted/KDXServer1000-Mac/KDXServer
+# Server 0.949's data section ends on a multiple of 0x10, and Ghidra's PEF loader then
+# puts its import block on that last byte and fails; import a copy one byte longer
+mkdir -p vendor/haxial/KDXServer0949-Mac/ghidra-input
+python3 -I -c 'import sys; d = bytearray(open(sys.argv[1], "rb").read()); d[0x4f] += 1; open(sys.argv[2], "wb").write(d)' \
+  vendor/haxial/KDXServer0949-Mac/extracted/KDXServer0949-Mac/KDXServer vendor/haxial/KDXServer0949-Mac/ghidra-input/KDXServer
+re/ghidra /work/projects KDXServer0949-Mac -import /work/bin/KDXServer0949-Mac/ghidra-input/KDXServer
 re/ghidra /work/projects KDXClient1000-Mac -import /work/bin/kdx-client-1000/extracted/KDXClient1000-Mac/KDXClient
 re/ghidra /work/projects KDXServer1600-MacUnix -import /work/bin/KDXServer1600-MacUnix/extracted/KDXServer1600-MacUnix/KDXServer.command
 # RAT 1.080 is an archive inside KDX___Haxial_Bundle.sit; unpack it first
@@ -337,6 +343,10 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `RATClient1080-Mac` | `0x10002d50` | message type → name |
 | `KDXClient0921-Mac` | `0x100013f0` | message type → name (TOC slots, 79 names) |
 | `KDXServer0921-Mac` | `0x10007e90` / `0x10007d50` | build the UDP tracker registration / its LCG XOR (the same as 1.x) |
+| `KDXServer0949-Mac` | `0x1000d280` | message type → name (113 names) |
+| `KDXServer0949-Mac` | `0x100581c0` | 0.9x handshake state machine |
+| `KDXServer0949-Mac` | `0x10057ce0` / `0x10058040` | send 0.9x HELLO / check the peer's 67-byte string, then send our HELLO |
+| `KDXServer0949-Mac` | `0x100580e0` | send the one-byte login reply (0x10 OK, 1 failed) |
 | `KDXServer1000-Mac` | `0x1000ff90` | message type → name (134 names) |
 | `KDXServer1000-Mac` | `0x1005ebe0` / `0x1005ee10` | create connection object (`%KDX`, sub-version 1, challenge table) / set receive cap |
 | `KDXServer1000-Mac` | `0x1005fcb0` | check the 1.x HELLO: version 1, and a sub-version equal to its own |
