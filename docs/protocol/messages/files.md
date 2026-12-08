@@ -79,7 +79,7 @@ Struct `FileListEntry` (dynamic):<a id="sFileListEntry"></a>
 | 0x36 | 1 | `u8` | `kind_len` |  |
 | 0x37 | 1 | `u8` | `ignored_37` |  |
 | 0x38 | `name_len` | `str` | `name` |  |
-|  | `kind_len` | `str` | `kind` | Empty for folders. `exttype/bin` for a `.bin` file, as in [413 Download File (R)](#m413). |
+|  | `kind_len` | `str` | `kind` | Empty for folders. `exttype/bin` for a `.bin` file, as in [413 Download File (R)](#m413). Also empty in 401 for `upload.txt`, and for `upload2.txt` after the rename, while [410 File/Folder Info](#m410) and 413 say `text/plain`, the kind that its [415 Upload File](#m415) gave. <!-- [O `captures/linux-files.pcapng` frames 45, 56, 68, 82, 87, 93] --> So the server probably keeps the kind with the file, and does not always fill this field. <!-- [I] --> |
 |  | pad4 | `u8[]` | `padding` | Uninitialized. <!-- [O] --> |
 
 In `captures/kdx-cli.pcapng`, a 600000-byte `cli-big.bin` is listed with size
@@ -410,7 +410,7 @@ Struct `UploadReply` (24 bytes):<a id="sUploadReply"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u64` | `data_offset` | From a partial upload. The server resumes at this value, rounded down to a multiple of 0x1000. |
+| 0x00 | 8 | `u64` | `data_offset` | From a partial upload: probably the size of the partial on disk, which the server resumes from, and not the bytes the client sent. The partial is probably kept as `<name>.prt` in the folder, where [401 File List](#m401) shows it, and written in large chunks. <!-- [I] --> |
 | 0x08 | 8 | `u64` | `rsrc_offset` | Always all ones. Resource forks do not resume. |
 | 0x10 | 8 | `u8[8]` | `ignored` | 0 as sent. |
 
