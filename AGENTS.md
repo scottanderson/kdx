@@ -152,6 +152,9 @@ approved.
   that trailer from the branch's commits, so each of those commits must
   carry its own. Set the title and description after opening the PR, so any
   footer the tooling adds is removed. Leave out attribution footers.
+- If a pull request needs another one merged first, link it in the
+  description, as in `Depends on #90`. Don't describe the rest of a stack,
+  and don't link pull requests in forks.
 
 ## Agent skills
 
