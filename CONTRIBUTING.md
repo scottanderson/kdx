@@ -70,6 +70,11 @@ Make small commits that each build and pass the checks. Write the subject as
 a short imperative sentence, and put the reasons in the body. Put a doc
 update in the same commit as the work it describes.
 
+Pull requests are squash merged, and the description becomes the commit body.
+Write it as prose that gives the reasons, and don't hard wrap it. If the pull
+request needs another one merged first, link it, as in `Depends on #90`, but
+don't describe the rest of the stack.
+
 ## Backlog
 
 Open work is tracked as markdown under `.scratch/`; see
