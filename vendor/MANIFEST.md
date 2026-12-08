@@ -15,8 +15,10 @@ byte-identical to `NetFone1400-Mac.sit`. From late 2004, the `NetFone-*` and
 Organizer.
 
 A few builds that Wayback does not have come from other archives: Info-Mac
-(`archive.info-mac.org`), the Tucows mirror on archive.org, and Macintosh
-Repository. Their rows give a URL in place of a Wayback timestamp.
+(`archive.info-mac.org`), the Tucows mirror on archive.org, a magazine's cover
+CD on archive.org, and Macintosh Repository. Their rows give a URL in place of
+a Wayback timestamp. One build survives only on a Hotline server; see
+[KDX Server 0.949](#kdx-server-0949).
 
 Treat everything here as untrusted, 20-year-old closed-source code. **Never run
 it on the host.** Run it only through `lab/kdx-lab` (see `lab/README.md`).
@@ -123,6 +125,8 @@ still verifies and unpacks the archive.
 | haxial-textedit-141.hqx | TextEdit 1.410, Mac (Info-Mac) | https://archive.info-mac.org/text/haxial-textedit-141.hqx | 2f291f027b14f74022a5789ec281204a46d6a2dc6daf5c0610c4f80616e5660c |
 | haxialtextedit.sit | TextEdit 1.420, Mac (Tucows) | https://archive.org/download/tucows_269348_Haxial_TextEdit/haxialtextedit.sit | 17094890d571c53d48b341d8cd641733715f50f2ed1f903638564366508493c4 |
 | haxialworldclock.sit | WorldClock 1.210, Mac (Tucows) | https://archive.org/download/tucows_269341_Haxial_WorldClock/haxialworldclock.sit | 3b07bbd265ac96917cf1705b2e9ace3b482a68fabbef95937710321957e1372d |
+| HNetFone-Win.zip | NetFone 1.221, Win32 (APC cover CD, December 2002; unpacks to `NetFone1221-Win/`) | https://archive.org/download/APC1202/Disc%201/APC1202DISC1.ISO/features/netphone/files/HNetFone-Win.zip | 67c187065dbf73f7f3213002295364a1e0fe23d1d4d63c72a77fc594a73f1525 |
+| HNetFone.sit | NetFone 1.221, Mac PEF (APC cover CD, December 2002; unpacks to `NetFone1221-Mac/`) | https://archive.org/download/APC1202/Disc%201/APC1202DISC1.ISO/features/netphone/files/HNetFone.sit | ebca329fbeb962c1b25736973025af1e279472ad100f67f0061de247ef284c36 |
 | KDX___Haxial_Bundle.sit | A user's bundle of Mac builds, with RemoteAdminTool 1.080 (see below) | https://www.macintoshrepository.org/8216-kdx-haxial-bundle-macos-9-and-mac-osx-ppc- | 6648c9c3328ecb34f1bf7a51a5435572a6f913653b3a29a0becb8d56ddfc081f |
 
 URL pattern:
@@ -148,12 +152,18 @@ named Benchmark, Calculator, FontEdit, Hash, Launcher, LogView (1.120, though
 the folder says 100), NetFone, Organizer, SoundListEdit, TextEdit, WorldClock,
 xyzzy, and Tracker have the same data forks as the builds above.
 
+The Hotline server MacDomain (62.116.228.143:5500) holds the same user's
+repacks in `/Internet & Intranet/KDX & Haxial Apps `, and their programs have
+the same data forks as the bundle's. It is a second source for ColorSchemeEdit
+1.00 and IconListEdit 1.01.
+
 Builds that are lost: the directory listings on `haxial.com` and `haxial.net`
 (2001 to 2009) name 498 files, but Wayback has no successful capture of most of
 them. The missing builds include:
 
-- Client and Server 0.933 to 0.990, 1.000 for Windows, 1.100, 1.110 (except
-  Client 1.110 for Windows), 1.200, and 1.230, and Client 1.300. Info-Mac
+- Client and Server 0.933 to 0.990 (except Server 0.949 for Mac), 1.000 for
+  Windows, 1.100, 1.110 (except Client 1.110 for Windows), 1.200, and 1.230,
+  and Client 1.300. Info-Mac
   digests also name Client and Server 0.925 to 0.938 for Mac.
 - Linux Client betas 1 to 3, and the Linux betas `KDXServer-lnx-b2.zip` and
   `KDXTrackerServ-lnx-b2.zip`.
@@ -162,9 +172,12 @@ them. The missing builds include:
   Haxial sold it as a separate program in 2002 and 2003. From late 2004, its
   download links served the KDX client, which probably took over its
   features.
-- NetFone 0.900 to 1.300, and 1.400 for Windows. From late 2004, its download
-  links also served the KDX client, and Haxial's NetFone page told users to
-  use KDX as an Internet telephone.
+- NetFone 0.900 to 1.300 (except 1.221), and 1.400 for Windows. From late
+  2004, its download links also served the KDX client, and Haxial's NetFone
+  page told users to use KDX as an Internet telephone. The Hotline server Major
+  Mac Backup (50.65.99.228, ports 1111 and 7777) lists `NetFone1100 os9.sit`,
+  314097 bytes, in `/MMB/ •  MMB DATABASE/ √ Backups OS X/NetFone`, but its
+  guests cannot download.
 - ColorSchemeEdit, IconListEdit, the ColorSchemes and IconLists packs, and the
   older builds of the other programs.
 - The Haxial Compiler (KRE) alphas a15 to a22 and 0.23 to 0.25 (2008), for
@@ -178,6 +191,22 @@ on Haxial's server, so treat it as unverified. The Linux binaries are stripped,
 dynamically linked against `libstdc++.so.5`, and store UI text as Pascal
 (length-prefixed) strings. The server's default port appears to be 10700
 (`setport 10700` usage text).
+
+## KDX Server 0.949
+
+Server 0.949 for Mac (17 Apr 2003, a beta) is on no archive site. The
+Hotline server Bob Kiwi's House (73.163.202.118:5500) has it as loose files in
+`/Classic Mac Networking/KDXServer0949-Mac`: `KDXServer`, `Readme`, and
+`Haxial Website.url`. A Hotline download gives each file's data fork and
+resource fork, so `vendor/fetch` cannot get it. Put the forks as `unar` would
+unpack them, in `vendor/haxial/KDXServer0949-Mac/extracted/KDXServer0949-Mac/`:
+
+| File | Fork | Size | SHA-256 |
+|---|---|---|---|
+| `KDXServer` | data (PEF) | 521273 | 7f61a62ea8633025429ab6a44a8d6e09a3d2460e38aa50c0ca4e7285714a3ef9 |
+| `KDXServer.rsrc` | resource | 49402 | ffb0368a1cbf5dfa161542ed6d4834c181d4813f2aba9b06845bf07492c884df |
+
+Its About box says "KDX Server 0.949", and its `Readme` calls it a beta.
 
 ## Lab binaries
 

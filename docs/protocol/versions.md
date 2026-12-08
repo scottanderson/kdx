@@ -21,6 +21,7 @@ verified on the wire.
 |---|---|---|---|
 | 0.915 to 0.921 | 2001 | The [0.9x handshake](handshake.md#version-09x) | Mac |
 | 0.920 | 2001 | Trackers, server settings, and the greeting | Mac |
+| 0.949 | 17 Apr 2003 | The last build with the 0.9x handshake | Mac (server) |
 | 0.950 | 7 Jun 2003 | "Security enhancements"; not compatible with older builds | none |
 | 0.951 | 18 Jun 2003 | Get Server Info, and an option to send file transfers without encryption | none |
 | 0.990 | 8 Aug 2003 | Folder uploads, Change Own Password, the Can Login privilege | none |
@@ -107,9 +108,50 @@ two differences: <!-- [S tracker `FUN_10000b30`, tracker `FUN_100005f0`, tracker
 The version history says that 0.950 made "security enhancements to the KDX
 protocol", and that it cannot connect to an older server or tracker. TrackerServ
 0.909 was "updated to new protocol", for Client 0.950. <!-- [I] Haxial's version
-history in vendor/refs --> No build from 0.950 to 0.990 is known. RAT 1.080,
-from May 2003, still uses the 0.9x handshake, and 1.000, from August 2003, has
-the 1.x handshake. So the 1.x handshake probably came in 0.950. <!-- [I] -->
+history in vendor/refs --> No build from 0.950 to 0.990 is known.
+
+Server 0.949, the release just before 0.950, still has the 0.9x handshake. It
+sends the `%TXP` [0.9x hello](handshake.md#sHello09x), checks the peer's
+67-byte string, and answers a login with the one-byte reply, as Server 0.921
+does. It has no challenge table and no use of the XOR stream's constant 0x4878,
+which Server 1.000 uses 9 times. <!-- [S server `FUN_100581c0`,
+`FUN_10057ce0`, `FUN_10058040`, `FUN_100580e0`] --> RAT 1.080, from May 2003,
+also still uses the 0.9x handshake, and 1.000, from August 2003, has the 1.x
+handshake. So the 1.x handshake most likely came in 0.950, with the security
+enhancements. <!-- [I] -->
+
+Server 0.949 names 113 message types: the 79 of Client 0.921, and 34 more.
+<!-- [S server `FUN_1000d280`] -->
+
+- 107 to 111: the greeting, ping, and away.
+- 140 to 143: the connection monitor.
+- 154 and 155: broadcasts.
+- 180 to 190: the server history.
+- 418, 419, and 450 to 453: resumed uploads, speed limits, catalogs, and
+  search.
+- 514 and 515: account notices.
+- 710 to 713: tracker settings.
+
+Only 106 has a new name, [106 Server Icon](messages/session.md#m106). Server
+0.949 does not have these types of 1.000:
+
+- 113 and 114: extra server info.
+- 174, 175, and 191: shutdown, upgrade, and failed logins.
+- 420 and 421: launch and empty trash.
+- 550 and 551: Change Own Password.
+- 800 to 804 and 900 to 905: RAT's processes and view display.
+
+These names change between 0.949 and 1.000:
+
+| Type | 0.949 name | 1.000 name |
+|---:|---|---|
+| 110 | Set Away | [110 Set Mini User Icon](messages/session.md#m110) |
+| 111 | User Away | [111 Mini User Icon Changed](messages/session.md#m111) |
+| 607 to 614 | the 0.921 news names | [607 Get News Messages](messages/news.md#m607) to [614 News Message Deleted](messages/news.md#m614) |
+
+So the news types of 1.000 probably came in 0.950 too, with its many
+newsgroups, and the away types became the mini icons between 0.950 and 1.000.
+<!-- [I] -->
 
 ## 1.000
 <!-- [S server `FUN_10006d50`, `FUN_1005ebe0`, `FUN_1005ee10`, `FUN_1005fcb0`,
