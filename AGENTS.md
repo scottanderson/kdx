@@ -155,13 +155,15 @@ approved.
 - End each commit message with a `Co-Authored-By:` line naming the AI model
   that wrote it, such as
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- Pull requests are squash merged, and the PR description becomes the
-  commit body. Write it as a commit body: prose that gives the reasons,
-  with no headings and no `Co-Authored-By:` line. Don't hard wrap it; GitHub
-  wraps it when it builds the commit. GitHub copies
-  that trailer from the branch's commits, so each of those commits must
-  carry its own. Set the title and description after opening the PR, so any
-  footer the tooling adds is removed. Leave out attribution footers.
+- Pull requests are squash merged, and the PR description becomes the commit
+  body. Write it as a commit body: prose that gives the reasons, with no
+  headings and no `Co-Authored-By:` line. GitHub copies that trailer from the
+  branch's commits, so each of those commits must carry its own. Use Markdown
+  that still reads well as plain text, such as backticks around code, paths, and
+  values, and a list for separate points. Avoid tables and HTML. Don't hard wrap
+  the description; GitHub wraps it when it builds the commit. Set the title and
+  description after opening or updating the PR, so any footer the tooling adds
+  is removed. Leave out attribution footers.
 - If a pull request needs another one merged first, link it in the
   description, as in `Depends on #90`. Don't describe the rest of a stack,
   and don't link pull requests in forks.
