@@ -115,7 +115,7 @@ If the status is not OK, `auth` is all zeros, except the key word, which is
 `peer_nonce[4..8] XOR 0x201f7790`. <!-- [S `FUN_0808751c`] --> Server 1.620
 answers a wrong password this way with status `1` and a zero response. <!-- [O
 `captures/linux-first-connect.pcapng` frame 13] --> It then closes the
-connection, as the note of the capture records.
+connection. <!-- [O `captures/linux-first-connect.pcapng` frame 14] -->
 
 This computation gives both proofs in the capture exactly: <!-- [O] -->
 
