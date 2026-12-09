@@ -68,7 +68,7 @@ window, and send input back. They have little else in common: <!-- [S] -->
 | Peer | a KDX server, on a transfer connection to its port | any program that answers `%HGC` on port 10900 |
 | Access | privileges 66 and 67. [902 View Display Params](messages/view-display.md#m902) says if input is allowed. | the GConsole login |
 | Size | in each [903 View Display Update](messages/view-display.md#m903). A new size allocates a new frame buffer. | once, in [4000 Open Window](messages/gconsole.md#m4000) |
-| Picture | the server's whole screen as RGB555 pixels, compared with the last frame, and compressed with runs and two-color codes | draw records into objects: fills, gradients, lines, polygons, text, and copies. Colors are u32, with a transparency byte. |
+| Picture | the server's whole screen as RGB555 pixels, compressed against the last frame with runs and two-color codes | draw records into objects: fills, gradients, lines, polygons, text, and copies, in u32 colors |
 | Updates | on a timer every 1500 ms, and less than 100 ms after a click or key | whenever the peer sends [4001 Draw](messages/gconsole.md#m4001) |
 | Mouse | [904 View Display Mouse](messages/view-display.md#m904): kinds 1 down, 2 up, 3 move, 4 wheel | [4201 Mouse](messages/gconsole.md#m4201): kinds 5 down, 6 up, 10 wheel, and no moves |
 | Keyboard | [905 View Display Keyboard](messages/view-display.md#m905): kinds 1, 2, 3 | [4200 Key](messages/gconsole.md#m4200): kinds 1, 2, 3 |

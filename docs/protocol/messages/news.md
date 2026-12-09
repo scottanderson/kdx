@@ -5,7 +5,9 @@ For hex and field notation, see [Conventions](../README.md#conventions).
 Message types 600 to 614 manage newsgroups and their messages.
 
 ## <a id="m600"></a>600 Create Newsgroup
-Initiator: Client. Privilege: Create/Modify Newsgroups (73). <!-- [S `FUN_0805c8f8`, client `FUN_08089034`; O `captures/linux-accounts-news.pcapng` frames 58 to 63] -->
+Initiator: Client. Privilege: Create/Modify Newsgroups (73).
+<!-- [S `FUN_0805c8f8`, client `FUN_08089034`;
+O `captures/linux-accounts-news.pcapng` frames 58 to 63] -->
 
 The client makes or changes a group, and then loads the list again:
 
@@ -66,7 +68,9 @@ moves the oldest ones into a file under `News Archives`, named for the
 group. <!-- [S `FUN_0805ed88`] -->
 
 ## <a id="m601"></a>601 Delete Newsgroup
-Initiator: Client. Privilege: Create/Modify Newsgroups (73). <!-- [S `FUN_0805caf4`; O `captures/linux-accounts-news.pcapng` frames 81 to 84] -->
+Initiator: Client. Privilege: Create/Modify Newsgroups (73).
+<!-- [S `FUN_0805caf4`;
+O `captures/linux-accounts-news.pcapng` frames 81 to 84] -->
 
 If it succeeds, the reply is [1 Status](status.md#m1):
 
@@ -130,7 +134,9 @@ Struct `NewsgroupInfoReply` (dynamic):<a id="sNewsgroupInfoReply"></a>
 and post class bitmaps. <!-- [S] -->
 
 ## <a id="m604"></a>604 Set Newsgroup
-Initiator: Client. Privilege: Create/Modify Newsgroups (73). <!-- [S `FUN_0805ce60`; O `captures/linux-accounts-news.pcapng` frames 71 to 74] -->
+Initiator: Client. Privilege: Create/Modify Newsgroups (73).
+<!-- [S `FUN_0805ce60`;
+O `captures/linux-accounts-news.pcapng` frames 71 to 74] -->
 
 The request is a [603 Newsgroup Info](#m603) record, with the group ID at 0x00.
 
@@ -145,7 +151,8 @@ renames group 2 to `Lab Group`, with the description `edited description` and
 archive size 0x32. It is 91 bytes, with no padding. <!-- [O] -->
 
 ## <a id="m605"></a>605 Get Newsgroup List
-Initiator: Client. Privilege: View News (70). <!-- [S `FUN_0805d038`; O `captures/linux-accounts-news.pcapng` frame 55] -->
+Initiator: Client. Privilege: View News (70).
+<!-- [S `FUN_0805d038`; O `captures/linux-accounts-news.pcapng` frame 55] -->
 
 The newsgroup list is one request and one reply:
 

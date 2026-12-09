@@ -127,7 +127,9 @@ Struct `UserInfo` (dynamic):<a id="sUserInfo"></a>
 |  | pad4 | `u8[]` | `padding` | Uninitialized. |
 
 ## <a id="m154"></a>154 Send Broadcast Message
-Initiator: Client. Privilege: Broadcast (33). <!-- [S `FUN_0804d1a8`; O `captures/linux-chat-admin.pcapng` frames 129, 130, 132] -->
+Initiator: Client. Privilege: Broadcast (33).
+<!-- [S `FUN_0804d1a8`;
+O `captures/linux-chat-admin.pcapng` frames 129, 130, 132] -->
 
 Everyone receives the broadcast, the sender too:
 
@@ -202,8 +204,11 @@ Struct `ServerSettings` (dynamic):<a id="sServerSettings"></a>
 | 0x08 | 2 | `u16` | `version` | 1 |
 | 0x0a | 2 | `u8[2]` | `ignored` |  |
 | 0x0c | 88 | [`ServerSettingsSection`](#sServerSettingsSection)`[11]` | `sections` | Probably 11 entries. <!-- [I] --> |
-| 0x64 | 12 | `u8[12]` | `value_64` | `01 01 01 01 00 01 00 02 00 00 00 00` in a 171. In a [172 Set Server Settings](#m172), 0x6b is 0, and so is 0x69 if the icon is absent. |
+| 0x64 | 12 | `u8[12]` | `value_64` | `01 01 01 01 00 01 00 02 00 00 00 00` in a 171; see below for a 172. |
 | 0x70 | rest | `u8[]` | `body` | The sections, at the offsets in the table. Entry 0 is a `ServerSettingsMain`. |
+
+In a [172 Set Server Settings](#m172), byte 0x6b is 0, and so is byte 0x69 if
+the icon is absent.
 
 Struct `ServerSettingsSection` (8 bytes):<a id="sServerSettingsSection"></a>
 

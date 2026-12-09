@@ -23,6 +23,7 @@ their archive, whose name has no version or puts it last. The program
 inside each project keeps its original file name, such as `KDXServer.lexe`,
 and is the `-process` argument.
 
+<!-- nowrap -->
 ```sh
 # import + auto-analyze (done once per binary; ~1 min)
 re/ghidra /work/projects KDXServer1620-Lnx -import /work/bin/KDXServer1620-Lnx/extracted/KDXServer1620-Lnx/KDXServer.lexe
@@ -124,6 +125,7 @@ Cloud sessions may have no Docker daemon. If GitHub release downloads work,
 the official release is simplest: it ships a glibc decompiler, so only
 PyGhidra needs installing.
 
+<!-- nowrap -->
 ```sh
 curl -fsSLO https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip
 unzip -q ghidra_12.1.4_PUBLIC_20260921.zip && mv ghidra_12.1.4_PUBLIC /opt/ghidra
@@ -154,6 +156,7 @@ takes the same arguments, links the same `/work` paths, and runs Ghidra
 under `unshare -n` so it has no network. `GHIDRA_HOME` and
 `PYGHIDRA_PYTHON` override the `/opt` paths above.
 
+<!-- nowrap -->
 ```sh
 re/ghidra-native /work/projects KDXServer1620-Lnx -import /work/bin/KDXServer1620-Lnx/extracted/KDXServer1620-Lnx/KDXServer.lexe
 ```
@@ -207,7 +210,7 @@ Message types the protocol reference does not cover yet are listed in
 | `0x080969f8` / `0x08069880` / `0x08096b4c` | file path: decode / validate / join to a host path |
 | `0x0804ef00` / `0x0804f8d0` | [422 Volume Info](../docs/protocol/messages/files.md#m422) builder (editable bits `caps & 2 \| 1`) / [423 Set Volume Info](../docs/protocol/messages/files.md#m423) handler |
 | `0x08096780` / `0x08096530` / `0x08094e6c` | Linux volume stubs: capabilities (0x39) / rename (throws 0x10005) / set comments (empty) |
-| `0x08052194` / `0x0805234c` | transfer connection: dispatcher ([400 Get File List](../docs/protocol/messages/files.md#m400), [402 Create Folder](../docs/protocol/messages/files.md#m402), [412 Download File](../docs/protocol/messages/files.md#m412), [415 Upload File](../docs/protocol/messages/files.md#m415), [900 Open View Display](../docs/protocol/messages/view-display.md#m900), [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904), [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905)) / read loop that switches to streaming |
+| `0x08052194` / `0x0805234c` | transfer connection: dispatcher / read loop that switches to streaming. The dispatcher handles:<br>[400 Get File List](../docs/protocol/messages/files.md#m400)<br>[402 Create Folder](../docs/protocol/messages/files.md#m402)<br>[412 Download File](../docs/protocol/messages/files.md#m412)<br>[415 Upload File](../docs/protocol/messages/files.md#m415)<br>[900 Open View Display](../docs/protocol/messages/view-display.md#m900)<br>[904 View Display Mouse](../docs/protocol/messages/view-display.md#m904)<br>[905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) |
 | `0x08050984` / `0x080512b4` | [412 Download File](../docs/protocol/messages/files.md#m412): request / data stream |
 | `0x08051750` / `0x08051dec` | [415 Upload File](../docs/protocol/messages/files.md#m415): request / data stream |
 | `0x08094558` / `0x080945e0` | file: 64-bit fork size (`stat64`) / read a chunk at a 64-bit offset (`lseek64`) |
@@ -217,7 +220,7 @@ Message types the protocol reference does not cover yet are listed in
 | `0x080553c8` | [504 Set Account Class](../docs/protocol/messages/accounts.md#m504): stores privileges, flood limit, speed limit, color, and strings |
 | `0x0805572c` | [506 Account Class List](../docs/protocol/messages/accounts.md#m506) encoder: name only, zeros elsewhere |
 | `0x08066a90` | is the key the empty password's key |
-| `0x0805c0f0` / `0x0805c344` / `0x0805c498` | [900 Open View Display](../docs/protocol/messages/view-display.md#m900) (replies [902 View Display Params](../docs/protocol/messages/view-display.md#m902), [903 View Display Update](../docs/protocol/messages/view-display.md#m903)) / [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904) mouse / [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) keyboard |
+| `0x0805c0f0` / `0x0805c344` / `0x0805c498` | [900 Open View Display](../docs/protocol/messages/view-display.md#m900), answered with [902 View Display Params](../docs/protocol/messages/view-display.md#m902) and [903 View Display Update](../docs/protocol/messages/view-display.md#m903)<br>/ [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904)<br>/ [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) |
 | `0x0805bb54` / `0x0805ba44` / `0x0805c5bc` | view display: grab and diff the screen, send [903 View Display Update](../docs/protocol/messages/view-display.md#m903) / run encoder / two-color encoder |
 | `0x0804fc40` | per-request flood counter: warnings, then a 2-hour ban |
 | `0x0804b7c8` | timer: license reminder ([155 Rcv Broadcast Message](../docs/protocol/messages/administration.md#m155)) to users whose [118 (unnamed)](../docs/protocol/messages/session.md#m118) value was 0 |
@@ -264,7 +267,7 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x080ec058` / `0x080ec280` / `0x080ea768` | challenge table: pick our challenge / answer the peer's / check the peer's response |
 | `KDXClientBETA5-Lnx` | `0x08094be8` / `0x08095ac4` | GConsole: handle [4000 Open Window](../docs/protocol/messages/gconsole.md#m4000) / [4001 Draw](../docs/protocol/messages/gconsole.md#m4001) draw records |
 | `KDXClientBETA5-Lnx` | `0x0809607c` / `0x08096188` | GConsole: send [4200 Key](../docs/protocol/messages/gconsole.md#m4200) / [4201 Mouse](../docs/protocol/messages/gconsole.md#m4201) |
-| `KDXClientBETA5-Lnx` | `0x08069578` | tracker connection: sends [700 Get Tracker Group List](../docs/protocol/messages/tracker.md#m700), dispatches [1 Status](../docs/protocol/messages/status.md#m1), [107 Server Greeting](../docs/protocol/messages/session.md#m107), [116 Your Address](../docs/protocol/messages/session.md#m116), [701 Tracker Group List](../docs/protocol/messages/tracker.md#m701), [703 Tracker Server List](../docs/protocol/messages/tracker.md#m703), [711 TrackerServ Settings Info](../docs/protocol/messages/tracker.md#m711), [713 Set TrackerServ Settings Done](../docs/protocol/messages/tracker.md#m713), [721 TrackerServ Statistics](../docs/protocol/messages/tracker.md#m721) |
+| `KDXClientBETA5-Lnx` | `0x08069578` | tracker connection: sends [700 Get Tracker Group List](../docs/protocol/messages/tracker.md#m700)<br>dispatches:<br>[1 Status](../docs/protocol/messages/status.md#m1)<br>[107 Server Greeting](../docs/protocol/messages/session.md#m107)<br>[116 Your Address](../docs/protocol/messages/session.md#m116)<br>[701 Tracker Group List](../docs/protocol/messages/tracker.md#m701)<br>[703 Tracker Server List](../docs/protocol/messages/tracker.md#m703)<br>[711 TrackerServ Settings Info](../docs/protocol/messages/tracker.md#m711)<br>[713 Set TrackerServ Settings Done](../docs/protocol/messages/tracker.md#m713)<br>[721 TrackerServ Statistics](../docs/protocol/messages/tracker.md#m721) |
 | `KDXClientBETA5-Lnx` | `0x08068bcc` / `0x08068da0` / `0x08069ac4` | [701 Tracker Group List](../docs/protocol/messages/tracker.md#m701) handler / [703 Tracker Server List](../docs/protocol/messages/tracker.md#m703) handler / send [702 Get Tracker Server List](../docs/protocol/messages/tracker.md#m702) |
 | `KDXClient1600-Win` | `0x0046d0b0` / `0x0046d430` | create connection object / set its payload limit |
 | `KDXClient1600-Win` | `0x0046e860` / `0x0046ed70` | session: receive and validate header (0x40075 if over the limit) / send header only |
@@ -277,7 +280,7 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXServer1600-Win` | `0x00418d60` | view display timer: grab again every 1500 ms |
 | `KDXServer1600-Win` | `0x0041ffd0` | grab the primary screen: `BitBlt` from the desktop window into a 24-bit DIB |
 | `KDXServer1600-Win` | `0x00420270` / `0x00420380` | inject a mouse event (`mouse_event`) / a key (`keybd_event`, through the key code table at `0x0047fe98`) |
-| `KDXTrackerServ1110-Lnx` | `0x0804b378` | TCP message dispatcher: [115 Get My Address](../docs/protocol/messages/session.md#m115), [700 Get Tracker Group List](../docs/protocol/messages/tracker.md#m700), [702 Get Tracker Server List](../docs/protocol/messages/tracker.md#m702), [710 Get TrackerServ Settings](../docs/protocol/messages/tracker.md#m710), [712 Set TrackerServ Settings](../docs/protocol/messages/tracker.md#m712), [720 Get TrackerServ Statistics](../docs/protocol/messages/tracker.md#m720) |
+| `KDXTrackerServ1110-Lnx` | `0x0804b378` | TCP message dispatcher:<br>[115 Get My Address](../docs/protocol/messages/session.md#m115)<br>[700 Get Tracker Group List](../docs/protocol/messages/tracker.md#m700)<br>[702 Get Tracker Server List](../docs/protocol/messages/tracker.md#m702)<br>[710 Get TrackerServ Settings](../docs/protocol/messages/tracker.md#m710)<br>[712 Set TrackerServ Settings](../docs/protocol/messages/tracker.md#m712)<br>[720 Get TrackerServ Statistics](../docs/protocol/messages/tracker.md#m720) |
 | `KDXTrackerServ1110-Lnx` | `0x0804bd9c` | TCP accept: connection with `%KDX`, sub-version 0x30, story table; 5 per IP |
 | `KDXTrackerServ1110-Lnx` | `0x0804bb78` / `0x0804bb4c` | login callback (guest or admin) / version callback |
 | `KDXTrackerServ1110-Lnx` | `0x0804bbf8` | session read loop: sends [107 Server Greeting](../docs/protocol/messages/session.md#m107), calls the dispatcher, drops idle connections |

@@ -56,7 +56,7 @@ Struct `DrawRecord` (dynamic):<a id="sDrawRecord"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `body_len` |  |
-| 0x04 | `body_len` | `u8[]` | `body` | The length is the low 22 bits of `body_len`, and the top 10 bits are the kind. The table below gives the layout of each kind. |
+| 0x04 | `body_len` | `u8[]` | `body` | Its length is the low 22 bits of `body_len`, and its kind the top 10 bits; see the kinds below. |
 |  | pad4 | `u8[]` | `padding` | Padding to a multiple of 4. Keep it as received. |
 
 A color is a u32: a transparency byte, then red, green, and blue. A transparency
@@ -69,7 +69,7 @@ and bottom edges. The table shows what each kind drew in frame 14: <!-- [O] -->
 
 | Kind | Body | Drew |
 |---:|---|---|
-| 2 | Create: a rect (left, top, right, bottom) at 0x00 in the window, the ID at 0x0c, flags at 0x0e (0x8 shows the object), and the object type at 0x12. The only known type is 1, an off-screen image. At least 0x14 bytes. | an object, shown with flags 8 and type 1 <!-- [S `FUN_08094d50`] --> |
+| 2 | Create: rect at 0x00, ID at 0x0c, flags at 0x0e, type at 0x12; see below | an object, shown with flags 8 and type 1 <!-- [S `FUN_08094d50`] --> |
 | 3 | Delete. | removed object 3 and its drawing <!-- [S `FUN_08094f2c`] --> |
 | 4 | Move: x and y at 0x02, in the window. | moved object 2 <!-- [S `FUN_08094fb8`] --> |
 | 100 | u16 at 0x02, rect at 0x04, color at 0x0c | a filled rect. 0, 1, and 2 at 0x02 drew the same. <!-- [S `FUN_08095058`] --> |
@@ -81,6 +81,10 @@ and bottom edges. The table shows what each kind drew in frame 14: <!-- [O] -->
 | 107 | u16 at 0x02, color at 0x04, point at 0x08, three or more points from 0x0c | a filled polygon. The point at 0x08 was (0, 0). <!-- [S `FUN_080956a0`] --> |
 | 108 | u16 at 0x02, point at 0x04, color at 0x08 | a flood fill of the area of the same color around the point <!-- [S `FUN_08095904`] --> |
 | 109 | u16 at 0x02, destination point at 0x04, source point at 0x08, u16 width and height at 0x0c | a copy within the object <!-- [S `FUN_080959a4`] --> |
+
+Kind 2 creates an object. Its rect (left, top, right, bottom) is in the window.
+Flag 0x8 shows the object. The only known type is 1, an off-screen image. The
+body is at least 0x14 bytes. <!-- [S `FUN_08094d50`] -->
 
 The client sends back two 16-byte messages, [4200 Key](#m4200) and [4201
 Mouse](#m4201), one for each key or button event in the window. <!-- [S

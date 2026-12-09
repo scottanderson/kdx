@@ -72,7 +72,7 @@ Struct `FileListEntry` (dynamic):<a id="sFileListEntry"></a>
 | 0x20 | 4 | `u32` | `attributes` | 1 for a file, and 0x01000002 for a folder. <!-- [O] --> The server clears bit 24 and tests 0x42. <!-- [S] --> |
 | 0x24 | 10 | `u8[10]` | `ignored_24` |  |
 | 0x2e | 2 | `u16` | `ignored_2e` | 0xffff for folders, and 0 for a file. |
-| 0x30 | 2 | `u16` | `access_item` | The icon of the folder access entry: 0x2c for Dropbox, and 0x2b for Uploads. 0 for a file. See [1100 Create Folder Access](folder-access.md#m1100). <!-- [S] --> |
+| 0x30 | 2 | `u16` | `access_item` | The folder access entry's icon: 0x2c for Dropbox, 0x2b for Uploads, and 0 for a file; see [1100 Create Folder Access](folder-access.md#m1100). <!-- [S] --> |
 | 0x32 | 2 | `u8[2]` | `ignored_32` |  |
 | 0x34 | 1 | `u8` | `ignored_34` | 4 for `Admin Dropbox [DB]`, 5 for `Uploads [UL]`, and 0 for a file. |
 | 0x35 | 1 | `u8` | `name_len` |  |
@@ -114,7 +114,8 @@ Frame 26 is 51 bytes: the name `lab-folder` and the path `Uploads [UL]`, with no
 tag, no owner, and no padding (`CreateFolder`). <!-- [O] -->
 
 ### <a id="m403"></a>403 Create Alias
-Initiator: Client. Privilege: Create Aliases (15). <!-- [S `FUN_0804e4ec`; O `captures/linux-files.pcapng` frames 95 to 98] -->
+Initiator: Client. Privilege: Create Aliases (15).
+<!-- [S `FUN_0804e4ec`; O `captures/linux-files.pcapng` frames 95 to 98] -->
 
 The request is the destination folder path, the source folder path, then a name
 list of items in the source folder. Frame 95 holds `Uploads [UL]`, `Uploads
@@ -146,7 +147,8 @@ Struct `DeleteFileFolder` (dynamic):<a id="sDeleteFileFolder"></a>
 | 0x00 | rest | `u8[]` | `ignored` | Unknown, because the server has no handler. <!-- [S] --> |
 
 ### <a id="m405"></a>405 Move To Trash
-Initiator: Client. Privilege: Delete (18). <!-- [S `FUN_0804e980`; O `captures/linux-files.pcapng` frames 241 to 244] -->
+Initiator: Client. Privilege: Delete (18).
+<!-- [S `FUN_0804e980`; O `captures/linux-files.pcapng` frames 241 to 244] -->
 
 The request is a folder path, then a name list. Frame 241 holds the root, then
 `lab-folder`. Each item gets a history record. If it succeeds, the reply is [1
@@ -169,7 +171,9 @@ Struct `RenameFileFolder` (dynamic):<a id="sRenameFileFolder"></a>
 | 0x00 | rest | `u8[]` | `ignored` | Unknown, because the server has no handler. <!-- [S] --> |
 
 ### <a id="m407"></a>407 Move File/Folder
-Initiator: Client. Privilege: Move (16). <!-- [S `FUN_0804ebd8`; O `captures/linux-files.pcapng` frames 76, 80, 127, 131, 206, 210] -->
+Initiator: Client. Privilege: Move (16).
+<!-- [S `FUN_0804ebd8`;
+O `captures/linux-files.pcapng` frames 76, 80, 127, 131, 206, 210] -->
 
 The request is the destination folder path, the source folder path, then a name
 list. Frame 76 moves `upload.txt` from `Uploads [UL]/lab-folder` to `Uploads
@@ -454,7 +458,9 @@ second set in the server settings, and came right after the [413 Download File
 ## 420 to 429: Launch, trash and volumes
 
 ### <a id="m420"></a>420 Launch File
-Initiator: Client. Privilege: Launch Programs (82). <!-- [S `FUN_0804fa90`, client `FUN_0807455c`; O `captures/linux-catalog-volumes.pcapng` frames 31 to 32] -->
+Initiator: Client. Privilege: Launch Programs (82).
+<!-- [S `FUN_0804fa90`, client `FUN_0807455c`;
+O `captures/linux-catalog-volumes.pcapng` frames 31 to 32] -->
 
 Struct `LaunchFile` (dynamic):<a id="sLaunchFile"></a>
 
@@ -524,7 +530,9 @@ frame 51 of `captures/linux-catalog-volumes.pcapng`, which also ends with the
 format, `tmpfs`. <!-- [O] -->
 
 ### <a id="m423"></a>423 Set Volume Info
-Initiator: Client. Privilege: See All Volumes (22). <!-- [S `FUN_0804f8d0`, client `FUN_08074420`; O `captures/linux-catalog-volumes.pcapng` frames 53 to 54] -->
+Initiator: Client. Privilege: See All Volumes (22).
+<!-- [S `FUN_0804f8d0`, client `FUN_08074420`;
+O `captures/linux-catalog-volumes.pcapng` frames 53 to 54] -->
 
 The request has the layout of [422 Volume Info](#m422), but different strings.
 At 0x54 come the volume's current name, the new name, the format (ignored), and
@@ -566,7 +574,9 @@ every field except the flags and the string lengths is 0. <!-- [O] -->
 ## 450 to 459: Catalog and search
 
 ### <a id="m450"></a>450 Generate Catalog
-Initiator: Client. Privilege: Modify Server Settings (61). <!-- [S `FUN_0805a728`, `FUN_0805a878`; O `captures/linux-catalog-volumes.pcapng` frames 23 to 26] -->
+Initiator: Client. Privilege: Modify Server Settings (61).
+<!-- [S `FUN_0805a728`, `FUN_0805a878`;
+O `captures/linux-catalog-volumes.pcapng` frames 23 to 26] -->
 
 The request is empty, or a u32 of flags. Bit 0 cancels a running catalog, and
 only the user who started it can cancel it.

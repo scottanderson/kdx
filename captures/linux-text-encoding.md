@@ -40,6 +40,7 @@ Test text: `café ’ — 日本 😀`, 25 bytes in UTF-8.
    Replies: `kdx msg` as `peer-utf8` (user 9, 301 at 274) and `kdx-probe` 300
    as `peer-mac` (user 10, 301 at 302). The two `kdx-probe` commands:
 
+   <!-- nowrap -->
    ```sh
    lab/kdx-lab run target/debug/kdx-probe --login peer --password 'lab-peer-pw!1' --nick peer-mac 202:0000000100000000 207:0000000100000000000000006d61633a206361668e20d520d1
    lab/kdx-lab run target/debug/kdx-probe --login peer --password 'lab-peer-pw!1' --nick peer-mac 300:000000020000000000000000000000006d61633a206361668e20d520d1

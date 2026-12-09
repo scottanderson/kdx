@@ -184,7 +184,7 @@ general, groups, and admin section from its fields. <!-- [O] -->
 | 1 | upstream trackers | [UpstreamTracker](#upstream-trackers) | Replaces the whole list, even when empty. |
 | 2 | groups | [SettingsGroup](#groups) | The size must not be 0. Replaces the whole list and drops every registration. <!-- [S `FUN_0804ab2c`] --> |
 | 3 | unused | | |
-| 4 | greeting | [ServerGreeting](session.md#m107) | A section that is absent, or shorter than 5 bytes, clears the greeting. The tracker keeps up to 0xffff bytes of a longer one. |
+| 4 | greeting | [ServerGreeting](session.md#m107) | Clears the greeting if absent or under 5 bytes. Keeps up to 0xffff bytes. |
 | 5 | admin | [AdminSettings](#admin) | The size must be at least 0x94 and hold the login. An empty login keeps the old one. |
 | 6 to 11 | unused | | |
 

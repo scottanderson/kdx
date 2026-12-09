@@ -101,13 +101,48 @@ Status (2026-10-12). "Client works" means the `kdx` CLI did it against Server
 | Area | Documented | Codec tested on a capture | Client works |
 |---|---|---|---|
 | 1. Login | yes, including guest | yes | yes (admin and guest) |
-| 2. Users | user record, [101 User List](protocol/messages/session.md#m101) to [107 Server Greeting](protocol/messages/session.md#m107), [110 Set Mini User Icon](protocol/messages/session.md#m110), [111 Mini User Icon Changed](protocol/messages/session.md#m111), [118 (unnamed)](protocol/messages/session.md#m118), [152 Get User Info](protocol/messages/administration.md#m152), [153 User Info](protocol/messages/administration.md#m153); the icon bitmap format not yet | yes | user list |
+| 2. Users | the user record and its messages; see below | yes | user list |
 | 3. Chat, private messages | yes; 200-223 captured (`linux-chat-admin`, `linux-chat-rooms`, `kdx-cli`); [223 Chat DCC Addresses](protocol/messages/chat.md#m223) with one entry | yes | join, say, listen, msg |
 | 4. News | yes; [600 Create Newsgroup](protocol/messages/news.md#m600), [601 Delete Newsgroup](protocol/messages/news.md#m601), [604 Set Newsgroup](protocol/messages/news.md#m604) captured (`linux-accounts-news`) | yes | read, post, delete |
-| 5. Files | yes; [420 Launch File](protocol/messages/files.md#m420), [422 Volume Info](protocol/messages/files.md#m422), [423 Set Volume Info](protocol/messages/files.md#m423), [450 Generate Catalog](protocol/messages/files.md#m450)-[453 File Search (R)](protocol/messages/files.md#m453) captured (`linux-catalog-volumes`) | yes | ls, get, put |
-| 6. Accounts, admin | yes, with every privilege bit named; [1101 Delete Folder Access](protocol/messages/folder-access.md#m1101), [1102 Folder Access Deleted](protocol/messages/folder-access.md#m1102), [1105 Set Folder Access](protocol/messages/folder-access.md#m1105), and flood warnings captured (`linux-accounts-folder-access`); [174 Shutdown Server](protocol/messages/administration.md#m174), [175 Upgrade Server Software](protocol/messages/administration.md#m175), and [804 Exit/Terminate Process](protocol/messages/processes.md#m804) captured (`linux-shutdown`); a successful [175 Upgrade Server Software](protocol/messages/administration.md#m175) in `linux-upgrade` | yes | account list, show, add, set, rm; passwd |
-| 7. Tracker | yes; registration, [700 Get Tracker Group List](protocol/messages/tracker.md#m700)-[703 Tracker Server List](protocol/messages/tracker.md#m703), [710 Get TrackerServ Settings](protocol/messages/tracker.md#m710)-[713 Set TrackerServ Settings Done](protocol/messages/tracker.md#m713), [720 Get TrackerServ Statistics](protocol/messages/tracker.md#m720)/[721 TrackerServ Statistics](protocol/messages/tracker.md#m721) captured (`linux-tracker`) | yes; [115 Get My Address](protocol/messages/session.md#m115)/[116 Your Address](protocol/messages/session.md#m116) not captured | groups, servers, stats |
+| 5. Files | yes; see below | yes | ls, get, put |
+| 6. Accounts, admin | yes, with every privilege bit named; see below | yes | account list, show, add, set, rm; passwd |
+| 7. Tracker | yes; see below | yes; [115 Get My Address](protocol/messages/session.md#m115)/[116 Your Address](protocol/messages/session.md#m116) not captured | groups, servers, stats |
 | 8. Voice, view display | yes; view display 900-905 captured from a Windows server (`win-view-display`); voice statically only (`protocol/dcc.md`) | no | no |
+
+Notes on the table:
+
+- Users: the user record,
+  [101 User List](protocol/messages/session.md#m101) to
+  [107 Server Greeting](protocol/messages/session.md#m107),
+  [110 Set Mini User Icon](protocol/messages/session.md#m110),
+  [111 Mini User Icon Changed](protocol/messages/session.md#m111),
+  [118 (unnamed)](protocol/messages/session.md#m118),
+  [152 Get User Info](protocol/messages/administration.md#m152), and
+  [153 User Info](protocol/messages/administration.md#m153)
+  are documented. The icon bitmap format is not yet.
+- Files: `linux-catalog-volumes` captures
+  [420 Launch File](protocol/messages/files.md#m420),
+  [422 Volume Info](protocol/messages/files.md#m422),
+  [423 Set Volume Info](protocol/messages/files.md#m423), and
+  [450 Generate Catalog](protocol/messages/files.md#m450) to
+  [453 File Search (R)](protocol/messages/files.md#m453).
+- Accounts and admin: `linux-accounts-folder-access` captures
+  [1101 Delete Folder Access](protocol/messages/folder-access.md#m1101),
+  [1102 Folder Access Deleted](protocol/messages/folder-access.md#m1102),
+  [1105 Set Folder Access](protocol/messages/folder-access.md#m1105),
+  and flood warnings. `linux-shutdown` captures
+  [174 Shutdown Server](protocol/messages/administration.md#m174),
+  [175 Upgrade Server Software](protocol/messages/administration.md#m175), and
+  [804 Exit/Terminate Process](protocol/messages/processes.md#m804),
+  and `linux-upgrade` a successful
+  [175 Upgrade Server Software](protocol/messages/administration.md#m175).
+- Tracker: `linux-tracker` captures registration,
+  [700 Get Tracker Group List](protocol/messages/tracker.md#m700) to
+  [703 Tracker Server List](protocol/messages/tracker.md#m703),
+  [710 Get TrackerServ Settings](protocol/messages/tracker.md#m710) to
+  [713 Set TrackerServ Settings Done](protocol/messages/tracker.md#m713), and
+  [720 Get TrackerServ Statistics](protocol/messages/tracker.md#m720) and
+  [721 TrackerServ Statistics](protocol/messages/tracker.md#m721).
 
 ### Phase 4: Spec format
 - `protocol/README.md` is the entry point: the shape of a connection, the

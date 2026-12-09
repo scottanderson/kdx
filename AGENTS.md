@@ -64,7 +64,16 @@ Put details in those files. Keep this file to rules.
 - Put each verified fact in `docs/protocol/`, never in `re/out/`. Add new
   landmarks to the table in `re/README.md`.
 - Mark a fact as verified only after a test or a capture confirms it.
-- Wrap Markdown prose at 80 columns. Leave tables and code blocks unwrapped.
+- Wrap Markdown prose at 80 columns. When a sentence lists several links, start
+  each link on its own line and don't break inside it. Join two links with
+  "to" or "and" at a line break, since a break after `-` or `/` shows as a
+  space.
+- Keep other lines within 120 columns, except headings and table rows. Put
+  `<!-- nowrap -->` on the line before a code block whose lines can't wrap,
+  such as long hex arguments.
+- Keep each table cell within 120 characters as rendered, and put the details
+  in the text after the table. A list in a cell can put each item on its own
+  line with `<br>`. `ci/check-docs.py` checks the widths.
 - Use relative links in Markdown, except in `crates/*/README.md`, which
   use absolute GitHub URLs so the links work on crates.io and GitHub.
 - Draw a Mermaid diagram only for an exchange of messages, as a

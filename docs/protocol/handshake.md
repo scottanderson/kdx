@@ -61,15 +61,15 @@ Struct `Hello` (dynamic):<a id="sHello"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `key` | not stored. The random XOR key, sent in the clear. |
 | 0x04 | 4 | `char[4]` | `protocol` | not stored. `"%TXP"` (0x25545850). Any other value gives error 0x40071 at TRN line 941. <!-- [S; O] lab probe --> |
-| 0x08 | 4 | `char[4]` | `sub_protocol` | `"%KDX"` (0x254b4458) between a client and a server. <!-- [S; O] --> A GConsole peer sends `"%HGC"` (0x25484743), which a client accepts with sub-version 0x40; see [gconsole.md](gconsole.md#handshake). <!-- [S `FUN_0804b824`; O] --> |
+| 0x08 | 4 | `char[4]` | `sub_protocol` | `"%KDX"` (0x254b4458) between a client and a server. <!-- [S; O] --> `"%HGC"` (0x25484743) from a GConsole peer. <!-- [S `FUN_0804b824`; O] --> |
 | 0x0c | 1 | `u8` | `version` | `1`. 0 means that the peer is too old (0x40072), and more than 1 means that it is too new (0x40073). <!-- [S] --> |
-| 0x0d | 1 | `u8` | `sub_version` | Client 1.600 and Client 1.620 beta 5 send `0x10`, and Server 1.620 sends `0x20`. <!-- [O `captures/linux-first-connect.pcapng` frames 8, 10] --> Tracker 1.110 sends `0x30`, <!-- [S] --> and a GConsole peer sends `0x40`. <!-- [S; O] --> Server 1.620 and Tracker 1.110 accept only sub-protocol `%KDX` (else 0x40071) with sub-version exactly `0x10` (else 0x40072 below, 0x40073 above). <!-- [S server `0x080526e0`, tracker `FUN_0804bb4c`] version callback at +0x88 --> |
+| 0x0d | 1 | `u8` | `sub_version` | The sender's role; see below. |
 | 0x0e | 1 | `u8` | `pad_len` | 0 as sent. <!-- [S; O] --> |
 | 0x0f | 1 | `u8` | `name_len` | 0 to 31. The receiver keeps at most 31 bytes. <!-- [S `FUN_08085a04`] --> |
 | 0x10 | 4 | `u8[4]` | `ignored` | 0 as sent. <!-- [S `FUN_08085a04`; O] --> |
 | 0x14 | 2 | `u16` | `skipped_len` | 0 as sent. <!-- [S; O] --> |
-| 0x16 | 2 | `u16` | `challenge` | The offset of the 0x14 bytes in the receiver's challenge table that the receiver's proof must echo; see [Challenge tables](#challenge-tables). <!-- [S; O] --> |
-| 0x18 | 12 | `u8[12]` | `nonce` | A value for each connection. It seems to come from the time, because the two sides' nonces share bytes. <!-- [O] --> If the peer echoes our own nonce, we have connected to ourselves, and we reject the connection with 0x40074. <!-- [S] --> |
+| 0x16 | 2 | `u16` | `challenge` | The offset in the receiver's challenge table of the 0x14 bytes that its proof must echo; see [Challenge tables](#challenge-tables). <!-- [S; O] --> |
+| 0x18 | 12 | `u8[12]` | `nonce` | A value for each connection; see below. |
 | 0x24 | `pad_len` | `u8[]` | `pad` | not stored. Bytes that the receiver skips before the name. <!-- [S `FUN_08085a04`] --> |
 |  | `skipped_len` | `u8[]` | `skipped` | not stored. More bytes that the receiver skips before the name. <!-- [S `FUN_08085a04`] --> |
 |  | `name_len` | `str` | `name` | The login name from a client. Server 1.620 sends it empty. <!-- [O] --> See [Login names](#login-names). |
@@ -82,9 +82,21 @@ wire does not show how the bytes split between `pad` and `skipped`. <!-- [S
 The field names follow the server's error text. A wrong protocol or sub-protocol
 gives 0x40071, "The network protocol is unknown". A version or sub-version out
 of range gives 0x40072 or 0x40073, "The protocol version of the remote host is
-too OLD" or "…more recent". <!-- [S `FUN_08066d04`] --> The sub-version also
-tells the peer's role: 0x10 is a client, 0x20 a server, 0x30 a tracker, and 0x40
-a GConsole peer.
+too OLD" or "…more recent". <!-- [S `FUN_08066d04`] -->
+
+The sub-version tells the sender's role. Client 1.600 and Client 1.620 beta 5
+send 0x10, and Server 1.620 sends 0x20. <!-- [O
+`captures/linux-first-connect.pcapng` frames 8, 10] --> Tracker 1.110 sends
+0x30, <!-- [S] --> and a GConsole peer sends 0x40. <!-- [S; O] --> Server 1.620
+and Tracker 1.110 accept only sub-protocol `%KDX` with sub-version exactly 0x10:
+a lower one gives 0x40072, and a higher one 0x40073. <!-- [S server
+`0x080526e0`, tracker `FUN_0804bb4c`] version callback at +0x88 --> A client
+accepts `%HGC` only with sub-version 0x40; see
+[gconsole.md](gconsole.md#handshake). <!-- [S `FUN_0804b824`; O] -->
+
+The nonce seems to come from the time, because the two sides' nonces share
+bytes. <!-- [O] --> If the peer echoes our own nonce, we have connected to
+ourselves, and we reject the connection with 0x40074. <!-- [S] -->
 
 ## PROOF
 
