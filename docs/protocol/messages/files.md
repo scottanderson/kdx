@@ -79,8 +79,16 @@ Struct `FileListEntry` (dynamic):<a id="sFileListEntry"></a>
 | 0x36 | 1 | `u8` | `kind_len` |  |
 | 0x37 | 1 | `u8` | `ignored_37` |  |
 | 0x38 | `name_len` | `str` | `name` |  |
-|  | `kind_len` | `str` | `kind` | Empty for folders. `exttype/bin` for a `.bin` file, as in [413 Download File (R)](#m413). Also empty in 401 for `upload.txt`, and for `upload2.txt` after the rename, while [410 File/Folder Info](#m410) and 413 say `text/plain`, the kind that its [415 Upload File](#m415) gave. <!-- [O `captures/linux-files.pcapng` frames 45, 56, 68, 82, 87, 93] --> So the server probably keeps the kind with the file, and does not always fill this field. <!-- [I] --> |
+|  | `kind_len` | `str` | `kind` | Empty for folders, and for some files; see below. `exttype/bin` for a `.bin` file, as in [413 Download File (R)](#m413). |
 |  | pad4 | `u8[]` | `padding` | Uninitialized. <!-- [O] --> |
+
+The kind can be empty for a file too. In `captures/linux-files.pcapng`, [401
+File List](#m401) gives no kind for `upload.txt`, or for `upload2.txt` after the
+rename, while [410 File/Folder Info](#m410) and [413 Download File (R)](#m413)
+give `text/plain`, the kind from its [415 Upload File](#m415). <!-- [O
+`captures/linux-files.pcapng` frames 45, 56, 68, 82, 87, 93] --> So the server
+probably keeps the kind with the file, but does not always put it in this field.
+<!-- [I] -->
 
 In `captures/kdx-cli.pcapng`, a 600000-byte `cli-big.bin` is listed with size
 0x927c0 and kind `exttype/bin`. <!-- [O] -->
@@ -410,7 +418,7 @@ Struct `UploadReply` (24 bytes):<a id="sUploadReply"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u64` | `data_offset` | From a partial upload: probably the size of the partial on disk, which the server resumes from, and not the bytes the client sent. The partial is probably kept as `<name>.prt` in the folder, where [401 File List](#m401) shows it, and written in large chunks. <!-- [I] --> |
+| 0x00 | 8 | `u64` | `data_offset` | The size of the partial file `<name>.prt`. Both sides resume at this value rounded down to a multiple of 0x1000. <!-- [S server `FUN_08051750`, client `FUN_00424090`] --> |
 | 0x08 | 8 | `u64` | `rsrc_offset` | Always all ones. Resource forks do not resume. |
 | 0x10 | 8 | `u8[8]` | `ignored` | 0 as sent. |
 
