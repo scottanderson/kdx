@@ -57,7 +57,17 @@ For example:
 
 Then give the steps, with the frames, ports, and user IDs each one shows,
 and each command of this repository's tools in full. Write the observations
-last.
+next.
+
+End the note with `## Inventory` and the output of the Decode command with
+`--inventory`: one line for each hello, proof, message and registration, in
+frame order. `ci/check-docs.py` runs the command and checks that the note
+matches. It builds `kdx-dissect` from the workspace, or runs the one that
+`KDX_DISSECT` names. To write or refresh every inventory, run:
+
+```sh
+python3 -I ci/check-docs.py --update-inventories
+```
 
 ## Passwords
 

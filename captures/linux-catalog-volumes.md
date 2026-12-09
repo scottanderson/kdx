@@ -76,3 +76,118 @@ file's 2 MiB, which `linux-server-settings` already has.
   bytes done and rate, 0x5000 (the speed limit) at 0x38, 0x19c (412) at
   0x3c, and the path `speed.bin`.
 - No 142 follows the 141 at 172.
+
+## Inventory
+
+```
+4  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  hello
+6  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  hello
+8  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  proof
+9  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  proof
+10  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  100 Set Identity
+11  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  101 User List
+12  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  105 Server Info
+13  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  107 Server Greeting
+15  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  106 Server Icon
+17  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  400 Get File List
+18  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  401 File List (reply)
+20  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  400 Get File List
+21  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  401 File List (reply)
+23  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  450 Generate Catalog
+24  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  451 Generate Catalog (S)
+26  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  451 Generate Catalog (S)
+28  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  452 File Search
+29  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  453 File Search (R) (reply)
+31  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  420 Launch File
+32  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  1 Status (reply)
+34  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  505 Get Account Class List
+35  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  506 Account Class List (reply)
+37  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  502 Get Account Class
+38  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  503 Account Class Info (reply)
+40  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  504 Set Account Class
+41  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  505 Get Account Class List
+43  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  1 Status (reply)
+45  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  506 Account Class List (reply)
+47  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  400 Get File List
+48  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  401 File List (reply)
+50  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  409 Get File/Folder Info
+51  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  422 Volume Info (reply)
+53  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  423 Set Volume Info
+54  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  1 Status (reply)
+56  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  502 Get Account Class
+57  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  503 Account Class Info (reply)
+59  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  504 Set Account Class
+60  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  505 Get Account Class List
+62  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  1 Status (reply)
+64  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  506 Account Class List (reply)
+66  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  170 Get Server Settings
+67  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  171 Server Settings Info (reply)
+69  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  172 Set Server Settings
+70  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  173 Set Server Settings Done (reply)
+72  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  170 Get Server Settings
+73  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  171 Server Settings Info (reply)
+75  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  140 Open Connection Monitor
+76  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+78  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+80  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+81  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+86  C->S  127.0.0.1:53680 -> 127.0.0.1:10700  hello
+88  S->C  127.0.0.1:53680 -> 127.0.0.1:10700  hello
+90  C->S  127.0.0.1:53680 -> 127.0.0.1:10700  proof
+91  S->C  127.0.0.1:53680 -> 127.0.0.1:10700  proof
+92  C->S  127.0.0.1:53680 -> 127.0.0.1:10700  100 Set Identity
+93  S->C  127.0.0.1:53680 -> 127.0.0.1:10700  101 User List
+94  S->C  127.0.0.1:53680 -> 127.0.0.1:10700  105 Server Info
+96  S->C  127.0.0.1:53680 -> 127.0.0.1:10700  107 Server Greeting
+97  S->C  127.0.0.1:53680 -> 127.0.0.1:10700  106 Server Icon
+98  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  103 User Joined
+100  S->C  127.0.0.1:53680 -> 127.0.0.1:10700  419 Notify Speed Limit
+103  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+104  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+106  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+107  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+109  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+110  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+112  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+113  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+115  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+116  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+118  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+119  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+121  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+122  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+124  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+125  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+127  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+128  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+130  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+131  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+133  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+134  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+136  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+137  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+139  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+140  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+142  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+143  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+145  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+146  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+148  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+149  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+151  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+152  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+154  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+155  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+157  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+158  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+160  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+161  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+164  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  104 User Departed
+166  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+167  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+169  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  142 Get Connection Monitor Info
+170  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  143 Connection Monitor Info (reply)
+172  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  141 Close Connection Monitor
+174  C->S  127.0.0.1:58160 -> 127.0.0.1:10700  172 Set Server Settings
+176  S->C  127.0.0.1:58160 -> 127.0.0.1:10700  173 Set Server Settings Done (reply)
+```

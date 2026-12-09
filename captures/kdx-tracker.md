@@ -48,3 +48,26 @@
   server in General. 703 at 34 lists `Lab Server` at `127.0.0.1:10700`
   with users 1, the same as `linux-tracker` frame 37 but for the first-seen
   time.
+
+## Inventory
+
+```
+4  C->S  127.0.0.1:38842 -> 127.0.0.1:10700  hello
+6  S->C  127.0.0.1:38842 -> 127.0.0.1:10700  hello
+8  C->S  127.0.0.1:38842 -> 127.0.0.1:10700  proof
+9  S->C  127.0.0.1:38842 -> 127.0.0.1:10700  proof
+10  C->S  127.0.0.1:38842 -> 127.0.0.1:10700  100 Set Identity
+11  S->C  127.0.0.1:38842 -> 127.0.0.1:10700  101 User List
+12  S->C  127.0.0.1:38842 -> 127.0.0.1:10700  105 Server Info
+14  C->S  127.0.0.1:38842 -> 127.0.0.1:10700  172 Set Server Settings
+15  S->C  127.0.0.1:38842 -> 127.0.0.1:10700  173 Set Server Settings Done (reply)
+16  C->T  127.0.0.1:45810 -> 127.0.0.1:10800  UDP registration
+24  C->S  127.0.0.1:36474 -> 127.0.0.1:10800  hello
+26  S->C  127.0.0.1:36474 -> 127.0.0.1:10800  hello
+28  C->S  127.0.0.1:36474 -> 127.0.0.1:10800  proof
+29  S->C  127.0.0.1:36474 -> 127.0.0.1:10800  proof
+30  C->S  127.0.0.1:36474 -> 127.0.0.1:10800  700 Get Tracker Group List
+31  S->C  127.0.0.1:36474 -> 127.0.0.1:10800  701 Tracker Group List (reply)
+33  C->S  127.0.0.1:36474 -> 127.0.0.1:10800  702 Get Tracker Server List
+34  S->C  127.0.0.1:36474 -> 127.0.0.1:10800  703 Tracker Server List (reply)
+```

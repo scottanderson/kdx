@@ -39,6 +39,8 @@ reads `414 Download File (D) data header, 6 bytes`, with the size of the data
 after it. A connection that cannot be read further ends with a `stopped:` line,
 such as `stopped: no candidate key matches the client's proof; try --password`.
 
+Each [capture note](../../captures/README.md#notes) ends with its inventory.
+
 ## The audit
 
 `--audit` decodes each payload with its `kdx-proto` type, encodes it again, and

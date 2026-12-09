@@ -44,3 +44,27 @@
   to the server. `Lab` matches no group, so the record is in General.
 - 703 at 15 and 33 lists `Lab Server` with users 0 and first seen
   03:04:21.974 UTC, the arrival time of frame 1.
+
+## Inventory
+
+```
+1  C->T  127.0.0.1:60388 -> 127.0.0.1:10800  UDP registration
+5  C->S  127.0.0.1:38066 -> 127.0.0.1:10800  hello
+7  S->C  127.0.0.1:38066 -> 127.0.0.1:10800  hello
+9  C->S  127.0.0.1:38066 -> 127.0.0.1:10800  proof
+10  S->C  127.0.0.1:38066 -> 127.0.0.1:10800  proof
+11  C->S  127.0.0.1:38066 -> 127.0.0.1:10800  700 Get Tracker Group List
+12  S->C  127.0.0.1:38066 -> 127.0.0.1:10800  701 Tracker Group List (reply)
+14  C->S  127.0.0.1:38066 -> 127.0.0.1:10800  702 Get Tracker Server List
+15  S->C  127.0.0.1:38066 -> 127.0.0.1:10800  703 Tracker Server List (reply)
+20  C->S  127.0.0.1:39886 -> 127.0.0.1:10800  hello
+22  S->C  127.0.0.1:39886 -> 127.0.0.1:10800  hello
+24  C->S  127.0.0.1:39886 -> 127.0.0.1:10800  proof
+25  S->C  127.0.0.1:39886 -> 127.0.0.1:10800  proof
+26  C->S  127.0.0.1:39886 -> 127.0.0.1:10800  700 Get Tracker Group List
+27  S->C  127.0.0.1:39886 -> 127.0.0.1:10800  701 Tracker Group List (reply)
+32  C->S  127.0.0.1:39886 -> 127.0.0.1:10800  702 Get Tracker Server List
+33  S->C  127.0.0.1:39886 -> 127.0.0.1:10800  703 Tracker Server List (reply)
+35  C->S  127.0.0.1:39886 -> 127.0.0.1:10800  710 Get TrackerServ Settings
+36  S->C  127.0.0.1:39886 -> 127.0.0.1:10800  711 TrackerServ Settings Info (reply)
+```

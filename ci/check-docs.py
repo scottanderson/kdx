@@ -4,6 +4,7 @@ import collections
 import glob
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -679,6 +680,32 @@ def pcapng_minutes(path):
     return [time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(s)) for s in (min(stamps), max(stamps))]
 
 
+def dissector():
+    # $KDX_DISSECT, or a fresh build of this workspace's kdx-dissect.
+    if os.environ.get("KDX_DISSECT"):
+        return [os.environ["KDX_DISSECT"]]
+    subprocess.run(["cargo", "build", "--quiet", "--package", "kdx-dissect"], check=True)
+    return ["cargo", "run", "--quiet", "--package", "kdx-dissect", "--"]
+
+
+def check_inventory(path, lines, decode, dissect):
+    # The note ends with `## Inventory` and the output of its Decode command with --inventory.
+    args = shlex.split(decode.strip("`"))[1:]
+    run = subprocess.run(dissect + args + ["--inventory"], capture_output=True, text=True)
+    if run.returncode:
+        errors.append(f"{path}: kdx-dissect --inventory failed: {run.stderr.strip()}")
+        return
+    body = lines[:lines.index("## Inventory")] if "## Inventory" in lines else lines
+    want = "\n".join(body).rstrip() + "\n\n## Inventory\n\n" + run.stdout
+    if want == "\n".join(lines) + "\n":
+        return
+    if UPDATE:
+        open(path, "w", encoding="utf-8").write(want)
+    else:
+        errors.append(f"{path}: end with \"## Inventory\" and the output of the Decode command with --inventory;"
+                      " run python3 -I ci/check-docs.py --update-inventories")
+
+
 def note_fields(path, lines):
     # The header list after the title: one field per item, continuation lines joined.
     fields = []
@@ -715,6 +742,7 @@ def check_program(path, n, key, value, binaries):
 def check_captures():
     # Each capture has a note whose header follows captures/README.md.
     binaries = lab_binaries()
+    dissect = dissector()
     names = {os.path.basename(p)[:-7] for p in glob.glob("captures/*.pcapng")}
     notes = {os.path.basename(p)[:-3] for p in glob.glob("captures/*.md")} - {"README"}
     for name in sorted(names ^ notes):
@@ -768,6 +796,11 @@ def check_captures():
             n, decode = value["Decode"]
             if not re.fullmatch(rf"`kdx-dissect captures/{re.escape(name)}\.pcapng{PASSWORD}`", decode):
                 errors.append(f"{path}:{n}: write \"Decode: `kdx-dissect captures/{name}.pcapng --password '…'`\"")
+            else:
+                check_inventory(path, lines, decode, dissect)
+
+
+UPDATE = "--update-inventories" in sys.argv[1:]
 
 
 def main():
