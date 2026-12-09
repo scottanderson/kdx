@@ -217,6 +217,10 @@ The server writes `tracker_count` as the number of records in section 1.
 <!-- [S `FUN_0805f754`] --> On read, the server reads that many records.
 <!-- [S `FUN_08060268`] --> The codec decodes the records the section holds, and
 keeps a count that differs in Rust `layout.tracker_count_raw`. <!-- [I] -->
+`tracker_count` is 0 in the 171 at frame 18 of `captures/linux-tracker.pcapng`,
+which has no tracker. It is 1 in the 172s at frames 20 and 252 and the 171 at
+frame 209, which each hold one tracker record.
+<!-- [O `captures/linux-tracker.pcapng` frames 18, 20, 209, 252] -->
 
 The server reads each section at its table offset and length, in any order.
 <!-- [S `FUN_08060268`] --> When it builds the blob, it puts the sections in
@@ -248,8 +252,8 @@ Struct `SettingsSection` (8 bytes):<a id="sSettingsSection"></a>
 
 The main section is entry 0. It starts at 0x70 and is 0x68 bytes in the
 captures. Its offsets below are from its own start; add 0x70 to get the offset
-in the blob. The captures show `port`, `flags`, the speed limit and the name;
-the meanings of the other named fields are probable. <!-- [I] -->
+in the blob. The rows that cite a capture show what it holds; the meanings of
+the other named fields are probable. <!-- [I] -->
 
 Struct `MainSettings` (dynamic):<a id="sMainSettings"></a>
 
@@ -262,9 +266,9 @@ Struct `MainSettings` (dynamic):<a id="sMainSettings"></a>
 | 0x18 | 4 | `u32` | `history_kinds` | Server History, "Record Server History to File"; one bit for each kind, see below. |
 | 0x1c | 4 | `u32` | `history_max_file_size` | "Start new file when size exceeds", in bytes; 0x100000 by default. |
 | 0x20 | 3 | `u8[3]` | `ignored_20` |  |
-| 0x23 | 1 | `u8` | `flags` | Bit 0: register with trackers. Bit 1: the greeting is on. 0x93 in the blob. |
+| 0x23 | 1 | `u8` | `flags` | Bit 0: register with trackers. Bit 1: the greeting is on. 0x93 in the blob. 0x02 or 0x03 in a capture; see below. |
 | 0x24 | 2 | `u8[2]` | `ignored_24` |  |
-| 0x26 | 2 | `u16` | `port` | 10700 by default. |
+| 0x26 | 2 | `u16` | `port` | 10700 by default. 0x96 in the blob, `29 cc` in every 171 and 172 of `captures/linux-tracker.pcapng`. <!-- [O `captures/linux-tracker.pcapng` frames 18, 20, 209, 252] --> |
 | 0x28 | 4 | `u8[4]` | `ignored_28` |  |
 | 0x2c | 12 | `u8[12]` | `ignored_2c` | Differs per server directory; probably an identifier. <!-- [I] --> |
 | 0x38 | 4 | `u32` | `total_outgoing_speed_limit` | Bytes per second. 0x5000, or 0 when off. 0xa8 in the blob. |
@@ -288,10 +292,20 @@ answers it with 173, and the next login's [105 Server Info](session.md#m105)
 reads that name back in full.
 <!-- [O `captures/linux-server-settings.pcapng` frames 40, 41, 80] -->
 
-No capture has a tracker or allow/deny record. Their layouts are from the
-server's parser and builder.
-<!-- [S `FUN_08061c10`, `FUN_08060268`, `FUN_0805f754`] --> The meanings of
-their strings are probable. <!-- [I] -->
+`flags` is 0x02 in the 171 at frame 18 of `captures/linux-tracker.pcapng`, and
+0x03 in the 172 at frame 20, which adds the tracker.
+<!-- [O `captures/linux-tracker.pcapng` frames 18, 20] --> In the same capture,
+`history_max_file_size` is 0x8c in the blob and 0x00100000 in every 171 and 172.
+<!-- [O `captures/linux-tracker.pcapng` frames 18, 20, 209, 252] -->
+
+The layouts of the tracker and allow/deny records are from the server's parser
+and builder. <!-- [S `FUN_08061c10`, `FUN_08060268`, `FUN_0805f754`] -->
+`captures/linux-tracker.pcapng` has a tracker record from both sides: in the
+172s that Client 1.620 sent at frames 20 and 252, and in the server's own 171 at
+frame 209. The rows that cite it show what it holds, and the other seven strings
+are empty there. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252]
+--> No capture has an allow/deny record. The meanings of the other strings are
+probable. <!-- [I] -->
 
 Struct `TrackerEntry` (dynamic):<a id="sTrackerEntry"></a>
 
@@ -310,13 +324,13 @@ Struct `TrackerEntry` (dynamic):<a id="sTrackerEntry"></a>
 | 0x1d | 1 | `u8` | `str_1d_len` |  |
 | 0x1e | 1 | `u8` | `str_1e_len` |  |
 | 0x1f | 1 | `u8` | `str_1f_len` |  |
-| 0x20 | `name_len` | `str` | `name` |  |
-|  | `comments_len` | `str` | `comments` |  |
-|  | `address_len` | `str` | `address` |  |
-|  | `login_len` | `str` | `login` |  |
+| 0x20 | `name_len` | `str` | `name` | `lab` in frames 20, 209 and 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
+|  | `comments_len` | `str` | `comments` | `comments` in frames 20, 209 and 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
+|  | `address_len` | `str` | `address` | `127.0.0.1` in frames 20, 209 and 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
+|  | `login_len` | `str` | `login` | `trk-login` in frames 20, 209 and 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
 |  | `str_18_len` | `str` | `str_18` |  |
 |  | `str_19_len` | `str` | `str_19` |  |
-|  | `groups_len` | `str` | `groups` | As typed in the dialog. |
+|  | `groups_len` | `str` | `groups` | As typed in the dialog: `Lab, Lab2` in frames 20 and 209, `Lab` in 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
 |  | `str_1b_len` | `str` | `str_1b` |  |
 |  | `str_1c_len` | `str` | `str_1c` |  |
 |  | `str_1d_len` | `str` | `str_1d` |  |
@@ -342,8 +356,8 @@ Struct `AddressRule` (dynamic):<a id="sAddressRule"></a>
 |  | `str_1b_len` | `str` | `str_1b` |  |
 |  | pad4 | `u8[]` | `padding` | Zeros; kept when they are not or when the section ends first. |
 
-These are the section table entries in the captures, as offset and
-length: <!-- [O] -->
+These are the section table entries in the captures without a tracker, as
+offset and length: <!-- [O] -->
 
 - Entry 0 (at 0x0c) is the main section: 0x70, 0x68.
 - Entry 3 (at 0x24) is the greeting section: 0xd8, 0x17. The length is 0 when no
@@ -353,18 +367,24 @@ length: <!-- [O] -->
 - Entry 7 (at 0x44) has the offset of the blob's end and length 0 in a [171
   Server Settings Info](#m171). It is 0, 0 in a 172.
 
-Entries 1 and 2 are 0xd8, 0, and entries 4, 6, and 8 to 10 are all zero in every
-capture. The greeting section has the
-layout of [107 Server Greeting](session.md#m107), and the icon section holds the
-bytes of [106 Server Icon](session.md#m106). A [172 Set Server Settings](#m172)
-can give the icon section length 0, and the server then keeps its icon: frames
-56 and 225 sent no icon, and the [171 Server Settings Info](#m171) at frame 221
-still holds it.
+Entries 1 and 2 are 0xd8, 0 there, and entries 4, 6, and 8 to 10 are all zero
+in every capture. With a tracker, entry 1 holds its record and the sections
+after it move down. In `captures/linux-tracker.pcapng`, entry 1 is 0xd8, 0x48
+in the 172 at frame 20 and the 171 at frame 209, and the greeting is at 0x120.
+At frame 252 the groups are shorter, entry 1 is 0xd8, 0x40, and the greeting is
+at 0x118. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> The
+greeting section has the layout of [107 Server Greeting](session.md#m107), and
+the icon section holds the bytes of [106 Server Icon](session.md#m106). A [172
+Set Server Settings](#m172) can give the icon section length 0, and the server
+then keeps its icon: in `captures/linux-server-settings.pcapng`, frames 56 and
+225 sent no icon, and the [171 Server Settings Info](#m171) at frame 221 still
+holds it.
 
 `kdx_proto::msg::server_info::ServerSettings` types sections 0, 1, 2, 3, 5 and
 7 and keeps the others as bytes. It re-encodes all six blobs of
-`captures/linux-server-settings.pcapng` and the [171 Server Settings
-Info](#m171) at frame 116 of `captures/probe.pcapng` byte for byte.
+`captures/linux-server-settings.pcapng`, the four of
+`captures/linux-tracker.pcapng`, and the [171 Server Settings Info](#m171) at
+frame 116 of `captures/probe.pcapng` byte for byte.
 
 ## <a id="m172"></a>172 Set Server Settings
 Initiator: Client. <!-- [S `FUN_0805f638`] -->
