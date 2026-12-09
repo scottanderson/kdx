@@ -71,7 +71,9 @@ a short imperative sentence, and put the reasons in the body. Put a doc
 update in the same commit as the work it describes.
 
 Pull requests are squash merged, and the description becomes the commit body.
-Write it as prose that gives the reasons, and don't hard wrap it. If the pull
+Write it as prose that gives the reasons, and don't hard wrap it. Use Markdown
+that still reads well as plain text, such as backticks around code, paths, and
+values, and a list for separate points. Avoid tables and HTML. If the pull
 request needs another one merged first, link it, as in `Depends on #90`, but
 don't describe the rest of the stack.
 
