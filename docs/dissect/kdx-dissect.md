@@ -33,8 +33,9 @@ one whose proof matches. The empty password is always tried.
 
 `--audit` decodes each payload with its `kdx-proto` type, encodes it again, and
 compares. A payload is the same, has `no codec`, has `trailing` bytes after the
-message, or is a `mismatch`, which is a codec bug. `crates/kdx-dissect/tests/captures.rs` runs the audit over every
-capture and lists the types with no codec in `NO_CODEC`.
+message, or is a `mismatch`, which is a codec bug.
+`crates/kdx-dissect/tests/captures.rs` runs the audit over every capture and
+lists the types with no codec in `NO_CODEC`.
 
 The captures themselves, and how they are made, are in
 [lab/README.md](../../lab/README.md). The message layouts are in [the protocol

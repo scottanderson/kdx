@@ -216,6 +216,7 @@ def check_table_columns():
 
 
 LINE_MAX = 120
+PROSE_MAX = 80
 CELL_MAX = 120
 NOWRAP = "<!-- nowrap -->"
 
@@ -227,8 +228,16 @@ def visible(cell):
     return max(len(part.replace("`", "").strip()) for part in text.split("<br>"))
 
 
+def can_wrap(line):
+    # True if the line can break at a space outside links and code spans, and no such piece is too long to fit.
+    text = re.sub(r"\[[^\]]*\]\([^)]*\)|`[^`]*`", lambda m: "x" * len(m.group(0)), line)
+    start = len(text) - len(re.sub(r"^\s*(?:[-*>] |\d+\. )?", "", text))
+    words = text[start:].split(" ")
+    return " " in text[start + 1 : PROSE_MAX + 1] and max(map(len, words)) <= PROSE_MAX - start
+
+
 def check_widths():
-    # Lines stay within LINE_MAX columns, except headings, table rows, and code blocks marked NOWRAP.
+    # Prose wraps at PROSE_MAX, not counting comments; all lines stay within LINE_MAX, except headings, tables, and NOWRAP code.
     for path in markdown_files():
         fence = nowrap = False
         prev = ""
@@ -247,6 +256,9 @@ def check_widths():
             elif len(line) > LINE_MAX and not nowrap and not line.startswith("#"):
                 where = f"or put {NOWRAP} on the line before the code block" if fence else "wrap prose at 80"
                 errors.append(f"{path}:{n}: line has {len(line)} columns; keep it within {LINE_MAX}, {where}")
+            elif len(prose := re.sub(r"\s*<!--.*?-->", "", line)) > PROSE_MAX and not fence and not line.startswith("#"):
+                if can_wrap(prose):
+                    errors.append(f"{path}:{n}: line has {len(prose)} columns outside comments; wrap prose at {PROSE_MAX}")
             prev = line
 
 

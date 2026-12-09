@@ -401,8 +401,8 @@ the same hello code as Server 0.921, <!-- [S] --> so they probably make the same
 proof too.
 
 The 32-byte key is the [`account_key`](#account_keypassword) of 1.x: SHA-1 of
-the password, then its first 8 bytes again, then FNV-1 of the password with seed 1,
-and the same fixed key for an empty password. Server 0.921, Client 0.921, and
-RAT 1.080 each have this function, and Tracker 0.902 has the empty password's
-key. <!-- [S `FUN_100107b0`, client `FUN_10025450`] RAT FUN_10013f10 --> No
-capture of a 0.9x session confirms it yet.
+the password, then its first 8 bytes again, then FNV-1 of the password with
+seed 1, and the same fixed key for an empty password. Server 0.921, Client
+0.921, and RAT 1.080 each have this function, and Tracker 0.902 has the empty
+password's key. <!-- [S `FUN_100107b0`, client `FUN_10025450`] RAT
+FUN_10013f10 --> No capture of a 0.9x session confirms it yet.
