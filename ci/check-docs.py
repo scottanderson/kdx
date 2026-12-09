@@ -215,6 +215,41 @@ def check_table_columns():
             prev = line
 
 
+LINE_MAX = 120
+CELL_MAX = 120
+NOWRAP = "<!-- nowrap -->"
+
+
+def visible(cell):
+    # The longest line a reader sees: no comments, no link targets, no backticks.
+    text = re.sub(r"<!--.*?-->", "", cell)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    return max(len(part.replace("`", "").strip()) for part in text.split("<br>"))
+
+
+def check_widths():
+    # Lines stay within LINE_MAX columns, except headings, table rows, and code blocks marked NOWRAP.
+    for path in markdown_files():
+        fence = nowrap = False
+        prev = ""
+        for n, line in enumerate(open(path, encoding="utf-8"), 1):
+            line = line.rstrip("\n")
+            if line.lstrip().startswith("```"):
+                fence = not fence
+                nowrap = fence and prev.strip() == NOWRAP
+            elif not fence and line.startswith("|"):
+                for cell in re.split(r"(?<!\\)\|", line.strip().strip("|")):
+                    if visible(cell) > CELL_MAX:
+                        errors.append(
+                            f"{path}:{n}: table cell has {visible(cell)} characters; keep it within "
+                            f"{CELL_MAX} and put the details in the text after the table"
+                        )
+            elif len(line) > LINE_MAX and not nowrap and not line.startswith("#"):
+                where = f"or put {NOWRAP} on the line before the code block" if fence else "wrap prose at 80"
+                errors.append(f"{path}:{n}: line has {len(line)} columns; keep it within {LINE_MAX}, {where}")
+            prev = line
+
+
 TAG = re.compile(r"(?<=<!-- )\[[OSI][^\]]*\]")
 FRAMES = r" frames? \d+(?: to \d+)?(?:, \d+(?: to \d+)?)*"
 # A tag that names a capture cites its frames too.
@@ -733,6 +768,7 @@ def main():
     check_one_h1()
     check_message_links()
     check_table_columns()
+    check_widths()
     check_tags()
     check_open_questions()
     check_message_sections(check_structs())

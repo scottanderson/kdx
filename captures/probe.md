@@ -31,6 +31,7 @@ requests, and disconnected. There were 18 connections in all.
 These commands send the requests in the capture. The requests are synthetic;
 only the server's replies are evidence.
 
+<!-- nowrap -->
 ```sh
 # The first eight runs, one per connection, ports 59490 to 50984.
 

@@ -6,7 +6,9 @@ Message types 200 to 223 cover public and private chat rooms, invitations, and
 voice flags. Private messages have [their own page](private-messages.md).
 
 ## <a id="m200"></a>200 Create Private Chat
-Initiator: Client. Privilege: Create Private Chat (34). <!-- [S `FUN_08058420`; O `captures/linux-chat-admin.pcapng` frames 84 to 85] -->
+Initiator: Client. Privilege: Create Private Chat (34).
+<!-- [S `FUN_08058420`;
+O `captures/linux-chat-admin.pcapng` frames 84 to 85] -->
 
 A new private chat is one request and one reply:
 
@@ -129,7 +131,9 @@ In `captures/linux-chat-rooms.pcapng`, the flags are 2 for a voice chat (frames
 and 0 for chats made with [217 Create Chat](#m217). <!-- [O] -->
 
 ## <a id="m204"></a>204 Leave Chat
-Initiator: Client. <!-- [S `FUN_08058c0c`; O `captures/linux-chat-rooms.pcapng` frame 75; O `captures/kdx-cli.pcapng` frames 423 to 424] -->
+Initiator: Client.
+<!-- [S `FUN_08058c0c`; O `captures/linux-chat-rooms.pcapng` frame 75;
+O `captures/kdx-cli.pcapng` frames 423 to 424] -->
 
 When a user leaves a chat, the server tells the other members:
 

@@ -147,11 +147,14 @@ Bytes that `kdx-proto` does not keep as a field have one of these names:
 
 | Name | Meaning |
 |---|---|
-| `ignored_NN` | The receiver never reads these bytes, so any value is accepted. NN is the hex offset. Notes say what is known about them, such as "0 as sent". If a struct has only one such row, its name is `ignored`. |
+| `ignored_NN` | The receiver never reads these bytes, so any value is accepted. NN is the hex offset. |
 | `reserved_NN` | The receiver requires these bytes to be zero. If a struct has only one such row, its name is `reserved`. |
 | `padding` | Zero to three bytes, up to a multiple of 4. |
 | `<field>_len` | The length in bytes of the later field `<field>`. |
 | `<field>_count` | The number of elements in the later array `<field>`. |
+
+The notes of an `ignored_NN` row say what is known about its bytes, such as "0
+as sent". If a struct has only one such row, its name is `ignored`.
 
 This example is a record with ignored and reserved bytes, a name, and padding:
 

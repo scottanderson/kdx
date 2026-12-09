@@ -38,11 +38,11 @@ Struct `AccountClassInfo` (dynamic):<a id="sAccountClassInfo"></a>
 | 0x00 | 16 | [`Privileges`](../privileges.md#sPrivileges) | `privileges` | See [privileges.md](../privileges.md). |
 | 0x10 | 8 | `u64` | `time` |  |
 | 0x18 | 13 | `u8[13]` | `ignored_18` | 0 as sent. [504 Set Account Class](#m504) does not store them. <!-- [S `FUN_080553c8`] --> |
-| 0x25 | 1 | `u8` | `flood_protection` | Commands per 2 minutes: 0x50 (Relaxed) for Administrator, and 0x28 (Strict) for Guest; see [Flood ban](../sequences.md#flood-ban). <!-- [S] --> 0x3c (Average) for User, which [504 Set Account Class](#m504) sets to 0x14 (Very Strict) in `linux-accounts-folder-access` frame 43. <!-- [O] --> |
-| 0x26 | 2 | `u16` | `speed_limit` | Download speed limit in KiB per second for each download, unless the user has Ignore Speed Limits (26). 0 means no limit for the class. <!-- [S `FUN_08054900`, `FUN_08052440`] --> |
+| 0x25 | 1 | `u8` | `flood_protection` | Commands per 2 minutes; see [Flood ban](../sequences.md#flood-ban) and the defaults below. |
+| 0x26 | 2 | `u16` | `speed_limit` | KiB per second for each download, unless the user has Ignore Speed Limits (26). 0 means no limit. <!-- [S `FUN_08054900`, `FUN_08052440`] --> |
 | 0x28 | 8 | `u8[8]` | `ignored_28` | 0 as sent. [504 Set Account Class](#m504) does not store them. <!-- [S `FUN_080553c8`] --> |
 | 0x30 | 1 | `u8` | `class_index` | 0, 2 |
-| 0x31 | 3 | [`Color`](../encodings.md#sColor) | `color` | The [color](../encodings.md#colors) of the class's users, unless an account has Color Overrides Class (3). <!-- [S `FUN_08054900`] --> `ff 00 00` for Administrator, and 0 for Guest. <!-- [O] --> |
+| 0x31 | 3 | [`Color`](../encodings.md#sColor) | `color` | The [color](../encodings.md#colors) of the class's users, unless an account has Color Overrides Class (3). <!-- [S `FUN_08054900`] --> |
 | 0x34 | 1 | `u8` | `name_len` |  |
 | 0x35 | 1 | `u8` | `second_string_len` |  |
 | 0x36 | 1 | `u8` | `editor_login_len` |  |
@@ -51,6 +51,12 @@ Struct `AccountClassInfo` (dynamic):<a id="sAccountClassInfo"></a>
 |  | `second_string_len` | `str` | `second_string` | <!-- [S] --> |
 |  | `editor_login_len` | `str` | `editor_login` | The server sets it on 504. <!-- [S] --> |
 |  | pad4 | `u8[]` | `padding` |  |
+
+The default flood protection is 0x50 (Relaxed) for Administrator, and 0x28
+(Strict) for Guest. <!-- [S] --> It is 0x3c (Average) for User, which [504 Set
+Account Class](#m504) sets to 0x14 (Very Strict) in
+`linux-accounts-folder-access` frame 43. The default color is `ff 00 00` for
+Administrator, and 0 for Guest. <!-- [O] -->
 
 The padding after the name is uninitialized memory, such as `@` and `.` in the
 lab. <!-- [O] --> `kdx-proto` keeps it on a round trip.

@@ -214,8 +214,8 @@ Struct `UserRecord` (dynamic):<a id="sUserRecord"></a>
 | 0x0c | 2 | `u16` | `icon_len` |  |
 | 0x0e | 3 | [`Color`](#sColor) | `text_color` | The [color](#colors) of the nick and info text in the user list. The client chooses it. <!-- [S client `FUN_0804d654`, `FUN_080542b4`] --> `00 00 00` in the capture. <!-- [O] --> |
 | 0x11 | 3 | [`Color`](#sColor) | `background_color` | The background of the user's row in the user list. The client chooses it. <!-- [S client `FUN_0804d654`, `FUN_080542b4`] --> `ff cc 00` in the capture. <!-- [O] --> |
-| 0x14 | 3 | [`Color`](#sColor) | `account_color` | The strip at the left of the user's row. The server sets it to the color of the user's class, or of the account under Color Overrides Class. <!-- [S `FUN_0804af04`, `FUN_08054900`, client `FUN_080542b4`] --> 0 from the client, and `ff 00 00` for admin. <!-- [O] --> |
-| 0x17 | 1 | `u8` | `flags` | Bit 2 comes from the client, and makes the right part of the row a gradient from `background_color` to `text_color`. <!-- [S client `FUN_080542b4`] --> The server sets bit 1; see below. |
+| 0x14 | 3 | [`Color`](#sColor) | `account_color` | The strip at the left of the row: the server sets the class's color, or the account's under Color Overrides Class. <!-- [S `FUN_0804af04`, `FUN_08054900`, client `FUN_080542b4`] --> |
+| 0x17 | 1 | `u8` | `flags` | Bit 2, from the client: a gradient from `background_color` to `text_color` at the right of the row. <!-- [S client `FUN_080542b4`] --> Bit 1: see below. |
 | 0x18 | 1 | `u8` | `extra_len` |  |
 | 0x19 | 1 | `u8` | `nick_len` |  |
 | 0x1a | 1 | `u8` | `info_len` |  |
@@ -230,6 +230,8 @@ Struct `UserRecord` (dynamic):<a id="sUserRecord"></a>
   565 bytes in the capture. The server pads each record of [101 User
   List](messages/session.md#m101) with zeros to a multiple of 4: 568 bytes. <!--
   [O] --> `kdx_proto::msg::UserRecord` encodes both again.
+- The client sends 0 in `account_color`, and the server sends `ff 00 00` for
+  admin. <!-- [O] -->
 - The icon is a bitmap with 2 bits per pixel, about 0x200 bytes in the
   capture. <!-- [O] -->
 - The server removes `\r`, `\n`, and `\t` from the info text.

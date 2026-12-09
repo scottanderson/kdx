@@ -66,7 +66,8 @@ Struct `ViewDisplayParams` (16 bytes):<a id="sViewDisplayParams"></a>
 | 0x04 | 12 | `u8[12]` | `ignored` | 0 as sent. |
 
 ## <a id="m903"></a>903 View Display Update
-Initiator: Server. It comes after [902 View Display Params](#m902) in reply to [900 Open View Display](#m900), and then each time the screen changes.
+Initiator: Server. It comes after [902 View Display Params](#m902) in reply to
+[900 Open View Display](#m900), and then each time the screen changes.
 
 Struct `ViewDisplayUpdate` (dynamic):<a id="sViewDisplayUpdate"></a>
 

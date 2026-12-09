@@ -10,7 +10,8 @@ a folder nor its parents name an item. The u16 at offset 0x30 of a [401 File
 List](files.md#m401) entry is the item's icon, not an ID. <!-- [S] -->
 
 ## <a id="m1100"></a>1100 Create Folder Access
-Initiator: Client. Privilege: Modify Folder Access (28). <!-- [S `FUN_080572f0`; O `captures/linux-files.pcapng` frames 231 to 234] -->
+Initiator: Client. Privilege: Modify Folder Access (28).
+<!-- [S `FUN_080572f0`; O `captures/linux-files.pcapng` frames 231 to 234] -->
 
 If it succeeds, the reply is [1 Status](status.md#m1):
 
@@ -41,7 +42,7 @@ Struct `FolderAccess` (dynamic):<a id="sFolderAccess"></a>
 | 0x00 | 4 | `u8[4]` | `ignored_00` | 0 in the lab. |
 | 0x04 | 4 | `u32` | `flags` | In byte 7, bit 0 is built-in, and bit 1 is Owner Login In Folder Name. |
 | 0x08 | 4 | `u32` | `icon` | 0x28 Normal, 0x2b Uploads, 0x2c Dropbox, 0x34 Pictures, 0x35 Audio |
-| 0x0c | 128 | [`FolderAccessRule`](#sFolderAccessRule)`[32]` | `class_rules` | One rule for each class, at 0x0c + 4 × class index. User (class 1) is at 0x10, and Guest (class 2) at 0x14. <!-- [O] --> The first rule is 0xfffe0000 (all permissions) in both lab items, so it is probably Administrator's. <!-- [I] --> |
+| 0x0c | 128 | [`FolderAccessRule`](#sFolderAccessRule)`[32]` | `class_rules` | One rule for each class, at 0x0c + 4 × class index. User (class 1) is at 0x10, and Guest (class 2) at 0x14. <!-- [O] --> |
 | 0x8c | 4 | [`FolderAccessRule`](#sFolderAccessRule) | `rule` | 0xfffe0000 in `DB`, and 0 in `[Default]`. Probably the owner's rule. <!-- [I] --> |
 | 0x90 | 29 | `u8[29]` | `ignored_90` | 0 as sent. |
 | 0xad | 1 | `u8` | `name_len` |  |
@@ -55,6 +56,9 @@ Struct `FolderAccess` (dynamic):<a id="sFolderAccess"></a>
 |  | `description_len` | `str` | `description` |  |
 |  | `current_name_len` | `str` | `current_name` | Only in [1105 Set Folder Access](#m1105): the item to change. |
 |  | pad4 | `u8[]` | `padding` |  |
+
+The first class rule is 0xfffe0000 (all permissions) in both lab items, so it is
+probably Administrator's. <!-- [I] -->
 
 Struct `FolderAccessRule` (4 bytes):<a id="sFolderAccessRule"></a>
 
@@ -100,7 +104,9 @@ succeeds, the reply is [1 Status](status.md#m1) 0x44c. Frame 231 makes `test`
 with all other fields 0, and frame 234 is the success.
 
 ## <a id="m1101"></a>1101 Delete Folder Access
-Initiator: Client. Privilege: Modify Folder Access (28). <!-- [S `FUN_08057460`; O `captures/linux-accounts-folder-access.pcapng` frames 70 to 71] -->
+Initiator: Client. Privilege: Modify Folder Access (28).
+<!-- [S `FUN_08057460`;
+O `captures/linux-accounts-folder-access.pcapng` frames 70 to 71] -->
 
 A delete gets no Status reply:
 
@@ -143,7 +149,8 @@ Struct `FolderAccessDeleted` (dynamic):<a id="sFolderAccessDeleted"></a>
 request's: `f2cfecc3` in frame 71. <!-- [O] -->
 
 ## <a id="m1103"></a>1103 Get Folder Access
-Initiator: Client. Privilege: View Folder Access (27). <!-- [S `FUN_08057534`; O `captures/linux-files.pcapng` frames 225 to 229] -->
+Initiator: Client. Privilege: View Folder Access (27).
+<!-- [S `FUN_08057534`; O `captures/linux-files.pcapng` frames 225 to 229] -->
 
 The reply is [1104 Folder Access Info](#m1104):
 
@@ -186,7 +193,9 @@ with its current name. <!-- [O `captures/linux-folder-access-guest.pcapng`
 frames 30, 38] -->
 
 ## <a id="m1105"></a>1105 Set Folder Access
-Initiator: Client. Privilege: Modify Folder Access (28). <!-- [S `FUN_08057634`; O `captures/linux-accounts-folder-access.pcapng` frames 63, 66] -->
+Initiator: Client. Privilege: Modify Folder Access (28).
+<!-- [S `FUN_08057634`;
+O `captures/linux-accounts-folder-access.pcapng` frames 63, 66] -->
 
 If it succeeds, the reply is [1 Status](status.md#m1):
 

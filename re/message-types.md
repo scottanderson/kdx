@@ -46,7 +46,8 @@ privilege (conn +0x4c & 0x20), then `FUN_0805bb54` asks `FUN_080996d8` for
 the screen, and that only raises 0x10004 (unimplemented). The mouse and keyboard
 injectors behind 904 and 905 (`FUN_080996f4`, `FUN_080996fc`) are empty. So
 against Server 1.620 for Linux, 900 can only get an error, and
-[902 View Display Params](../docs/protocol/messages/view-display.md#m902)/[903 View Display Update](../docs/protocol/messages/view-display.md#m903)
+[902 View Display Params](../docs/protocol/messages/view-display.md#m902) and
+[903 View Display Update](../docs/protocol/messages/view-display.md#m903)
 need a Windows or Mac server.
 
 ## Server 1.620: name table
@@ -146,7 +147,9 @@ the voice connection handles 1000-1003. See `docs/protocol/dcc.md`.
 
 ## Still to read
 
-- [404 Delete File/Folder](../docs/protocol/messages/files.md#m404)/[406 Rename File/Folder](../docs/protocol/messages/files.md#m406)/[408 Copy File/Folder](../docs/protocol/messages/files.md#m408):
+- [404 Delete File/Folder](../docs/protocol/messages/files.md#m404),
+  [406 Rename File/Folder](../docs/protocol/messages/files.md#m406), and
+  [408 Copy File/Folder](../docs/protocol/messages/files.md#m408):
   no handler in the server or tracker, and no sender found in Client 1.620
   beta 5.
 - The connection flood ban seen in `captures/kdx-accounts.pcapng` (30
