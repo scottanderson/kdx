@@ -74,6 +74,10 @@ struct Args {
     /// After each payload, say whether its `kdx-proto` codec re-encodes it byte for byte.
     #[arg(long)]
     audit: bool,
+    /// Print only a fenced inventory: one line per hello, proof, message and
+    /// registration, in frame order, as the capture notes carry it.
+    #[arg(long)]
+    inventory: bool,
 }
 
 /// The ports the capture's programs listen on.
@@ -158,6 +162,11 @@ impl Stream {
         let i = self.frames.partition_point(|&(start, _)| start <= offset);
         self.frames[i.saturating_sub(1)].1
     }
+
+    /// The first frame of the stream, if it carried any bytes.
+    fn first_frame(&self) -> Option<usize> {
+        self.frames.first().map(|&(_, frame)| frame)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -182,11 +191,20 @@ fn main() -> Result<()> {
     let ports = &args.ports;
     let mut connections: BTreeMap<(SocketAddr, SocketAddr), [Flow; 2]> = BTreeMap::new();
     let mut registrations = 0;
+    let mut inventory: Vec<(usize, usize, String)> = Vec::new();
     for frame in &frames {
         let (src, dst, tcp) = match parse_transport(frame) {
             Some((src, dst, Transport::Udp(payload))) if dst.port() == ports.tracker_port => {
                 registrations += 1;
-                print!("{}", registration(frame.number, src, dst, &payload));
+                if args.inventory {
+                    inventory.push((
+                        frame.number,
+                        0,
+                        format!("{}  C->T  {src} -> {dst}  UDP registration", frame.number),
+                    ));
+                } else {
+                    print!("{}", registration(frame.number, src, dst, &payload));
+                }
                 continue;
             }
             Some((src, dst, Transport::Tcp(tcp))) => (src, dst, tcp),
@@ -220,10 +238,10 @@ fn main() -> Result<()> {
         ));
     }
 
-    if registrations > 0 {
+    if registrations > 0 && !args.inventory {
         println!();
     }
-    if connections.is_empty() {
+    if connections.is_empty() && !args.inventory {
         println!("no TCP connections on port {ports}");
     }
     let mut pending = Vec::new();
@@ -239,25 +257,23 @@ fn main() -> Result<()> {
         let kind = ports
             .kind(server.port())
             .expect("each connection is to a listening port");
-        pending.push((format!("{kind} {client} -> {server}\n"), streams, None));
+        pending.push((
+            format!("{kind} {client} -> {server}\n"),
+            streams,
+            None,
+            format!("{client} -> {server}"),
+        ));
     }
 
     // Transfer and DCC secondary connections use a key from another connection's
     // 105 Server Info or 117 SKPK, so retry until no new key turns up.
     loop {
         let mut found = Vec::new();
-        for (_, streams, output) in pending.iter_mut().filter(|(_, _, o)| o.is_none()) {
-            let mut out = String::new();
-            match dissect(streams, &keys, args.audit, &mut out) {
-                Ok(Some(new_keys)) => {
-                    found.extend(new_keys);
-                    *output = Some(out);
-                }
-                Ok(None) => {}
-                Err(err) => {
-                    writeln!(out, "  stopped: {err:#}").unwrap();
-                    *output = Some(out);
-                }
+        for (_, streams, output, _) in pending.iter_mut().filter(|(_, _, o, _)| o.is_none()) {
+            let mut items = Vec::new();
+            if let Some(new_keys) = dissect(streams, &keys, args.audit, &mut items) {
+                found.extend(new_keys);
+                *output = Some(items);
             }
         }
         if found.is_empty() {
@@ -266,78 +282,219 @@ fn main() -> Result<()> {
         keys.extend(found);
     }
 
-    for (title, streams, output) in pending {
-        let output = output.unwrap_or_else(|| {
-            let mut out = String::new();
-            dissect(&streams, &keys, args.audit, &mut out).ok();
-            out.push_str(
-                "  stopped: no candidate key matches the client's proof; try --password\n",
-            );
-            out
+    for (index, (title, streams, output, conn)) in pending.into_iter().enumerate() {
+        let items = output.unwrap_or_else(|| {
+            let mut items = Vec::new();
+            dissect(&streams, &keys, args.audit, &mut items);
+            let (frame, dir) = items
+                .last()
+                .map_or_else(|| (0, Dir::ClientToServer), |item| (item.frame, item.dir));
+            items.push(Item {
+                frame,
+                dir,
+                what: What::Stopped(
+                    "no candidate key matches the client's proof; try --password".to_owned(),
+                ),
+                detail: String::new(),
+            });
+            items
         });
-        println!("{title}{output}");
+        if args.inventory {
+            inventory.extend(items.iter().filter_map(|item| {
+                let what = item.inventory()?;
+                Some((
+                    item.frame,
+                    index + 1,
+                    format!("{}  {}  {conn}  {what}", item.frame, item.dir),
+                ))
+            }));
+        } else {
+            let mut out = title;
+            for item in &items {
+                item.write_text(&mut out);
+            }
+            println!("{out}");
+        }
+    }
+    if args.inventory {
+        inventory.sort_by_key(|(frame, flow, _)| (*frame, *flow));
+        println!("```");
+        for (_, _, line) in inventory {
+            println!("{line}");
+        }
+        println!("```");
     }
     Ok(())
 }
 
-/// Writes one connection to `out`, and returns the keys its 105 Server Info and
-/// 117 SKPK messages carry, or `None` if no key matches its proof.
+/// One line of a connection's dissection: what it is for `--inventory`, and the lines
+/// that follow it in the full output.
+struct Item {
+    frame: usize,
+    dir: Dir,
+    what: What,
+    /// The summary, audit and dump lines under the item in the full output.
+    detail: String,
+}
+
+enum What {
+    Hello(String),
+    Proof(String),
+    /// The key that matched the proofs; it has no frame of its own.
+    Key(String),
+    Message {
+        txid: u32,
+        kind: MessageType,
+        reply: bool,
+        len: u64,
+    },
+    /// The rest of one direction could not be read.
+    Broken(String),
+    /// The connection could not be dissected further.
+    Stopped(String),
+}
+
+impl Item {
+    /// The `what` column of `--inventory`, or `None` for a line it leaves out.
+    fn inventory(&self) -> Option<String> {
+        Some(match &self.what {
+            What::Hello(_) => "hello".to_owned(),
+            What::Proof(_) => "proof".to_owned(),
+            What::Key(_) => return None,
+            What::Message { kind, len, .. } if is_data(*kind) => {
+                format!("{kind} data header, {len} bytes")
+            }
+            What::Message { kind, reply, .. } => {
+                if *reply {
+                    format!("{kind} (reply)")
+                } else {
+                    kind.to_string()
+                }
+            }
+            What::Broken(why) | What::Stopped(why) => format!("stopped: {why}"),
+        })
+    }
+
+    /// Appends the item's lines of the full output.
+    fn write_text(&self, out: &mut String) {
+        let Self { frame, dir, .. } = self;
+        match &self.what {
+            What::Hello(text) => writeln!(out, "  [{frame}] {dir} hello: {text}"),
+            What::Proof(text) => writeln!(out, "  [{frame}] {dir} proof: {text}"),
+            What::Key(text) => writeln!(out, "  key: {text}"),
+            What::Message {
+                txid,
+                kind,
+                reply,
+                len,
+            } => writeln!(
+                out,
+                "  [{frame}] {dir} txid {txid:08x} type {kind}{} len {len}",
+                if *reply { " reply" } else { "" }
+            ),
+            What::Broken(why) => writeln!(out, "  [{frame}] {dir} {why}"),
+            What::Stopped(why) => writeln!(out, "  stopped: {why}"),
+        }
+        .unwrap();
+        out.push_str(&self.detail);
+    }
+}
+
+/// Whether a header of this type opens a data stream, so its length is that of the data.
+const fn is_data(kind: MessageType) -> bool {
+    matches!(
+        kind,
+        MessageType::DOWNLOAD_FILE_DATA | MessageType::UPLOAD_FILE_DATA
+    )
+}
+
+/// Adds the items of one connection to `items`, and returns the keys its 105 Server
+/// Info and 117 SKPK messages carry. Returns `None` if no key matches its proof;
+/// a connection that stops early ends with a [`What::Stopped`] item.
 fn dissect(
     streams: &[Stream; 2],
     keys: &[(String, AccountKey)],
     audit: bool,
-    out: &mut String,
-) -> Result<Option<Vec<(String, AccountKey)>>> {
+    items: &mut Vec<Item>,
+) -> Option<Vec<(String, AccountKey)>> {
+    let item = |frame, dir, what| Item {
+        frame,
+        dir,
+        what,
+        detail: String::new(),
+    };
+    let stop = |frame, dir, err: anyhow::Error| Item {
+        frame,
+        dir,
+        what: What::Stopped(format!("{err:#}")),
+        detail: String::new(),
+    };
     let dirs = [Dir::ClientToServer, Dir::ServerToClient];
     let mut hellos = Vec::new();
     for (stream, dir) in streams.iter().zip(dirs) {
-        let (hello, len) = Hello::decode(&stream.data).with_context(|| format!("{dir} hello"))?;
-        writeln!(
-            out,
-            "  [{}] {dir} hello: sub-protocol {} version {} sub-version {:#04x} challenge {} nonce {} name {}",
-            stream.frame_at(0),
+        // An empty stream has no frame; its stop goes with the other stream's first.
+        let frame = stream
+            .first_frame()
+            .or_else(|| streams.iter().find_map(Stream::first_frame))
+            .unwrap_or(0);
+        let (hello, len) = match Hello::decode(&stream.data).with_context(|| format!("{dir} hello"))
+        {
+            Ok(decoded) => decoded,
+            Err(err) => {
+                items.push(stop(frame, dir, err));
+                return Some(Vec::new());
+            }
+        };
+        let text = format!(
+            "sub-protocol {} version {} sub-version {:#04x} challenge {} nonce {} name {}",
             quoted(&hello.sub_protocol),
             hello.version,
             hello.sub_version,
             hello.challenge,
             hex::encode(hello.nonce),
             quoted(&hello.name)
-        )?;
+        );
+        items.push(item(frame, dir, What::Hello(text)));
         hellos.push((hello, len));
     }
 
     let mut proofs = Vec::new();
     for ((stream, dir), (_, hello_len)) in streams.iter().zip(dirs).zip(&hellos) {
-        let proof =
-            Proof::decode(&stream.data[*hello_len..]).with_context(|| format!("{dir} proof"))?;
-        writeln!(
-            out,
-            "  [{}] {dir} proof: status {:?} auth {} response {}",
-            stream.frame_at(*hello_len),
+        let frame = stream.frame_at(*hello_len);
+        let proof = match Proof::decode(&stream.data[*hello_len..])
+            .with_context(|| format!("{dir} proof"))
+        {
+            Ok(proof) => proof,
+            Err(err) => {
+                items.push(stop(frame, dir, err));
+                return Some(Vec::new());
+            }
+        };
+        let text = format!(
+            "status {:?} auth {} response {}",
             proof.status,
             hex::encode(proof.auth),
             quoted(&proof.response)
-        )?;
+        );
+        items.push(item(frame, dir, What::Proof(text)));
         proofs.push(proof);
     }
 
     let server_nonce = &hellos[1].0.nonce;
-    let Some((label, key)) = keys
+    let (label, key) = keys
         .iter()
-        .find(|(_, key)| proofs[0].auth == compute_auth(key, server_nonce))
-    else {
-        return Ok(None);
-    };
+        .find(|(_, key)| proofs[0].auth == compute_auth(key, server_nonce))?;
     let server_ok = proofs[1].auth == compute_auth(key, &hellos[0].0.nonce);
-    writeln!(
-        out,
-        "  key: {label} (server proof {})",
+    let text = format!(
+        "{label} (server proof {})",
         if server_ok {
             "matches"
         } else {
             "DOES NOT match"
         }
-    )?;
+    );
+    let last = items.last().expect("the proofs are items");
+    items.push(item(last.frame, last.dir, What::Key(text)));
 
     let scramble = if hellos[1].0.sub_protocol == SUB_PROTOCOL_GCONSOLE {
         Scramble::GConsole
@@ -386,14 +543,7 @@ fn dissect(
     for (frame, dir, message) in messages {
         match message {
             Ok((header, payload)) => {
-                writeln!(
-                    out,
-                    "  [{frame}] {dir} txid {:08x} type {}{} len {}",
-                    header.txid,
-                    header.kind,
-                    if header.is_reply() { " reply" } else { "" },
-                    header.len
-                )?;
+                let mut out = String::new();
                 if header.kind == MessageType::SERVER_INFO {
                     if let Ok(info) = ServerInfo::decode(&payload) {
                         new_keys.push((
@@ -412,30 +562,43 @@ fn dissect(
                     }
                 }
                 match summary(header.kind, &payload) {
-                    Ok(Some(text)) => writeln!(out, "      = {text}")?,
+                    Ok(Some(text)) => writeln!(out, "      = {text}").unwrap(),
                     Ok(None) => {}
-                    Err(err) => writeln!(out, "      ! {err}")?,
+                    Err(err) => writeln!(out, "      ! {err}").unwrap(),
                 }
                 if audit {
                     match audit::roundtrip(header.kind, &payload) {
                         audit::Outcome::Same | audit::Outcome::Undecodable => {}
                         audit::Outcome::NoCodec if payload.is_empty() => {}
-                        audit::Outcome::NoCodec => writeln!(out, "      ~ no codec")?,
+                        audit::Outcome::NoCodec => writeln!(out, "      ~ no codec").unwrap(),
                         audit::Outcome::Trailing(n) => {
-                            writeln!(out, "      ~ trailing: {n} bytes after the message")?;
+                            writeln!(out, "      ~ trailing: {n} bytes after the message").unwrap();
                         }
-                        audit::Outcome::Mismatch(how) => writeln!(out, "      ~ mismatch: {how}")?,
+                        audit::Outcome::Mismatch(how) => {
+                            writeln!(out, "      ~ mismatch: {how}").unwrap();
+                        }
                     }
                 }
                 out.push_str(&hexdump(&payload[..payload.len().min(MAX_DUMP)], "      "));
                 if payload.len() > MAX_DUMP {
-                    writeln!(out, "      … {} more bytes", payload.len() - MAX_DUMP)?;
+                    writeln!(out, "      … {} more bytes", payload.len() - MAX_DUMP).unwrap();
                 }
+                items.push(Item {
+                    frame,
+                    dir,
+                    what: What::Message {
+                        txid: header.txid,
+                        kind: header.kind,
+                        reply: header.is_reply(),
+                        len: header.len,
+                    },
+                    detail: out,
+                });
             }
-            Err(err) => writeln!(out, "  [{frame}] {dir} {err}")?,
+            Err(err) => items.push(item(frame, dir, What::Broken(err))),
         }
     }
-    Ok(Some(new_keys))
+    Some(new_keys)
 }
 
 /// Describes a registration datagram, or why the tracker would drop it.
