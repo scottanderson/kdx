@@ -26,14 +26,11 @@ pull request. See [captures/README.md](captures/README.md).
 
 ## Checks
 
-Run these before each commit. Clippy must report no warnings. CI runs the
-same checks, with `--check` for rustfmt and `-D warnings` for clippy.
+Run these before each commit. `ci/check` runs the same checks as CI.
 
 ```sh
 cargo fmt --all
-cargo clippy --workspace --all-targets
-cargo test --workspace
-python3 -I ci/check-docs.py
+ci/check
 cargo run -p kdx-dissect -- captures/first-connect.pcapng --password 'lab-only-pw!1'
 ```
 
