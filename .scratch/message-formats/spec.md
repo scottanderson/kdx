@@ -81,11 +81,12 @@ A capture needs the operator, so it goes to `.scratch/capture-gaps/`:
 
 ## Gap inventory
 
-Collected on 2026-10-13 from `docs/protocol/README.md`, `tracker.md`,
-`dcc.md`, `handshake.md`, and `session.md` (now split into the pages under
-`messages/` and `framing.md`), and from `kdx-dissect` runs
-over all 22 captures. Every type in the catalog has a section; each issue
-lists its gaps one by one.
+Collected on 2026-10-13 from `docs/protocol/README.md`,
+`docs/protocol/tracker.md`, `docs/protocol/dcc.md`,
+`docs/protocol/handshake.md`, and the old session page (now split into the pages
+under `docs/protocol/messages/` and `docs/protocol/framing.md`), and from
+`kdx-dissect` runs over all 22 captures. Every type in the catalog has a
+section; each issue lists its gaps one by one.
 
 | Issue | Area | Types |
 |---|---|---|
@@ -113,13 +114,13 @@ strike it here.
 
 | Issue | Where | One says | The other says |
 |---|---|---|---|
-| 03 | 105 Server Info 0x00 | Session table: "probably a session ID for transfer connections" <!-- [I] --> | Transfer connections: the account key for an attached login |
-| 03 | 105 Server Info 0x20 | Session table: File Transfer port <!-- [S client `FUN_08052cc0`] --> | `ServerInfo::server_value`: "unknown meaning" |
-| 06 | chat record 0x04..0x13 | Chat record table: key at 0x04, then 0xc bytes at 0x08 | 217 Create Chat table: 0x10 bytes of 0 at 0x04 |
-| 06 | chat record 0x2c..0x2d | Chat record table: IRC server and channel lengths | 217 Create Chat table: a u32 0 |
-| 07 | 412 Download File options | 412: privilege bits 25 and 65 <!-- [I] --> | Access Privileges table: Allow Simultaneous Downloads (25) and Disable Encryption (65) |
-| 08 | 503 Account Class Info 0x25 | Doc: flood protection | `AccountClass::unknown_25` |
-| ~~11~~ | ~~1107 Folder Access List 0x00, 0x04~~ | ~~Doc: flags, <!-- [S] --> icon <!-- [S] -->~~ | ~~`FolderAccessItem::unknown_00`, `item_id`~~; renamed `flags`, `icon` |
+| 03 | [105 Server Info](../../docs/protocol/messages/session.md#m105) 0x00 | Session table: "probably a session ID for transfer connections" <!-- [I] --> | Transfer connections: the account key for an attached login |
+| 03 | [105 Server Info](../../docs/protocol/messages/session.md#m105) 0x20 | Session table: File Transfer port <!-- [S client `FUN_08052cc0`] --> | `ServerInfo::server_value`: "unknown meaning" |
+| 06 | chat record 0x04..0x13 | Chat record table: key at 0x04, then 0xc bytes at 0x08 | [217 Create Chat](../../docs/protocol/messages/chat.md#m217) table: 0x10 bytes of 0 at 0x04 |
+| 06 | chat record 0x2c..0x2d | Chat record table: IRC server and channel lengths | [217 Create Chat](../../docs/protocol/messages/chat.md#m217) table: a u32 0 |
+| 07 | [412 Download File](../../docs/protocol/messages/files.md#m412) options | 412: privilege bits 25 and 65 <!-- [I] --> | Access Privileges table: Allow Simultaneous Downloads (25) and Disable Encryption (65) |
+| 08 | [503 Account Class Info](../../docs/protocol/messages/accounts.md#m503) 0x25 | Doc: flood protection | `AccountClass::unknown_25` |
+| ~~11~~ | ~~[1107 Folder Access List](../../docs/protocol/messages/folder-access.md#m1107) 0x00, 0x04~~ | ~~Doc: flags, <!-- [S] --> icon <!-- [S] -->~~ | ~~`FolderAccessItem::unknown_00`, `item_id`~~; renamed `flags`, `icon` |
 
 Types never captured: 404, 406, 408, 514, 901, and 1003. 184 to 191 are
 history record kinds, not messages.
@@ -128,3 +129,22 @@ GConsole (4000, 4001, 4200, 4201) is a remote-console connection type in
 the client's connection dialog (port 10900). The client is the display; no
 KDX server or tracker serves the other end, so the capture needs a peer of
 our own (`.scratch/capture-gaps/issues/11-gconsole.md`).
+
+## Issues
+
+- [Audit which captured payloads the codecs reproduce](issues/01-codec-coverage-audit.md)
+- [Common encodings: Status, user record, icon bitmap, handshake, session](issues/02-common-encodings.md)
+- [Session: 104–118](issues/03-session.md)
+- [Monitoring and administration: 140–155, 174, 175, 180–191](issues/04-monitoring-administration.md)
+- [Server settings blob: 170–173](issues/05-server-settings-blob.md)
+- [Chat and private messages: 200–223, 300, 301, and the chat record](issues/06-chat-private-messages.md)
+- [Files and transfers: 400–453](issues/07-files-transfers.md)
+- [Accounts and privileges: 502–515, 550, 551](issues/08-accounts-privileges.md)
+- [News: 600–614](issues/09-news.md)
+- [Processes: 800–804](issues/10-processes.md)
+- [Folder access: 1100–1107](issues/11-folder-access.md)
+- [View display: 900–905](issues/12-view-display.md)
+- [Tracker: registration, 115/116, 700–721](issues/13-tracker.md)
+- [Client-to-client (DCC) and voice: 117, 100/300 on DCC, 1000–1003](issues/14-dcc-voice.md)
+- [kdx-dissect prints each payload as its struct](issues/15-dissect-prints-structs.md)
+- [Check the string order of every message that has several strings](issues/16-string-order-audit.md)

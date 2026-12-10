@@ -26,14 +26,14 @@ UDP 10800 by default.
 5. Optional: set a tracker greeting and reconnect (107 after login).
 
 What the capture should confirm, from `docs/protocol/udp.md` and
-`messages/tracker.md`:
+`docs/protocol/messages/tracker.md`:
 
 - the UDP datagram decrypts with the LCG and passes the CRC check;
 - the 701, 703, 711, and 721 layouts;
 - guest gets 0x10014 for 710, 712, and 720.
 
 Unknowns the capture or a static read should settle, each recorded in
-`tracker.md` with its evidence:
+`docs/protocol/tracker.md` with its evidence:
 
 - the string at registration offset 0x34 (the server's tracker entry
   +0x18; step 1's distinct values should show it);
@@ -49,13 +49,13 @@ Unknowns the capture or a static read should settle, each recorded in
 so check frames by hand or with a quick script until it does.
 
 ## Comments  2026-10-10: Read statically first; see `docs/protocol/udp.md` and
-`messages/tracker.md`. The steps above now name the admin login, the guest
-refusal, and the distinct field values that the static read calls for.
+`docs/protocol/messages/tracker.md`. The steps above now name the admin login,
+the guest refusal, and the distinct field values that the static read calls for.
 
-2026-10-11: The static unknowns are settled in `tracker.md`: offset 0x34 is
-the tracker entry's Login, the server registers every 400000 ms, flags bit 1
-is Enable Greeting, section 4 is the greeting, 712 uses the 711 format,
-721 offset 0x24 is the open TCP connections, and connection type 4 is
+2026-10-11: The static unknowns are settled in `docs/protocol/tracker.md`:
+offset 0x34 is the tracker entry's Login, the server registers every 400000 ms,
+flags bit 1 is Enable Greeting, section 4 is the greeting, 712 uses the 711
+format, 721 offset 0x24 is the open TCP connections, and connection type 4 is
 GConsole. The group u16s are always 0. Two things the capture should check:
 the client's 712 omits the admin section (present byte 0x71 is 0), so step
 3 should also try changing the admin password and see that it does not
@@ -63,8 +63,8 @@ take; and step 5's greeting should arrive as 107 right after login.
 
 2026-10-12: Captured in `captures/linux-tracker.pcapng`; the steps and
 frames are in `captures/linux-tracker.md`, and the results are in
-`tracker.md`. Every target appeared except a guest 712, which the client
-can't reach without a 711. The registration decrypts and passes the CRC
+`docs/protocol/tracker.md`. Every target appeared except a guest 712, which the
+client can't reach without a 711. The registration decrypts and passes the CRC
 once the placeholder is taken as the bytes `ca d3 1e cc`. The server
 registers every 400 s and right after each settings save. The tracker's
 Status is 8 bytes (code, request type). The client's 712 does carry the new

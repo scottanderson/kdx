@@ -2,15 +2,16 @@
 
 Status: ready-for-agent
 Type: research
-Targets: 1 Status, the user record (100–103), the icon bitmap (100–103,
+Targets: [1 Status](../../../docs/protocol/messages/status.md#m1), the user
+record (100–103), the icon bitmap (100–103,
 106), the hello and proof, the session framing
 
-Docs: `messages/status.md`, `encodings.md` (user record), `handshake.md`,
-`session.md`.
+Docs: `docs/protocol/messages/status.md`, `docs/protocol/encodings.md` (user
+record), `docs/protocol/handshake.md`, `docs/protocol/framing.md`.
 
 ## Gaps
 
-1 Status:
+[1 Status](../../../docs/protocol/messages/status.md#m1):
 
 - [ ] Error form 0x14, a u32 0: confirm the writer (`FUN_08086640`) and
   whether any build reads it.
@@ -31,24 +32,26 @@ User record (`FUN_0804af04`, `FUN_0804b304`; client `FUN_0804d654`):
   check the Windows client 1.600 (`kdxclient`) for the sender. Its only
   capture, `first-connect` frame 22, has flags 0 and no trailer.
 
-Icon bitmap (also 106 Server Icon and the settings icon section):
+Icon bitmap (also
+[106 Server Icon](../../../docs/protocol/messages/session.md#m106) and the
+settings icon section):
 
 - [ ] The format is "2 bits per pixel" with a header such as `01 20 20 04
   00 01 00 00 00 ff cc 00` (`linux-server-settings` frame 83). Name each
   header field from the client's icon decoder. `docs/PLAN.md` area 2 lists the
   icon format as not yet done.
 
-Handshake (`handshake.md`):
+Handshake (`docs/protocol/handshake.md`):
 
 - [ ] Hello 0x10, 4 reserved bytes: the reader, or proof that none reads
   them.
 - [ ] The nonce "looks time-based": <!-- [O] --> read how each side makes it.
 - [ ] "Login names": the `00`+ID login is "probably used for file-transfer
   connections". <!-- [I] --> Transfer connections and view display confirm it
-  (`transfers.md`; `win-view-display` frame 99).
+  (`docs/protocol/transfers.md`; `win-view-display` frame 99).
   Update the doc.
 
-Session (`session.md`):
+Session (`docs/protocol/framing.md`):
 
 - [ ] The header-only send path (`FUN_080868b4`, `FUN_08086a9c`) is
   "probably used for large or streamed payloads". <!-- [I] --> 414 and 417 send

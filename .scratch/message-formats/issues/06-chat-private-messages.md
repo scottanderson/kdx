@@ -5,8 +5,9 @@ Type: research
 Targets: 203/216, 205/206, 207/208, 209/210, 211/212, 215, the chat record
 (217–220), 223, 300/301
 
-Docs: `encodings.md` (chat record), `messages/chat.md`, and
-`messages/private-messages.md`.
+Docs: `docs/protocol/encodings.md` (chat record),
+`docs/protocol/messages/chat.md`, and
+`docs/protocol/messages/private-messages.md`.
 
 ## Gaps
 
@@ -24,7 +25,8 @@ Chat record (`FUN_08059944`, `FUN_08059be8`, `FUN_08059e24`):
 - [ ] A Linux capture of a chat made with Make IRC Gateway, to see the IRC
   strings on the wire (in the record and in 203). No capture has one.
 
-203 Chat Window Info / 216 Create Private Chat (R):
+[203 Chat Window Info](../../../docs/protocol/messages/chat.md#m203) /
+[216 Create Private Chat (R)](../../../docs/protocol/messages/chat.md#m216):
 
 - [ ] 0x10..0x13, 0x18..0x1d, and 0x23 are not in the tables.
 - [ ] The IRC length bytes at 0x1e and 0x1f are read from the client only.
@@ -34,10 +36,14 @@ Other messages:
 - [ ] 205/206: the third word; 206 has byte 0x08 set to 1, 205 to 0, meaning
   unknown (`ChatUserChange::unknown_08`).
 - [ ] 207/208 0x08, a u32.
-- [ ] 209 Set Chat Topic: 0x04..0x09 and 0x0b.
-- [ ] 210 Chat Topic Changed: 0x10, 8 bytes of 0, and 0x1a..0x1b.
-- [ ] 211 Chat Invite: 0x04..0x07 and 0x0a..0x0e.
-- [ ] 212 Chat Invitation: the u32 at 0x0c, "the request's invitee count
+- [ ] [209 Set Chat Topic](../../../docs/protocol/messages/chat.md#m209):
+  0x04..0x09 and 0x0b.
+- [ ] [210 Chat Topic Changed](../../../docs/protocol/messages/chat.md#m210):
+  0x10, 8 bytes of 0, and 0x1a..0x1b.
+- [ ] [211 Chat Invite](../../../docs/protocol/messages/chat.md#m211):
+  0x04..0x07 and 0x0a..0x0e.
+- [ ] [212 Chat Invitation](../../../docs/protocol/messages/chat.md#m212): the
+  u32 at 0x0c, "the request's invitee count
   or a running count" <!-- [I] --> (`ChatInvitation::unknown_0c`); the u16 at
   0x10, 1 although the chat's flags were 0 (`unknown_10`); 0x12..0x17; 0x18,
   "probably the message length"; <!-- [I] --> 0x1a..0x1b. A Linux capture of an
@@ -45,16 +51,21 @@ Other messages:
   They don't separate the 0x0c readings either: it is 1, then 2
   (`linux-chat-admin` frames 88, 120), for 211s that invite one user,
   then two (frames 87, 118). Inviting two users first would.
-- [ ] 215 Chat List entry: 0x08..0x0d.
-- [ ] 223 Chat DCC Addresses: entry bytes 0x04..0x0d and 0x0f are listed as
+- [ ] [215 Chat List](../../../docs/protocol/messages/chat.md#m215) entry:
+  0x08..0x0d.
+- [ ] [223 Chat DCC Addresses](../../../docs/protocol/messages/chat.md#m223):
+  entry bytes 0x04..0x0d and 0x0f are listed as
   0, <!-- [S] --> and are 0 in the one entry on record (`linux-dcc-voice-failed`
   frames 109, 155). The padding byte there is 0x22; whether it is
   uninitialized is not settled.
 - [ ] 300/301: 0x04, 0xc bytes. What the client puts there, and whether the
   server reads them.
-- [x] Audit (01): 223 Chat DCC Addresses has no codec
-  (`linux-dcc-voice-failed` 109, 155). Fixed: `DccAddress`.
-- [x] Audit (01): 209 Set Chat Topic from `probe` 73 has 4 bytes, `ello`,
-  after the topic. Fixed: `SetChatTopic::rest` keeps them.
+- [x] Audit (01):
+  [223 Chat DCC Addresses](../../../docs/protocol/messages/chat.md#m223) has no
+  codec (`linux-dcc-voice-failed` 109, 155). Fixed: `DccAddress`.
+- [x] Audit (01):
+  [209 Set Chat Topic](../../../docs/protocol/messages/chat.md#m209) from
+  `probe` 73 has 4 bytes, `ello`, after the topic. Fixed: `SetChatTopic::rest`
+  keeps them.
 - [ ] Check whether `kdx-probe` sent the short length on purpose; the doc
   already says the server reads the topic from 0x0c.

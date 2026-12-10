@@ -5,7 +5,7 @@ Type: research
 Targets: the UDP registration, 701, 702, 703, 711/712, 721, 115/116 and 107
 on a tracker
 
-Docs: `tracker.md`. Captures: `linux-tracker`, `kdx-tracker`,
+Docs: `docs/protocol/tracker.md`. Captures: `linux-tracker`, `kdx-tracker`,
 `kdx-tracker-gui`, `kdx-cli-tracker`. Use Tracker 1.110 for Linux
 (`kdxtracker`); the Windows tracker only if the Linux one can't settle a
 gap.

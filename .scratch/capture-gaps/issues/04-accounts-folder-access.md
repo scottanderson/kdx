@@ -9,7 +9,8 @@ Setup (agent): server detached; account `peer` (class Users) created with
 
 1. Connect as admin.
 2. Commands → 127.0.0.1 → Account Classes. Open Users, set Flood
-   Protection to Very Strict, Save (504; expect 1 Status 0x1f8).
+   Protection to Very Strict, Save (504; expect
+   [1 Status](../../../docs/protocol/messages/status.md#m1) 0x1f8).
 3. Commands → 127.0.0.1 → Folder Access. Create an item named `lab-item`,
    Save (1100).
 4. Open `lab-item`, change one tick for the Guest class, Save (1105).
@@ -23,11 +24,12 @@ Setup (agent): server detached; account `peer` (class Users) created with
 ## Comments
 
 2026-10-11: Read statically; see `docs/protocol/messages/` (504,
-folder access, Flood ban). 514 Account Changed is never sent by the server
-and not handled by the client, so it is dropped. 1101 gets no Status: the
-server sends 1102 with the name. 1105 picks the item by the current name at
-0xb1. Flood Protection is the class byte 0x25 (Very Strict 20, Strict 40,
-Average 60, Relaxed 80, Very Relaxed 120, Total Slacker 200, Off 0).
+folder access, Flood ban).
+[514 Account Changed](../../../docs/protocol/messages/accounts.md#m514) is never
+sent by the server and not handled by the client, so it is dropped. 1101 gets no
+Status: the server sends 1102 with the name. 1105 picks the item by the current
+name at 0xb1. Flood Protection is the class byte 0x25 (Very Strict 20, Strict
+40, Average 60, Relaxed 80, Very Relaxed 120, Total Slacker 200, Off 0).
 
 2026-10-12: Captured as `captures/linux-accounts-folder-access.pcapng`; see
 `captures/linux-accounts-folder-access.md`. The static reading held: 504

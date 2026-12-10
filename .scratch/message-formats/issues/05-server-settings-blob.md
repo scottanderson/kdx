@@ -2,17 +2,22 @@
 
 Status: ready-for-agent
 Type: research
-Targets: 171 Server Settings Info and 172 Set Server Settings
+Targets:
+[171 Server Settings Info](../../../docs/protocol/messages/administration.md#m171)
+and
+[172 Set Server Settings](../../../docs/protocol/messages/administration.md#m172)
 
-Docs: `messages/administration.md`, 170 Get Server Settings. Captures:
-`linux-server-settings`, `linux-catalog-volumes`, `linux-tracker`, `probe`.
+Docs: `docs/protocol/messages/administration.md`,
+[170 Get Server Settings](../../../docs/protocol/messages/administration.md#m170).
+Captures: `linux-server-settings`, `linux-catalog-volumes`, `linux-tracker`,
+`probe`.
 
 The blob is the server's settings file (`%KDXSSTG`). Only a few fields of
 the main section are named, and most sections are unexplained.
 `ServerSettings` keeps the unnamed bytes as sent.
 
-The tracker's settings blob (`%KDXTSTG`, `tracker.md` 711) has the same
-shape and is fully read: a section table of 11 entries, then one "present"
+The tracker's settings blob (`%KDXTSTG`, `docs/protocol/tracker.md` 711) has the
+same shape and is fully read: a section table of 11 entries, then one "present"
 byte per section at 0x6c. The server's 12 bytes at 0x64 may be the same
 kind of table. <!-- [I] -->
 
@@ -32,9 +37,9 @@ kind of table. <!-- [I] -->
   +0x27c, …) to blob offsets through the parser and writer, and match each
   to a control in the client's Server Settings window.
 - [ ] The tracker entries (Name, Comments, Address, Login, password key, an
-  unused string, six groups; `tracker.md`): which section holds them, and
-  their layout. Already captured: `linux-tracker` frame 20 adds the entry
-  `lab` / `comments` / `127.0.0.1` / `trk-login` / `Lab, Lab2`, and
+  unused string, six groups; `docs/protocol/tracker.md`): which section holds
+  them, and their layout. Already captured: `linux-tracker` frame 20 adds the
+  entry `lab` / `comments` / `127.0.0.1` / `trk-login` / `Lab, Lab2`, and
   frame 252 changes its groups to `Lab`.
 - [ ] Anything else the window edits (ports, limits, bans, base folders).
 - [ ] 173: confirm the empty payload.

@@ -16,5 +16,6 @@ Run it on the capture-gaps 05 capture and add that run to the checks in
 ## Comments
 
 2026-10-12: The capture is `captures/linux-tracker.pcapng` (tracker admin
-password `lab-tracker-pw!1`). Its 1 Status replies are 8 bytes (code,
-request type), which `kdx-dissect` now flags as an invalid length.
+password `lab-tracker-pw!1`). Its
+[1 Status](../../../docs/protocol/messages/status.md#m1) replies are 8 bytes
+(code, request type), which `kdx-dissect` now flags as an invalid length.

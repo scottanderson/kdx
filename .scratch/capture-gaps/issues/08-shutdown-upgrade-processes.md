@@ -19,12 +19,12 @@ session last.
 ## Comments
 
 2026-10-11: Read statically; see `docs/protocol/messages/administration.md` and
-`processes.md`. Expected:
-175 gets 1 Status 0x1000c in the lab (no KDXUpgradeHelper). 804 has no
-reply; flags bit 0 sends SIGKILL and bit 1 SIGTERM, so note which the GUI's
-Exit Process sends. 174 broadcasts 151 to everyone and the server exits
-5000 ms later; the capture should show which mode byte the "exit the
-program only" choice sends.
+`docs/protocol/messages/processes.md`. Expected: 175 gets
+[1 Status](../../../docs/protocol/messages/status.md#m1) 0x1000c in the lab (no
+KDXUpgradeHelper). 804 has no reply; flags bit 0 sends SIGKILL and bit 1
+SIGTERM, so note which the GUI's Exit Process sends. 174 broadcasts 151 to
+everyone and the server exits 5000 ms later; the capture should show which mode
+byte the "exit the program only" choice sends.
 
 2026-10-12: Captured as `captures/linux-shutdown.pcapng`. 175 has no body
 and gets 0x30067, not 0x1000c: the server opens `KDXServer.lexe` under

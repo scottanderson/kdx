@@ -62,3 +62,18 @@ Software..., View/Control Display, and Disconnect.
 
 Steps whose result is a guess are marked `[I]` in the issues; the capture
 decides.
+
+## Issues
+
+- [Server settings, greeting, icon, identity, history](issues/01-server-settings.md)
+- [Chat rooms](issues/02-chat-rooms.md)
+- [Files: catalog, search, launch, delete, rename, volumes](issues/03-files.md)
+- [Account changes and folder access edits](issues/04-accounts-folder-access.md)
+- [Tracker](issues/05-tracker.md)
+- [View Display](issues/06-view-display.md)
+- [Client-to-client (DCC) and voice](issues/07-dcc-voice.md)
+- [Upgrade, process exit, shutdown](issues/08-shutdown-upgrade-processes.md)
+- [Multi-byte text in names, chat, messages, and news](issues/09-text-encoding.md)
+- [Server upgrade](issues/10-server-upgrade.md)
+- [GConsole](issues/11-gconsole.md)
+- [View display with a changing screen](issues/12-view-display-content.md)

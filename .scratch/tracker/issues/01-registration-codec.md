@@ -13,4 +13,5 @@ init 0xdeadbeef, checksum field set to 0xcc1ed3ca while hashing), and the
   error for each failure.
 - Fixture: the server's datagram from the capture. Decode it, re-encode it,
   and compare byte for byte.
-- Update the evidence tags in `tracker.md` that the fixture confirms.
+- Update the evidence tags in `docs/protocol/tracker.md` that the fixture
+  confirms.

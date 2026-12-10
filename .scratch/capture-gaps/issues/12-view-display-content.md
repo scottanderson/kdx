@@ -5,7 +5,7 @@ Scenario: `win-view-display-content`
 Targets: 903 two-color and bitmap codes, a later 903, 904 and 905 reaching
 the server's screen
 
-`captures/win-view-display` (issue 06) only exercised 903 run codes: Wine
+`captures/win-view-display.pcapng` (issue 06) only exercised 903 run codes: Wine
 gave Server 1.600 a black screen that never changed. The rest of View display
 in `docs/protocol/messages/view-display.md` is: <!-- [S] -->
 

@@ -41,20 +41,24 @@ stages, so the first one is useful on its own:
   or notes.
 - The schema format is open: TOML, YAML, or a Markdown table kept as the
   source. Decide with a prototype on two or three messages that differ, such
-  as 203 Chat Window Info, 413 Download Info, and the Registration datagram.
+  as [203 Chat Window Info](../../../docs/protocol/messages/chat.md#m203), 413
+  Download Info, and the Registration datagram.
 - Rows that mix two wire fields in one Rust field (the tracker settings
   `sections`, folder-access `flags` and `rest`, the gconsole `records` padding)
   need a structure decision first. The schema cannot generate them until the
   table and the Rust agree. `ServerListEntry` is done: its address and port are
   two fields.
-- A string's length byte can come in a different order from the string. 203
-  Chat Window Info, 402 Create Folder, 610 News Message, 611 Post News Message,
-  and 803 Process List do it. The schema must record the order of the strings
-  apart from the order of the lengths. A generator that paired each length with
-  the next string would get these wrong, and would also drop a length that a
-  table calls ignored, as 803's third string was. Issue
-  `message-formats/16-string-order-audit` checks the rest by hand; the schema
-  should make that check mechanical.
+- A string's length byte can come in a different order from the string.
+  [203 Chat Window Info](../../../docs/protocol/messages/chat.md#m203),
+  [402 Create Folder](../../../docs/protocol/messages/files.md#m402),
+  [610 News Message](../../../docs/protocol/messages/news.md#m610),
+  [611 Post News Message](../../../docs/protocol/messages/news.md#m611), and
+  [803 Process List](../../../docs/protocol/messages/processes.md#m803) do it.
+  The schema must record the order of the strings apart from the order of the
+  lengths. A generator that paired each length with the next string would get
+  these wrong, and would also drop a length that a table calls ignored, as 803's
+  third string was. Issue `message-formats/16-string-order-audit` checks the
+  rest by hand; the schema should make that check mechanical.
 - The captures stay the test of the result: a generated codec must re-encode
   each decoded capture byte for byte.
 

@@ -2,10 +2,11 @@
 
 Status: done
 Type: research
-Targets: 803 Process List, 804 Exit/Terminate Process
+Targets: [803 Process List](../../../docs/protocol/messages/processes.md#m803),
+[804 Exit/Terminate Process](../../../docs/protocol/messages/processes.md#m804)
 
-Docs: `messages/processes.md`. The Linux server fills 803 from `/bin/ps
-auxwww` (`FUN_0805b454`), so each field should map to a `ps` column.
+Docs: `docs/protocol/messages/processes.md`. The Linux server fills 803 from
+`/bin/ps auxwww` (`FUN_0805b454`), so each field should map to a `ps` column.
 
 ## Gaps
 
@@ -18,8 +19,9 @@ auxwww` (`FUN_0805b454`), so each field should map to a `ps` column.
   number; flags bit 2 is restart (`ExitTerminateProcess::RESTART`).
 - [x] 800/801: the payload is empty and ignored (`linux-chat-admin`
   frames 153 and 157).
-- [x] Audit (01): 803 Process List lost byte 0x1dc, 32
-  (`linux-chat-admin` 155). Fixed: `Process::padding` and the header gaps
-  keep it.
+- [x] Audit (01):
+  [803 Process List](../../../docs/protocol/messages/processes.md#m803) lost
+  byte 0x1dc, 32 (`linux-chat-admin` 155). Fixed: `Process::padding` and the
+  header gaps keep it.
 - [x] Is that byte uninitialized padding after a process entry? No: it is
   `cpu_percent` of `/bin/ps`.

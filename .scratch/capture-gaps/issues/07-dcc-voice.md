@@ -27,7 +27,8 @@ decodes it with the empty password.
 2026-10-11: Read statically; see `docs/protocol/dcc.md`. Voice is TCP from
 client to client, not UDP, after 222/223 give each member's DCC address. A
 voice connection is a secondary login (`00` + the connection ID from the
-peer's 117 SKPK). The capture should confirm 117, 1000-1003, and which side
+peer's [117 SKPK](../../../docs/protocol/messages/session.md#m117)). The capture
+should confirm 117, 1000-1003, and which side
 opens the primary connection for a private DCC chat.
 
 2026-10-13: Captured as `captures/linux-dcc-voice-failed.pcapng` with
@@ -36,7 +37,7 @@ opens the primary connection for a private DCC chat.
 the others, so the second client needs no DCC port of its own. No 1003: in the
 sandbox each client answered 1002 with 0x10004 (unimplemented). The voice stream
 could not be started in the sandbox, so a human will need to capture 1003
-manually, as `captures/linux-dcc-voice.pcapng`.
+manually, as the capture `linux-dcc-voice`.
 
 2026-10-13: Everything that needs a microphone failed in the lab, Start
 Microphone included, so 1003 needs a capture by a human outside the lab.

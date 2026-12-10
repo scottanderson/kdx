@@ -5,16 +5,18 @@ Scenario: `linux-upgrade`
 Targets: 175, the 151 it broadcasts, and the relaunched server's 105
 
 Use Upgrade Server Software to downgrade the lab server from 1.620 to 1.600,
-so the version in 105 Server Info proves that KDXUpgradeHelper swapped the
-binary. `kdx-lab server` already
+so the version in
+[105 Server Info](../../../docs/protocol/messages/session.md#m105) proves that
+KDXUpgradeHelper swapped the binary. `kdx-lab server` already
 installs the helper and keeps the sandbox up for it (`lab/README.md`, Server
 upgrade).
 
 Setup (agent):
 
-1. Find the 1.600 Linux server under `haxial.com/download/old/` in the
+1. Find the 1.600 Linux server under `https://haxial.com/download/old/` in the
    Wayback Machine, fetch it, and add it to `vendor/MANIFEST.md` with its
-   checksum. `vendor/fetch` builds URLs under `download/` only.
+   checksum. `vendor/fetch` builds URLs under `https://haxial.com/download/`
+   only.
 2. Back up `lab/run/server/`; 1.600 may rewrite 1.620's files.
 3. Put the 1.600 binary at `lab/run/server/Bases/KDXServer.lexe`.
 4. `kdx-lab up linux-upgrade`, `server -d`, `client linux`.

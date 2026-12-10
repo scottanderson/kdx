@@ -5,28 +5,36 @@ Scenario: `linux-catalog-volumes`
 Targets: 420, 422, 423, 450, 451, 453, and 143 transfer records
 
 Setup (agent): server detached; `Bases/Default/lab-files/` with `a.txt`,
-`b.txt`, and `hello.sh` (prints a line); `speed.bin` (2 MiB) in the base.
-Check the starting state from the first 506 and 171 the client gets: See
-All Volumes clear for Administrator (byte 2 of its privileges is `e8`), and
+`b.txt`, and `lab-files/hello.sh`, which prints a line; `speed.bin` (2 MiB) in
+the base. Check the starting state from the first 506 and 171 the client gets:
+See All Volumes clear for Administrator (byte 2 of its privileges is `e8`), and
 no speed limit (`00 00` at 0xaa).
 
 1. Connect as admin; Files button; open `lab-files` (400/401).
 2. Commands → 127.0.0.1 → Generate File Catalog (450, then two 451).
 3. Commands → 127.0.0.1 → Search Files..., search `a.txt` (452/453).
-4. Right-click `hello.sh`, Launch Program, confirm (420, 1 Status 0x1a4).
+4. Right-click `lab-files/hello.sh`, Launch Program, confirm (420,
+   [1 Status](../../../docs/protocol/messages/status.md#m1) 0x1a4).
 5. Account Classes → Administrator: tick See All Volumes, Save (504 with
    `ea` in byte 2). Files button, go to the top level; the volumes are
-   listed (400/401). Right-click `/tmp`, Get Info (409, 422 Volume Info).
+   listed (400/401). Right-click `/tmp`, Get Info (409,
+   [422 Volume Info](../../../docs/protocol/messages/files.md#m422)).
 6. In the Volume Info window, change the Name to `tmp-renamed` and Save
-   (423 with flag bit 0, then a 1 Status error 0x10005). The rename is a
-   stub on Linux, so nothing on disk changes. Comments stays read-only
-   on this server. Close the window.
+   (423 with flag bit 0, then a
+   [1 Status](../../../docs/protocol/messages/status.md#m1) error 0x10005). The
+   rename is a stub on Linux, so nothing on disk changes. Comments stays
+   read-only on this server. Close the window.
 7. Account Classes → Administrator: untick See All Volumes, Save. The agent
    checks that the 504 has `e8` in byte 2 before the next step.
 8. Server Settings: tick Total Outgoing Speed Limit, 20 KB/s, Save (172/173).
 9. Commands → 127.0.0.1 → Connection Monitor (140, then 142/143). Leave it
    open. The agent runs, inside the lab:
-   `lab/kdx-lab run target/debug/kdx get speed.bin --login admin --password 'lab-only-pw!1' --nick kdx-get -o /tmp/speed.bin`
+
+   <!-- nowrap -->
+   ```sh
+   lab/kdx-lab run target/debug/kdx get speed.bin --login admin --password 'lab-only-pw!1' --nick kdx-get -o /tmp/speed.bin
+   ```
+
    It takes about 100 s; `kdx-dissect` shows the 143 transfer records. After
    it ends, close the monitor with its close button and wait about 10 s
    (141).
