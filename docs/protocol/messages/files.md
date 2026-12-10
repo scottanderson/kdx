@@ -2,8 +2,9 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 400 to 453 cover listings, folders, deletion, file information,
-downloads and uploads, launching, the trash, volumes, the catalog, and search.
+Message types [400 to 453](#m400) cover listings, folders, deletion, file
+information, downloads and uploads, launching, the trash, volumes, the catalog,
+and search.
 
 File requests address items with a file path. Each user is confined to a base
 folder.
@@ -671,7 +672,7 @@ Struct `FileSearchEntry` (dynamic):<a id="sFileSearchEntry"></a>
 | 0x1c | 4 | `u8[4]` | `ignored_1c` |  |
 | 0x20 | 4 | `u32` | `attributes` | As in [401 File List](#m401). |
 | 0x24 | 10 | `u8[10]` | `ignored_24` |  |
-| 0x2e | 2 | `u16` | `ignored_2e` | As in 401. |
+| 0x2e | 2 | `u16` | `ignored_2e` | As in [401 File List](#m401). |
 | 0x30 | 4 | `u8[4]` | `ignored_30` |  |
 | 0x34 | 1 | `u8` | `ignored_34` | 0x10 for a file. <!-- [O] --> |
 | 0x35 | 1 | `u8` | `ignored_35` |  |

@@ -95,8 +95,13 @@ Put details in those files. Keep this file to rules.
   anchors and the links.
 - Write a message by number and name, and link it to its heading, such as [412
   Download File](docs/protocol/messages/files.md#m412), every time it appears
-  outside code and a capture note. Never write a bare number such as "the [412
-  Download File](docs/protocol/messages/files.md#m412)".
+  outside code and a capture note. Never write a bare number such as `the 412`.
+  Link a range of messages on one page to the page, or to its first message if
+  the range covers only part of it, as in
+  [400 to 453](docs/protocol/messages/files.md). Split a range that spans pages
+  into one range for each page. `ci/check-docs.py` finds bare numbers. It
+  skips frame numbers, counts, and values, but write "frame" before a frame
+  number so it is clear.
 
 ## Code
 

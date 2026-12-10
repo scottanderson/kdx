@@ -2,7 +2,7 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 4000 to 4201 run on the connection that
+Message types [4000 to 4201](#m4000) run on the connection that
 [gconsole.md](../gconsole.md) describes.
 
 `captures/linux-gconsole.pcapng` shows all the messages below, between Client

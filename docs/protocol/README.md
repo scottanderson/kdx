@@ -42,22 +42,22 @@ on the page for its area, linked below.
 | To learn about | Read |
 |---|---|
 | Every message type, with the connections that use it | [messages/README.md](messages/README.md) |
-| Login, user list, server info, ping, SKPK (100 to 118) | [messages/session.md](messages/session.md) |
-| The connection monitor (140 to 143) | [messages/monitoring.md](messages/monitoring.md) |
-| Disconnects, broadcasts, settings, history (150 to 191) | [messages/administration.md](messages/administration.md) |
-| Chat rooms (200 to 223) | [messages/chat.md](messages/chat.md) |
-| Private messages (300 to 301) | [messages/private-messages.md](messages/private-messages.md) |
-| File listings, folders, downloads, uploads, volumes, and search (400 to 453) | [messages/files.md](messages/files.md) |
-| Accounts, classes, and passwords (502 to 551) | [messages/accounts.md](messages/accounts.md) |
-| News (600 to 614) | [messages/news.md](messages/news.md) |
-| Processes (800 to 804) | [messages/processes.md](messages/processes.md) |
-| View display, the remote screen (900 to 905) | [messages/view-display.md](messages/view-display.md) |
-| Voice between clients (1000 to 1003) | [messages/voice.md](messages/voice.md) |
-| Folder access rules (1100 to 1107) | [messages/folder-access.md](messages/folder-access.md) |
+| Login, user list, server info, ping, SKPK ([100 to 118](messages/session.md)) | [messages/session.md](messages/session.md) |
+| The connection monitor ([140 to 143](messages/monitoring.md)) | [messages/monitoring.md](messages/monitoring.md) |
+| Disconnects, broadcasts, settings, history ([150 to 191](messages/administration.md)) | [messages/administration.md](messages/administration.md) |
+| Chat rooms ([200 to 223](messages/chat.md)) | [messages/chat.md](messages/chat.md) |
+| Private messages ([300 to 301](messages/private-messages.md)) | [messages/private-messages.md](messages/private-messages.md) |
+| File listings, folders, downloads, uploads, volumes, and search ([400 to 453](messages/files.md)) | [messages/files.md](messages/files.md) |
+| Accounts, classes, and passwords ([502 to 551](messages/accounts.md)) | [messages/accounts.md](messages/accounts.md) |
+| News ([600 to 614](messages/news.md)) | [messages/news.md](messages/news.md) |
+| Processes ([800 to 804](messages/processes.md)) | [messages/processes.md](messages/processes.md) |
+| View display, the remote screen ([900 to 905](messages/view-display.md)) | [messages/view-display.md](messages/view-display.md) |
+| Voice between clients ([1000 to 1003](messages/voice.md)) | [messages/voice.md](messages/voice.md) |
+| Folder access rules ([1100 to 1107](messages/folder-access.md)) | [messages/folder-access.md](messages/folder-access.md) |
 | The [1 Status](messages/status.md#m1) reply, on every connection (1) | [messages/status.md](messages/status.md) |
 | Error codes carried by [1 Status](messages/status.md#m1) | [Error codes](messages/status.md#error-codes) |
-| Tracker messages (700 to 721) | [messages/tracker.md](messages/tracker.md) |
-| GConsole messages (4000 to 4201) | [messages/gconsole.md](messages/gconsole.md) |
+| Tracker messages ([700 to 721](messages/tracker.md)) | [messages/tracker.md](messages/tracker.md) |
+| GConsole messages ([4000 to 4201](messages/gconsole.md)) | [messages/gconsole.md](messages/gconsole.md) |
 
 ### Reference
 
@@ -270,8 +270,9 @@ it gives the connection that carries it, the sender, and the page that describes
 it. The names come from the name table in the server. <!-- [S] FUN_08049d14,
 jump table at 0x080abc6c. --> In those names, (R) means reply, (D) data, (C)
 complete, and (S) status. The server ignores a type that it does not know, and
-sends no reply. <!-- [S] --> Types 4000 to 4201 belong to GConsole, not to the
-server, so their names are provisional; see [gconsole.md](gconsole.md).
+sends no reply. <!-- [S] --> Types [4000 to 4201](messages/gconsole.md) belong to GConsole,
+not to the server, so their names are provisional; see
+[gconsole.md](gconsole.md).
 
 ## Not yet documented
 

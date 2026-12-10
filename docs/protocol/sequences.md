@@ -23,8 +23,9 @@ sequenceDiagram
 1. The client and the server exchange hellos and proofs; see
    [handshake.md](handshake.md).
 2. The client sends [100 Set Identity](messages/session.md#m100).
-3. The server sends no reply to 100. Instead, it sends these messages with its
-   own txids: <!-- [O `captures/first-connect.pcapng` frames 23, 24] -->
+3. The server sends no reply to [100 Set Identity](messages/session.md#m100).
+   Instead, it sends these messages with its own txids: <!-- [O
+   `captures/first-connect.pcapng` frames 23, 24] -->
    - [101 User List](messages/session.md#m101) and [105 Server
      Info](messages/session.md#m105)
    - [107 Server Greeting](messages/session.md#m107), unless the account has
@@ -56,8 +57,8 @@ tracker `FUN_0806bbac`, client `FUN_080ca7cc`] --> For each source address, it
 counts the accepted connections in a window of 300 seconds. The 31st connection
 in a window puts the address on a block list for 3600 seconds, and logs 0x40077.
 While the address is blocked, each new connection from it closes at once. The
-limits, 30 and 300, are defaults that nothing changes. This block list, unlike
-the server's own ban list, also blocks 127.0.0.1.
+limits, 30 connections and 300 seconds, are defaults that nothing changes. This
+block list, unlike the server's own ban list, also blocks 127.0.0.1.
 
 Two more limits apply when the server accepts a connection. <!-- [S
 `FUN_08052ad0`] --> If an address already has 6 open connections, the server

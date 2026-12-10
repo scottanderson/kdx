@@ -2,9 +2,9 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 900 to 905 show the screen of the server's host to a remote
-viewer. They grew out of RemoteAdminTool's types 400 to 404, which have the
-same layouts and pixel stream; see [rat.md](../rat.md). <!-- [S] -->
+Message types [900 to 905](#m900) show the screen of the server's host to a
+remote viewer. They grew out of RemoteAdminTool's types 400 to 404, which have
+the same layouts and pixel stream; see [rat.md](../rat.md). <!-- [S] -->
 
 View display runs on a transfer connection, not on the session; see
 [transfers.md](../transfers.md). <!-- [S `FUN_08052194`] --> Server 1.620 for
@@ -87,9 +87,10 @@ not changed, so a real 0x6c59 is sent as 0x6c5a. Each frame after the first
 marks all unchanged pixels in this way, but still covers the whole screen. The
 rectangle is the bounding box of the changed pixels, and the client uses it only
 to redraw. <!-- [S client `FUN_0806f864`] --> If nothing changes, the server
-sends no 903. A new screen size starts a new full frame, whose bottom is 0xffff,
-not the height. <!-- [S `FUN_0805bb54`, `FUN_00418850`] --> When the size
-changes, the client allocates a new frame buffer.
+sends no [903 View Display Update](#m903). A new screen size starts a new full
+frame, whose bottom is 0xffff, not the height. <!-- [S `FUN_0805bb54`,
+`FUN_00418850`] --> When the size changes, the client allocates a new frame
+buffer.
 
 The stream is a series of codes, read as u16 words: <!-- [S server
 `FUN_0805ba44`, `FUN_0805c5bc`, client `FUN_0806f36c`] -->
@@ -118,10 +119,11 @@ B the first other color. <!-- [S `FUN_0805c5bc`] --> Then:
 The bit of the first pixel is always 0. The client also skips A or B if it is
 0x6c59, so a span can mix changed and unchanged pixels.
 
-Wine's black 3840×2160 screen comes as one full 903 (frame 108): width 0x0f00,
-height 0x0870, the rectangle 0, 0, 0x0f00, 0x0870, then 253 runs of `8000 7fff`
-and one `8000 10fd`, 3840 × 2160 pixels in all. The screen never changed, so no
-more 903s came. <!-- [O] -->
+Wine's black 3840×2160 screen comes as one full [903 View Display Update](#m903)
+(frame 108): width 0x0f00, height 0x0870, the rectangle 0, 0, 0x0f00, 0x0870,
+then 253 runs of `8000 7fff` and one `8000 10fd`, 3840 × 2160 pixels in all. The
+screen never changed, so no more [903 View Display Update](#m903) messages came.
+<!-- [O] -->
 
 ## <a id="m904"></a>904 View Display Mouse
 Initiator: Client, on the view display connection. Privilege: Control

@@ -2,7 +2,7 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 100 to 118 cover setup, identity, the user list, server
+Message types [100 to 118](#m100) cover setup, identity, the user list, server
 information, the greeting, ping, and the key exchange between clients.
 
 ## <a id="m100"></a>100 Set Identity
@@ -229,7 +229,7 @@ Struct `MiniUserIconChanged` (8 bytes):<a id="sMiniUserIconChanged"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `user_id` |  |
-| 0x04 | 4 | [`MiniUserIcon`](#sMiniUserIcon) | `icon` | The payload of 110. |
+| 0x04 | 4 | [`MiniUserIcon`](#sMiniUserIcon) | `icon` | The payload of [110 Set Mini User Icon](#m110). |
 
 For user 3, `/away` sent `01 00 00 00`, and the peer got `00 00 00 03 01 00 00
 00`. <!-- [O `captures/linux-server-settings.pcapng` frames 210, 211, 213] -->
@@ -296,7 +296,7 @@ Struct `ExtraServerInfo` (dynamic):<a id="sExtraServerInfo"></a>
 | 0x18 | 8 | `u64` | `now` | Milliseconds since 1900, local time. |
 | 0x20 | 4 | `u32` | `uptime` | In seconds. |
 | 0x24 | 4 | `u32` | `os_kind` | 0x1000 in the lab. |
-| 0x28 | 4 | `u32` | `os_version` | 1000 in the lab. |
+| 0x28 | 4 | `u32` | `os_version` | 1000 (0x3e8) in the lab. |
 | 0x2c | 1 | `u8` | `os_len` |  |
 | 0x2d | 3 | `u8[3]` | `ignored_2d` | 0 as sent. |
 | 0x30 | `os_len` | `str` | `os` | At most 0x7f bytes. |

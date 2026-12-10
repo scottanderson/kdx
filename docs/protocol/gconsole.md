@@ -60,8 +60,9 @@ sequenceDiagram
 
 ## Compared with view display
 
-View display (900 to 905) and GConsole both show a remote screen in a client
-window, and send input back. They have little else in common: <!-- [S] -->
+View display ([900 to 905](messages/view-display.md)) and GConsole both show a
+remote screen in a client window, and send input back. They have little else in
+common: <!-- [S] -->
 
 | | View display | GConsole |
 |---|---|---|
@@ -80,11 +81,13 @@ Mouse](messages/gconsole.md#m4201) send its modifiers, x, y, button, and wheel.
 [905 View Display Keyboard](messages/view-display.md#m905) and [4200
 Key](messages/gconsole.md#m4200) send its modifiers, character, and key code.
 GConsole adds the client's clock and a 4-byte character, and leaves out moves.
-The servers make the event again from 904 and 905. <!-- [S `FUN_0805c344`,
-`FUN_0805c498`] --> No GConsole record uses the [903 View Display
-Update](messages/view-display.md#m903) decoder, which only the [903 View Display
-Update](messages/view-display.md#m903) handler calls. <!-- [S `FUN_0806f864`]
--->
+The servers make the event again from
+[904 View Display Mouse](messages/view-display.md#m904) and
+[905 View Display Keyboard](messages/view-display.md#m905). <!-- [S
+`FUN_0805c344`, `FUN_0805c498`] --> No GConsole record uses the
+[903 View Display Update](messages/view-display.md#m903) decoder, which only the
+[903 View Display Update](messages/view-display.md#m903) handler calls. <!-- [S
+`FUN_0806f864`] -->
 
 The servers grab the screen into 32-bit pixels: a zero byte, then red, green,
 and blue. <!-- [S `FUN_0041ffd0`] --> This is the layout of a [4001

@@ -2,7 +2,17 @@
 
 Status: ready-for-agent
 Type: research
-Targets: the UDP registration, 701, 702, 703, 711/712, 721, 115/116 and 107
+Targets: the UDP registration,
+[701 Tracker Group List](../../../docs/protocol/messages/tracker.md#m701),
+[702 Get Tracker Server List](../../../docs/protocol/messages/tracker.md#m702),
+[703 Tracker Server List](../../../docs/protocol/messages/tracker.md#m703),
+[711 TrackerServ Settings Info](../../../docs/protocol/messages/tracker.md#m711)
+and
+[712 Set TrackerServ Settings](../../../docs/protocol/messages/tracker.md#m712),
+[721 TrackerServ Statistics](../../../docs/protocol/messages/tracker.md#m721),
+[115 Get My Address](../../../docs/protocol/messages/session.md#m115) and
+[116 Your Address](../../../docs/protocol/messages/session.md#m116) and
+[107 Server Greeting](../../../docs/protocol/messages/session.md#m107)
 on a tracker
 
 Docs: `docs/protocol/tracker.md`. Captures: `linux-tracker`, `kdx-tracker`,
@@ -28,27 +38,49 @@ UDP registration (server `FUN_08060e4c`, tracker `FUN_0804c048`,
 
 TCP:
 
-- [ ] 115/116 on a tracker: handled inline <!-- [S] --> but never captured;
-  every 115 on record goes to a server on port 10700. A Linux capture with
+- [ ] [115 Get My Address](../../../docs/protocol/messages/session.md#m115) and
+  [116 Your Address](../../../docs/protocol/messages/session.md#m116) on a
+  tracker: handled inline <!-- [S] --> but never captured; every
+  [115 Get My Address](../../../docs/protocol/messages/session.md#m115) on
+  record goes to a server on port 10700. A Linux capture with
   `kdx-probe` or the CLI is enough.
-- [ ] 701 group record: 0x02, 4 bytes "not set by the tracker"
+- [ ] [701 Tracker Group List](../../../docs/protocol/messages/tracker.md#m701)
+  group record: 0x02, 4 bytes "not set by the tracker"
   (`GroupListEntry::value_02`).
-- [ ] 702: 0x00 (2 bytes of 0) and 0x03.
-- [ ] 703 server record: 0x08 (6 bytes of 0), 0x12 (6 bytes of 0), and the
+- [ ] [702 Get Tracker Server List](../../../docs/protocol/messages/tracker.md#m702):
+      0x00 (2 bytes of 0) and 0x03.
+- [ ] [703 Tracker Server List](../../../docs/protocol/messages/tracker.md#m703)
+  server record: 0x08 (6 bytes of 0), 0x12 (6 bytes of 0), and the
   extra string (`extra_len`, always 0). Find what fills it.
-- [ ] 711/712 general section: the four u16 limits at 0x78..0x7f ("file
-  only"), and the bytes not named between 0x80 and 0xc3.
-- [ ] 711/712 section 3 and sections 6–11: always absent. Find a reader.
-- [ ] 711/712 upstream tracker entry: the 12 raw bytes at +0x08 and the
-  "unused" string.
-- [ ] 711/712 group: the two u16 at +0x10 and +0x12 "which nothing sets"
+- [ ] [711 TrackerServ Settings Info](../../../docs/protocol/messages/tracker.md#m711)
+  and
+  [712 Set TrackerServ Settings](../../../docs/protocol/messages/tracker.md#m712)
+  general section: the four u16 limits at 0x78..0x7f ("file only"), and the
+  bytes not named between 0x80 and 0xc3.
+- [ ] [711 TrackerServ Settings Info](../../../docs/protocol/messages/tracker.md#m711)
+      and
+      [712 Set TrackerServ Settings](../../../docs/protocol/messages/tracker.md#m712)
+      section 3 and sections 6–11: always absent. Find a reader.
+- [ ] [711 TrackerServ Settings Info](../../../docs/protocol/messages/tracker.md#m711)
+  and
+  [712 Set TrackerServ Settings](../../../docs/protocol/messages/tracker.md#m712)
+  upstream tracker entry: the 12 raw bytes at +0x08 and the "unused" string.
+- [ ] [711 TrackerServ Settings Info](../../../docs/protocol/messages/tracker.md#m711)
+  and
+  [712 Set TrackerServ Settings](../../../docs/protocol/messages/tracker.md#m712)
+  group: the two u16 at +0x10 and +0x12 "which nothing sets"
   (`SettingsGroup::value_10`, `value_12`).
-- [ ] 711/712 admin section: the bytes other than the flags at +0x07, the
+- [ ] [711 TrackerServ Settings Info](../../../docs/protocol/messages/tracker.md#m711)
+  and
+  [712 Set TrackerServ Settings](../../../docs/protocol/messages/tracker.md#m712)
+  admin section: the bytes other than the flags at +0x07, the
   key, the login length, and the login.
-- [ ] 712 with the admin section present (byte 0x71 = 1): Client 1.620 beta
+- [ ] [712 Set TrackerServ Settings](../../../docs/protocol/messages/tracker.md#m712)
+  with the admin section present (byte 0x71 = 1): Client 1.620 beta
   5 never sets it (`linux-tracker` frames 82, 240). Test it with
   `kdx-probe` against Tracker 1.110, so the admin login and password change
   is confirmed.
-- [ ] 721: 0x18 (8 bytes of 0) and 0x2c (12 bytes of 0).
-- [ ] The units of the 850 and 600 sweep values and the 1200 idle limit,
+- [ ] [721 TrackerServ Statistics](../../../docs/protocol/messages/tracker.md#m721):
+      0x18 (8 bytes of 0) and 0x2c (12 bytes of 0).
+- [ ] The units of the sweep values 850 and 600 and the 1200 idle limit,
   "probably seconds". <!-- [I] --> Read the clock they compare against.

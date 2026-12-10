@@ -41,7 +41,8 @@ stages, so the first one is useful on its own:
   or notes.
 - The schema format is open: TOML, YAML, or a Markdown table kept as the
   source. Decide with a prototype on two or three messages that differ, such
-  as [203 Chat Window Info](../../../docs/protocol/messages/chat.md#m203), 413
+  as [203 Chat Window Info](../../../docs/protocol/messages/chat.md#m203),
+  [413 Download File (R)](../../../docs/protocol/messages/files.md#m413)
   Download Info, and the Registration datagram.
 - Rows that mix two wire fields in one Rust field (the tracker settings
   `sections`, folder-access `flags` and `rest`, the gconsole `records` padding)
@@ -56,7 +57,8 @@ stages, so the first one is useful on its own:
   [803 Process List](../../../docs/protocol/messages/processes.md#m803) do it.
   The schema must record the order of the strings apart from the order of the
   lengths. A generator that paired each length with the next string would get
-  these wrong, and would also drop a length that a table calls ignored, as 803's
+  these wrong, and would also drop a length that a table calls ignored, as
+  [803 Process List](../../../docs/protocol/messages/processes.md#m803)'s
   third string was. Issue `message-formats/16-string-order-audit` checks the
   rest by hand; the schema should make that check mechanical.
 - The captures stay the test of the result: a generated codec must re-encode

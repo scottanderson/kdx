@@ -2,7 +2,7 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 1100 to 1107 manage the access rules of folders.
+Message types [1100 to 1107](#m1100) manage the access rules of folders.
 
 A folder access item is a named set of rules. A folder names its item with a `
 [tag]` suffix, such as `Uploads [UL]`. The item `[Default]` applies when neither
@@ -188,7 +188,7 @@ Struct `FolderAccessInfo` (dynamic):<a id="sFolderAccessInfo"></a>
 |---|---|---|---|---|
 | 0x00 |  | [`FolderAccess`](#sFolderAccess) | `item` |  |
 
-After a [1105 Set Folder Access](#m1105), this is the record from 1105 as sent,
+After a [1105 Set Folder Access](#m1105), this is the record that it sent,
 with its current name. <!-- [O `captures/linux-folder-access-guest.pcapng`
 frames 30, 38] -->
 

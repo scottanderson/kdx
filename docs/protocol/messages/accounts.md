@@ -2,7 +2,7 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 502 to 551 manage accounts, user classes, privileges, and
+Message types [502 to 551](#m502) manage accounts, user classes, privileges, and
 passwords.
 
 ## <a id="m502"></a>502 Get Account Class
@@ -49,7 +49,7 @@ Struct `AccountClassInfo` (dynamic):<a id="sAccountClassInfo"></a>
 | 0x37 | 1 | `u8` | `ignored_37` |  |
 | 0x38 | `name_len` | `str` | `name` |  |
 |  | `second_string_len` | `str` | `second_string` | <!-- [S] --> |
-|  | `editor_login_len` | `str` | `editor_login` | The server sets it on 504. <!-- [S] --> |
+|  | `editor_login_len` | `str` | `editor_login` | The server sets it on [504 Set Account Class](#m504). <!-- [S] --> |
 |  | pad4 | `u8[]` | `padding` |  |
 
 The default flood protection is 0x50 (Relaxed) for Administrator, and 0x28
@@ -340,11 +340,12 @@ login in `editor`, so in [510 Account Info](#m510) `editor` is the last editor,
 not the account. <!-- [S `FUN_08055ff4`, `FUN_08055e98`] --> It is `admin`
 before and after a [511 Set Account](#m511) sent by `admin`. <!-- [O
 `captures/kdx-accounts.pcapng` frames 411, 412, 431] --> So a client that sends
-a 510 record back unchanged asks to rename `admin` to the record's login, and
-gets 0x1000d because that login exists. <!-- [S `FUN_08055ff4`] --> The server
-keeps the creation and last-login times, sets the modified time, and replies
-with [1 Status](status.md#m1) success 0x1ff (frames 412 and 413). Users who are
-logged in to the account get the new login and privileges at once.
+a [510 Account Info](#m510) record back unchanged asks to rename `admin` to the
+record's login, and gets 0x1000d because that login exists. <!-- [S
+`FUN_08055ff4`] --> The server keeps the creation and last-login times, sets the
+modified time, and replies with [1 Status](status.md#m1) success 0x1ff (frames
+412 and 413). Users who are logged in to the account get the new login and
+privileges at once.
 
 [507 Create Account](#m507) and [511 Set Account](#m511) need no padding after
 the record: the server pads the record that it stores to a multiple of 4.

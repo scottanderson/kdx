@@ -49,17 +49,17 @@ The header is the same as in 1.x.
 Client 0.921 names 79 message types, and 70 of them have the same number and
 name in 1.x. The differences:
 
-| Type | 0.921 name | 1.000 name |
-|---:|---|---|
-| 106 | Server Banner | [106 Server Icon](messages/session.md#m106) |
-| 607 | Join Newsgroup | [607 Get News Messages](messages/news.md#m607) |
-| 608 | Join Newsgroup (R) | [608 News Messages](messages/news.md#m608) |
-| 609 | Leave Newsgroup | [609 Get News Message](messages/news.md#m609) |
-| 610 | Post News Message | [610 News Message](messages/news.md#m610) |
-| 611 | Delete News Message | [611 Post News Message](messages/news.md#m611) |
-| 612 | News Message Posted | [612 Delete News Message](messages/news.md#m612) |
-| 613 | News Message Deleted | [613 News Message Posted](messages/news.md#m613) |
-| 614 | News Activity Sound | [614 News Message Deleted](messages/news.md#m614) |
+| 0.921 name | 1.000 name |
+|---|---|
+| Server Banner | [106 Server Icon](messages/session.md#m106) |
+| Join Newsgroup | [607 Get News Messages](messages/news.md#m607) |
+| Join Newsgroup (R) | [608 News Messages](messages/news.md#m608) |
+| Leave Newsgroup | [609 Get News Message](messages/news.md#m609) |
+| Post News Message | [610 News Message](messages/news.md#m610) |
+| Delete News Message | [611 Post News Message](messages/news.md#m611) |
+| News Message Posted | [612 Delete News Message](messages/news.md#m612) |
+| News Message Deleted | [613 News Message Posted](messages/news.md#m613) |
+| News Activity Sound | [614 News Message Deleted](messages/news.md#m614) |
 
 So in 0.921, a client joined a newsgroup and then got each change as it came,
 as with [180 Server History Join](messages/administration.md#m180). In 1.000,
@@ -69,15 +69,23 @@ many newsgroups of 0.950. <!-- [I] -->
 0.921 has none of these types, which 1.000 has: <!-- [S client `FUN_100013f0`,
 server `FUN_1000ff90`] -->
 
-- 107 to 114: greeting, ping, mini icons, and extra server info.
-- 140 to 143: the connection monitor.
-- 154 and 155: broadcasts.
-- 174 to 191: shutdown, upgrade, and the server history.
-- 418 to 421 and 450 to 453: resumed uploads, speed limits, launch, empty trash,
-  catalogs, and search.
-- 514, 515, 550, and 551: account notices, and Change Own Password.
-- 710 to 713: tracker settings.
-- 800 to 804 and 900 to 905: processes and view display.
+- [107 to 114](messages/session.md#m107): greeting, ping, mini icons, and extra
+  server info.
+- [140 to 143](messages/monitoring.md): the connection monitor.
+- [154 Send Broadcast Message](messages/administration.md#m154) and
+  [155 Rcv Broadcast Message](messages/administration.md#m155): broadcasts.
+- [174 to 191](messages/administration.md#m174): shutdown, upgrade, and the
+  server history.
+- [418 to 421](messages/files.md#m418) and [450 to 453](messages/files.md#m450):
+  resumed uploads, speed limits, launch, empty trash, catalogs, and search.
+- [514 Account Changed](messages/accounts.md#m514),
+  [515 Account Deleted](messages/accounts.md#m515),
+  [550 Change Own Password](messages/accounts.md#m550), and
+  [551 Change Own Password Done](messages/accounts.md#m551): account notices,
+  and Change Own Password.
+- [710 to 713](messages/tracker.md#m710): tracker settings.
+- [800 to 804](messages/processes.md) and
+  [900 to 905](messages/view-display.md): processes and view display.
 
 The version history dates most of these between 0.922 and 1.000; for example,
 ping came in 0.937, and the connection monitor in 0.945. <!-- [I] Haxial's
@@ -123,31 +131,43 @@ enhancements. <!-- [I] -->
 Server 0.949 names 113 message types: the 79 of Client 0.921, and 34 more.
 <!-- [S server `FUN_1000d280`] -->
 
-- 107 to 111: the greeting, ping, and away.
-- 140 to 143: the connection monitor.
-- 154 and 155: broadcasts.
-- 180 to 190: the server history.
-- 418, 419, and 450 to 453: resumed uploads, speed limits, catalogs, and
-  search.
-- 514 and 515: account notices.
-- 710 to 713: tracker settings.
+- [107 to 111](messages/session.md#m107): the greeting, ping, and away.
+- [140 to 143](messages/monitoring.md): the connection monitor.
+- [154 Send Broadcast Message](messages/administration.md#m154) and
+  [155 Rcv Broadcast Message](messages/administration.md#m155): broadcasts.
+- [180 to 190](messages/administration.md#m180): the server history.
+- [418 Upload File (C)](messages/files.md#m418),
+  [419 Notify Speed Limit](messages/files.md#m419), and
+  [450 to 453](messages/files.md#m450): resumed uploads, speed limits, catalogs,
+  and search.
+- [514 Account Changed](messages/accounts.md#m514) and
+  [515 Account Deleted](messages/accounts.md#m515): account notices.
+- [710 to 713](messages/tracker.md#m710): tracker settings.
 
-Only 106 has a new name, [106 Server Icon](messages/session.md#m106). Server
+Only [106 Server Icon](messages/session.md#m106) has a new name. Server
 0.949 does not have these types of 1.000:
 
-- 113 and 114: extra server info.
-- 174, 175, and 191: shutdown, upgrade, and failed logins.
-- 420 and 421: launch and empty trash.
-- 550 and 551: Change Own Password.
-- 800 to 804 and 900 to 905: RAT's processes and view display.
+- [113 Get Extra Server Info](messages/session.md#m113) and
+  [114 Extra Server Info](messages/session.md#m114): extra server info.
+- [174 Shutdown Server](messages/administration.md#m174),
+  [175 Upgrade Server Software](messages/administration.md#m175), and
+  [191 Login Failed](messages/administration.md#m191): shutdown, upgrade, and
+  failed logins.
+- [420 Launch File](messages/files.md#m420) and
+  [421 Empty Trash](messages/files.md#m421): launch and empty trash.
+- [550 Change Own Password](messages/accounts.md#m550) and
+  [551 Change Own Password Done](messages/accounts.md#m551): Change Own
+  Password.
+- [800 to 804](messages/processes.md) and
+  [900 to 905](messages/view-display.md): RAT's processes and view display.
 
 These names change between 0.949 and 1.000:
 
-| Type | 0.949 name | 1.000 name |
-|---:|---|---|
-| 110 | Set Away | [110 Set Mini User Icon](messages/session.md#m110) |
-| 111 | User Away | [111 Mini User Icon Changed](messages/session.md#m111) |
-| 607 to 614 | the 0.921 news names | [607 Get News Messages](messages/news.md#m607) to [614 News Message Deleted](messages/news.md#m614) |
+| 0.949 name | 1.000 name |
+|---|---|
+| Set Away | [110 Set Mini User Icon](messages/session.md#m110) |
+| User Away | [111 Mini User Icon Changed](messages/session.md#m111) |
+| the 0.921 news names | [607 Get News Messages](messages/news.md#m607) to [614 News Message Deleted](messages/news.md#m614) |
 
 So the news types of 1.000 probably came in 0.950 too, with its many
 newsgroups, and the away types became the mini icons between 0.950 and 1.000.
@@ -232,9 +252,9 @@ can be wrong. <!-- [I] Haxial's version history in vendor/refs --> See
 
 Server 1.300 adds [213 Must Join Chat](messages/chat.md#m213) to [223 Chat DCC
 Addresses](messages/chat.md#m223), for permanent chats and voice chats. The name
-of type 200 changes from "Create Chat" to "Create Private Chat", and the new
-[217 Create Chat](messages/chat.md#m217) makes a permanent chat. <!-- [S] name
-blocks in the binaries --> Client 1.320 and Client 1.400 have the same names.
+of [200 Create Private Chat](messages/chat.md#m200) changes from "Create Chat"
+to "Create Private Chat", and the new [217 Create Chat](messages/chat.md#m217)
+makes a permanent chat. <!-- [S] name blocks in the binaries --> Client 1.320 and Client 1.400 have the same names.
 
 ## 1.500 and 1.520
 
@@ -255,5 +275,6 @@ Server 1.600 for Windows adds [422 Volume Info](messages/files.md#m422) and
 privilege. <!-- [S] name blocks in the binaries --> 1.620 changed only the Linux
 builds. <!-- [I] Haxial's version history in vendor/refs -->
 
-No name table has [1 Status](messages/status.md#m1), or types 112 and 118.
-<!-- [S] -->
+No name table has [1 Status](messages/status.md#m1), or types
+[112 (unnamed)](messages/session.md#m112) and
+[118 (unnamed)](messages/session.md#m118). <!-- [S] -->

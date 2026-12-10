@@ -10,7 +10,8 @@ bytes. [203 Chat Window Info](../../../docs/protocol/messages/chat.md#m203),
 [610 News Message](../../../docs/protocol/messages/news.md#m610),
 [611 Post News Message](../../../docs/protocol/messages/news.md#m611), and
 [803 Process List](../../../docs/protocol/messages/processes.md#m803) do it, and
-803 has a third string that a capture had hidden. A table that lists the strings
+[803 Process List](../../../docs/protocol/messages/processes.md#m803) has a
+third string that a capture had hidden. A table that lists the strings
 in the length order would be wrong for a non-empty case that no capture shows.
 
 The scan on 2026-10-16 compared each table's string rows with its length rows.
@@ -24,8 +25,9 @@ order with the decompiled server writer or reader, and the client's.
   that reads or writes the strings.
 - [ ] For each, record that the order matches the code, or fix the table, the
   `kdx-proto` codec, and the note on the page.
-- [ ] Check that no length byte goes unread, as 0x3b did in 803. A length row
-  that the docs call ignored may hold a string length.
+- [ ] Check that no length byte goes unread, as 0x3b did in
+  [803 Process List](../../../docs/protocol/messages/processes.md#m803). A
+  length row that the docs call ignored may hold a string length.
 - [ ] Record in each struct the evidence tag for the order. Captures with
   empty strings do not count.
 

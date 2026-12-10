@@ -2,8 +2,8 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 1000 to 1003 carry voice between two clients on a DCC connection.
-[dcc.md](../dcc.md#voice) gives the sequence.
+Message types [1000 to 1003](#m1000) carry voice between two clients on a DCC
+connection. [dcc.md](../dcc.md#voice) gives the sequence.
 
 ## <a id="m1000"></a>1000 Start Voice
 
@@ -33,9 +33,9 @@ The value is:
 - 0x00640007 if the peer's Voice Controls window is not open.
 - 0 if it is open. The peer's own [1002 Set Voice Format](#m1002) follows.
 
-If the value is 0, the caller sends its own 1002. If not, it shows "The remote
-user does not have his/her Voice Controls window open." and closes the
-connection. <!-- [S `FUN_08094218`] -->
+If the value is 0, the caller sends its own [1002 Set Voice Format](#m1002). If
+not, it shows "The remote user does not have his/her Voice Controls window
+open." and closes the connection. <!-- [S `FUN_08094218`] -->
 
 ## <a id="m1002"></a>1002 Set Voice Format
 

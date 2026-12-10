@@ -2,7 +2,7 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 600 to 614 manage newsgroups and their messages.
+Message types [600 to 614](#m600) manage newsgroups and their messages.
 
 ## <a id="m600"></a>600 Create Newsgroup
 Initiator: Client. Privilege: Create/Modify Newsgroups (73).
@@ -380,7 +380,7 @@ the reply is [1 Status](status.md#m1) 0x10014. <!-- [O
 
 If the delete succeeds, there is no reply. The server sends [614 News Message
 Deleted](#m614) to all users (frames 409 to 411). An unknown group or message
-gets no reply, and no 614 (frame 435).
+gets no reply, and no [614 News Message Deleted](#m614) (frame 435).
 
 ## <a id="m613"></a>613 News Message Posted
 Initiator: Server. It follows a successful
