@@ -21,7 +21,7 @@ group edit at the end (step 9).
 
 1. Connected to the server as admin (port 42252, user 1; frames 4–14).
    Server Settings → Trackers → Add Tracker: Name `lab`, Comments
-   `labcomments`, Address `127.0.0.1`, Login `trk-login`, Groups
+   `comments`, Address `127.0.0.1`, Login `trk-login`, Groups
    `Lab, Lab2` (one text field; the comma was typed). Saved the entry and
    the settings: 170/171 at 17/18, 172/173 at 20/21. The server sent the
    first registration at 23 (UDP to 10800).

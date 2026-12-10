@@ -34,7 +34,7 @@ kind of table. <!-- [I] -->
 - [ ] The tracker entries (Name, Comments, Address, Login, password key, an
   unused string, six groups; `tracker.md`): which section holds them, and
   their layout. Already captured: `linux-tracker` frame 20 adds the entry
-  `lab` / `labcomments` / `127.0.0.1` / `trk-login` / `Lab, Lab2`, and
+  `lab` / `comments` / `127.0.0.1` / `trk-login` / `Lab, Lab2`, and
   frame 252 changes its groups to `Lab`.
 - [ ] Anything else the window edits (ports, limits, bans, base folders).
 - [ ] 173: confirm the empty payload.
