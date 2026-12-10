@@ -37,7 +37,7 @@ for each claim.
 | `kdx-dissect` | The capture dissector | [crates/kdx-dissect/README.md](crates/kdx-dissect/README.md) |
 | `kdx-test-tables` | Gives the tests the challenge tables | [crates/kdx-test-tables/README.md](crates/kdx-test-tables/README.md) |
 | `kdx-server` | The server library; so far, the session, accounts, chat, news, files, transfers, administration, and limits | [crates/kdx-server/README.md](crates/kdx-server/README.md) |
-| `kdx-daemon` | Empty placeholder for the server program | [crates/kdx-daemon/README.md](crates/kdx-daemon/README.md) |
+| `kdx-daemon` | The server program, with its records on disk | [crates/kdx-daemon/README.md](crates/kdx-daemon/README.md) |
 
 The libraries are the main product: any Rust program can speak KDX with a
 dependency on the crate it needs. They hold the protocol and the behavior of the
