@@ -185,6 +185,69 @@ def check_message_links():
                 errors.append(f"{path}: {m.group(0)!r} near paragraph line {line} is not a link")
 
 
+def message_pages():
+    # Maps each message type to its page.
+    pages = {}
+    for path in glob.glob("docs/protocol/messages/*.md"):
+        for line in open(path, encoding="utf-8"):
+            if line.startswith("#"):
+                pages.update((int(n), path) for n in re.findall(r'id="m(\d+)"', line))
+    return pages
+
+
+LIST = r"\d+(?:(?:,\s+(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+|\s+to\s+|\s*–\s*)\d+)*"
+# Capture names, which frame numbers follow.
+CAPTURE = "|".join(
+    re.escape(os.path.basename(p)[:-7]) for p in glob.glob(os.path.join(os.path.dirname(__file__), "../captures/*.pcapng"))
+)
+# Spans whose numbers are not message types: links, code, comments, values, counts, frames, and other numberings.
+NOT_TYPE = re.compile(
+    rf"`(?:captures/)?(?:{CAPTURE})(?:\.pcapng)?`\s+(?:frames?\s+)?{LIST}"
+    r"|\[[^\]]*\]\([^)]*\)|`[^`]*`|<!--.*?-->|<[^>]*>|https?://\S+|0x[0-9a-fA-F]+|\d+(?:[.:]\d+)+|\d{4}-\d\d-\d\d"
+    rf"|\b(?:frames?|kinds?|values?|RAT(?:'s)?(?:\s+types?)?|RemoteAdminTool's\s+types?)\s+\(?{LIST}"
+    rf"|{LIST}\s+(?:message\s+types|names|entries|bytes?|bits?|s|seconds?|minutes?|ms|times|pixels|columns)\b"
+    r"|\d+\s*×\s*\d+|×\s*\d+|\d+\s+in\s+\d+|(?<!\d)-\d+|\d+-[a-z]|\d+\s+\(0x[0-9a-fA-F]+\)",
+    re.S,
+)
+# Table columns of offsets, sizes, and values.
+VALUE_COLUMN = re.compile(r"Off|Size|Kind|L|`\w+`")
+
+
+def prose(path):
+    # The text of a page with everything but prose blanked, so that offsets and line numbers stay the same.
+    lines, header, fence = [], None, False
+    for line in open(path, encoding="utf-8").read().split("\n"):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+            line = " " * len(line)
+        elif fence or line.startswith("#"):
+            line = " " * len(line)
+        elif line.startswith("|"):
+            cells = line.split("|")
+            header = header or [c.strip() for c in cells]
+            for i, cell in enumerate(cells):
+                if i < len(header) and VALUE_COLUMN.fullmatch(header[i]):
+                    cells[i] = " " * len(cell)
+            line = "|".join(cells)
+        else:
+            header = None
+        lines.append(line)
+    return NOT_TYPE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), "\n".join(lines))
+
+
+def check_bare_messages():
+    # Every message type in prose is in a link: "NNN Name", or a range on one page such as "400 to 423".
+    pages = message_pages()
+    for path in markdown_files():
+        if path.startswith("captures/") or path in ("docs/protocol/messages/README.md", "docs/protocol/rat.md"):
+            continue
+        text = prose(path)
+        for m in re.finditer(r"(?<![\w.])\d{3,4}(?='?s\b|(?!\w))", text):
+            if int(m.group(0)) in pages:
+                line = text.count("\n", 0, m.start()) + 1
+                errors.append(f"{path}:{line}: {m.group(0)} is not a linked message")
+
+
 def check_one_h1():
     for path in tracked_markdown():
         fence = False
@@ -812,6 +875,7 @@ def main():
     check_conventions_link()
     check_one_h1()
     check_message_links()
+    check_bare_messages()
     check_table_columns()
     check_widths()
     check_tags()

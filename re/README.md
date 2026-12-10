@@ -214,7 +214,7 @@ Message types the protocol reference does not cover yet are listed in
 | `0x08050984` / `0x080512b4` | [412 Download File](../docs/protocol/messages/files.md#m412): request / data stream |
 | `0x08051750` / `0x08051dec` | [415 Upload File](../docs/protocol/messages/files.md#m415): request / data stream |
 | `0x08094558` / `0x080945e0` | file: 64-bit fork size (`stat64`) / read a chunk at a 64-bit offset (`lseek64`) |
-| `0x080551b0` | account privilege check for [507 Create Account](../docs/protocol/messages/accounts.md#m507)/[511 Set Account](../docs/protocol/messages/accounts.md#m511): effective bits vs the requester's (0x640005) |
+| `0x080551b0` | account privilege check for [507 Create Account](../docs/protocol/messages/accounts.md#m507) and [511 Set Account](../docs/protocol/messages/accounts.md#m511): effective bits vs the requester's (0x640005) |
 | `0x08054900` | account lookup at login: effective privileges, flood limit, speed limit, and color from the class or account |
 | `0x08052440` | per-user download speed limit from class +0x26, sent as [419 Notify Speed Limit](../docs/protocol/messages/files.md#m419) |
 | `0x080553c8` | [504 Set Account Class](../docs/protocol/messages/accounts.md#m504): stores privileges, flood limit, speed limit, color, and strings |
@@ -226,7 +226,7 @@ Message types the protocol reference does not cover yet are listed in
 | `0x0804b7c8` | timer: license reminder ([155 Rcv Broadcast Message](../docs/protocol/messages/administration.md#m155)) to users whose [118 (unnamed)](../docs/protocol/messages/session.md#m118) value was 0 |
 | `0x0804b9b0` | [142 Get Connection Monitor Info](../docs/protocol/messages/monitoring.md#m142): connection and transfer records |
 | `0x08061598` / `0x0806172c` | [174 Shutdown Server](../docs/protocol/messages/administration.md#m174) / [175 Upgrade Server Software](../docs/protocol/messages/administration.md#m175) |
-| `0x0806155c` | timer: shut down after [174 Shutdown Server](../docs/protocol/messages/administration.md#m174)/[175 Upgrade Server Software](../docs/protocol/messages/administration.md#m175); mode bit 2 halts, bit 1 reboots the host |
+| `0x0806155c` | timer: shut down after [174 Shutdown Server](../docs/protocol/messages/administration.md#m174) and [175 Upgrade Server Software](../docs/protocol/messages/administration.md#m175); mode bit 2 halts, bit 1 reboots the host |
 | `0x080916e4` | run `/sbin/shutdown -h` or `-r now` |
 | `0x08092db8` | open a file by folder and name; 0x30067 when missing |
 | `0x0805b8f4` | [804 Exit/Terminate Process](../docs/protocol/messages/processes.md#m804) |
@@ -276,7 +276,7 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClient1600-Win` | `0x00463870` / `0x00463970` | modifier bits from the key state / key code to character; both index the key code table at `0x004ff1e8` |
 | `KDXServer1600-Win` | `0x00418dc0` / `0x00418fc0` / `0x00419110` | [900 Open View Display](../docs/protocol/messages/view-display.md#m900) / [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904) mouse / [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) keyboard |
 | `KDXServer1600-Win` | `0x00418850` / `0x00418740` / `0x00418470` | view display: grab and diff the screen, send [903 View Display Update](../docs/protocol/messages/view-display.md#m903) / run encoder / two-color encoder |
-| `KDXServer1600-Win` | `0x004157b0` / `0x0042ff90` | handler for type 113 / OS kind, version, and name from `GetVersionExA` |
+| `KDXServer1600-Win` | `0x004157b0` / `0x0042ff90` | handler for [113 Get Extra Server Info](../docs/protocol/messages/session.md#m113) / OS kind, version, and name from `GetVersionExA` |
 | `KDXServer1600-Win` | `0x00418d60` | view display timer: grab again every 1500 ms |
 | `KDXServer1600-Win` | `0x0041ffd0` | grab the primary screen: `BitBlt` from the desktop window into a 24-bit DIB |
 | `KDXServer1600-Win` | `0x00420270` / `0x00420380` | inject a mouse event (`mouse_event`) / a key (`keybd_event`, through the key code table at `0x0047fe98`) |
@@ -356,9 +356,9 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClient1000-Mac` | `0x10034ba0` | message type → name (the same 134 names) |
 | `KDXClient1000-Mac` | `0x100987d0` | create connection object (`%KDX`, sub-version 1) |
 | `KDXServer1000-Mac` | `0x10060270` / `0x100606c0` / `0x10010a40` | session: receive and validate header / send header only / header scramble (not a Ghidra function) |
-| `KDXServer1000-Mac` | `0x10010fe0` / `0x10054270` | handler for type 804 / quit or restart a process by its serial number |
-| `KDXServer1000-Mac` | `0x10010bf0` / `0x10010cb0` / `0x10010d00` / `0x10053f20` | handlers for types 800, 801, and 802 / list processes |
-| `KDXServer1000-Mac` | `0x1000eb60` / `0x10055b70` | handler for type 113 / OS kind, version, and name from Gestalt |
+| `KDXServer1000-Mac` | `0x10010fe0` / `0x10054270` | handler for [804 Exit/Terminate Process](../docs/protocol/messages/processes.md#m804) / quit or restart a process by its serial number |
+| `KDXServer1000-Mac` | `0x10010bf0` / `0x10010cb0` / `0x10010d00` / `0x10053f20` | handlers for [800 Open Process Monitor](../docs/protocol/messages/processes.md#m800), [801 Close Process Monitor](../docs/protocol/messages/processes.md#m801), and [802 Get Process List](../docs/protocol/messages/processes.md#m802) / list processes |
+| `KDXServer1000-Mac` | `0x1000eb60` / `0x10055b70` | handler for [113 Get Extra Server Info](../docs/protocol/messages/session.md#m113) / OS kind, version, and name from Gestalt |
 | `KDXServer1000-Mac` | `0x100554d0` / `0x10018ac0` | MacRoman to pre-1.2 wire text / wire text to UTF-16 |
 | `KDXServer1600-MacUnix` | `0x0003c334` / `0x0003c7b8` / `0x00003e70` | session: receive and validate header / send header only / header scramble (not a Ghidra function) |
 | `KDXServer1600-MacUnix` | `0x00019470` | OS kind, version, and name from `uname` |

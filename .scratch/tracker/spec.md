@@ -8,8 +8,14 @@ Rust server registers with Tracker 1.110, the `kdx` CLI browses Tracker
 
 `docs/protocol/udp.md` covers UDP registration and
 `docs/protocol/messages/tracker.md` the TCP messages
-115, 700–703, 710–713, and 720/721 from the binaries, checked against
-`captures/linux-tracker.pcapng` (capture-gaps 05) for everything but 115.
+[115 Get My Address](../../docs/protocol/messages/session.md#m115),
+[700 to 703](../../docs/protocol/messages/tracker.md#m700),
+[710 to 713](../../docs/protocol/messages/tracker.md#m710), and
+[720 Get TrackerServ Statistics](../../docs/protocol/messages/tracker.md#m720)
+and [721 TrackerServ Statistics](../../docs/protocol/messages/tracker.md#m721)
+from the binaries, checked against `captures/linux-tracker.pcapng` (capture-gaps
+05) for everything but
+[115 Get My Address](../../docs/protocol/messages/session.md#m115).
 
 ## Order
 
@@ -23,7 +29,9 @@ Rust server registers with Tracker 1.110, the `kdx` CLI browses Tracker
 - The TCP side reuses the handshake and session layer as they are. Only the
   version check and the login rules differ.
 - The UDP datagram has no reply, so a lab capture of the server's sends
-  plus the tracker's 703 listing is enough to prove the registration codec.
+  plus the tracker's
+  [703 Tracker Server List](../../docs/protocol/messages/tracker.md#m703)
+  listing is enough to prove the registration codec.
 
 ## Issues
 

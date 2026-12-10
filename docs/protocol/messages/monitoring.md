@@ -2,7 +2,7 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 140 to 143 watch the list of connections to the server.
+Message types [140 to 143](#m140) watch the list of connections to the server.
 
 ## <a id="m140"></a>140 Open Connection Monitor
 Initiator: Client. <!-- [S] -->

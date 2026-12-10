@@ -123,7 +123,8 @@ sequenceDiagram
 The capture confirms steps 1 to 3. <!-- [O] --> With the peer's Voice Controls
 closed, the peer answered [1000 Start Voice](messages/voice.md#m1000) with [1001
 Start Voice (R)](messages/voice.md#m1001) 0x00640007 (frames 39 and 40). With
-them open, it answered 0, and then both sides sent 1002 (frames 134 to 138). The
+them open, it answered 0, and then both sides sent
+[1002 Set Voice Format](messages/voice.md#m1002) (frames 134 to 138). The
 lab sandbox has no sound devices, so each client answered the other's [1002 Set
 Voice Format](messages/voice.md#m1002) with status 0x10004 (unimplemented), and
 logged "Operation is unimplemented. (ID 1/4 @ S101)" (frames 139 to 141). So no

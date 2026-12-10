@@ -2,9 +2,9 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 150 to 183 cover disconnects, user information, broadcasts, server
-settings, shutdown, upgrades, and the server history. Types 184 to 191 are the
-kinds of history record.
+Message types [150 to 183](#m150) cover disconnects, user information,
+broadcasts, server settings, shutdown, upgrades, and the server history. Types
+[184 to 191](#m184) are the kinds of history record.
 
 ## <a id="m150"></a>150 Disconnect User
 Initiator: Client. Privilege: Disconnect Users (41), and Ban Users (43) to ban.
@@ -204,7 +204,7 @@ Struct `ServerSettings` (dynamic):<a id="sServerSettings"></a>
 | 0x08 | 2 | `u16` | `version` | 1 |
 | 0x0a | 2 | `u8[2]` | `ignored` |  |
 | 0x0c | 88 | [`SettingsSection`](#sSettingsSection)`[11]` | `sections` | not stored. Derived on encode from Rust `layout` and Rust `placeholders`; see below. |
-| 0x64 | 11 | `u8[11]` | `value_64` | `01 01 01 01 00 01 00 02 00 00 00` in a 171; see below for a 172. |
+| 0x64 | 11 | `u8[11]` | `value_64` | `01 01 01 01 00 01 00 02 00 00 00` in a [171 Server Settings Info](#m171); see below for a [172 Set Server Settings](#m172). |
 | 0x6f | 1 | `u8` | `tracker_count` | The number of records in section 1. See below. |
 | 0x70 | rest | `u8[]` | `main` | Section 0, then Rust `trackers`, Rust `allow_deny`, Rust `greeting`, Rust `icon`, Rust `chats`, Rust `other`, Rust `trailing`. |
 
@@ -217,10 +217,11 @@ The server writes `tracker_count` as the number of records in section 1.
 <!-- [S `FUN_0805f754`] --> On read, the server reads that many records.
 <!-- [S `FUN_08060268`] --> The codec decodes the records the section holds, and
 keeps a count that differs in Rust `layout.tracker_count_raw`. <!-- [I] -->
-`tracker_count` is 0 in the 171 at frame 18 of `captures/linux-tracker.pcapng`,
-which has no tracker. It is 1 in the 172s at frames 20 and 252 and the 171 at
-frame 209, which each hold one tracker record.
-<!-- [O `captures/linux-tracker.pcapng` frames 18, 20, 209, 252] -->
+`tracker_count` is 0 in the [171 Server Settings Info](#m171) at frame 18 of
+`captures/linux-tracker.pcapng`, which has no tracker. It is 1 in the
+[172 Set Server Settings](#m172) messages at frames 20 and 252 and the
+[171 Server Settings Info](#m171) at frame 209, which each hold one tracker
+record. <!-- [O `captures/linux-tracker.pcapng` frames 18, 20, 209, 252] -->
 
 The server reads each section at its table offset and length, in any order.
 <!-- [S `FUN_08060268`] --> When it builds the blob, it puts the sections in
@@ -240,7 +241,7 @@ the bytes it has. <!-- [I] -->
 | 2 | `allow_deny` | [`AddressRule`](#sAddressRule) records back to back. |
 | 3 | `greeting` | The layout of [107 Server Greeting](session.md#m107). |
 | 5 | `icon` | The bytes of [106 Server Icon](session.md#m106). |
-| 7 | `chats` | Probably [219 Chat Info](chat.md#m219) records back to back; empty in every 171 captured. <!-- [I] --> |
+| 7 | `chats` | Probably [219 Chat Info](chat.md#m219) records back to back; empty in every [171 Server Settings Info](#m171) captured. <!-- [I] --> |
 | 4, 6, 8 to 10 | `other` | Never seen non-empty. |
 
 Struct `SettingsSection` (8 bytes):<a id="sSettingsSection"></a>
@@ -268,12 +269,12 @@ Struct `MainSettings` (dynamic):<a id="sMainSettings"></a>
 | 0x20 | 3 | `u8[3]` | `ignored_20` |  |
 | 0x23 | 1 | `u8` | `flags` | Bit 0: register with trackers. Bit 1: the greeting is on. 0x93 in the blob. 0x02 or 0x03 in a capture; see below. |
 | 0x24 | 2 | `u8[2]` | `ignored_24` |  |
-| 0x26 | 2 | `u16` | `port` | 10700 by default. 0x96 in the blob, `29 cc` in every 171 and 172 of `captures/linux-tracker.pcapng`. <!-- [O `captures/linux-tracker.pcapng` frames 18, 20, 209, 252] --> |
+| 0x26 | 2 | `u16` | `port` | 10700 by default. 0x96 in the blob, `29 cc` in every [171 Server Settings Info](#m171) and [172 Set Server Settings](#m172) captured. <!-- [O `captures/linux-tracker.pcapng` frames 18, 20, 209, 252] --> |
 | 0x28 | 4 | `u8[4]` | `ignored_28` |  |
 | 0x2c | 12 | `u8[12]` | `ignored_2c` | Differs per server directory; probably an identifier. <!-- [I] --> |
 | 0x38 | 4 | `u32` | `total_outgoing_speed_limit` | Bytes per second. 0x5000, or 0 when off. 0xa8 in the blob. |
 | 0x3c | 22 | `u8[22]` | `ignored_3c` |  |
-| 0x52 | 1 | `u8` | `name_len` | 0xc2 in the blob. 0x0a in the 172 that sets the name `Lab Server`; see below. |
+| 0x52 | 1 | `u8` | `name_len` | 0xc2 in the blob. 0x0a in the [172 Set Server Settings](#m172) that sets the name `Lab Server`; see below. |
 | 0x53 | 1 | `u8` | `description_len` |  |
 | 0x54 | 1 | `u8` | `ignored_54` | 0. The server neither reads nor writes it. <!-- [S `FUN_08060268`, `FUN_0805f754`] --> |
 | 0x55 | 1 | `u8` | `address_len` |  |
@@ -287,21 +288,25 @@ The bits of `history_kinds` are: bit 0 login, 1 disconnected, 2 download,
 3 upload, 4 delete, 5 file list, 6 other file, 7 modify account, 8 other
 account, 9 server settings, 10 other.
 
-The 172 that sets the 10-byte name `Lab Server` has `name_len` 0x0a. The server
-answers it with 173, and the next login's [105 Server Info](session.md#m105)
-reads that name back in full.
+The [172 Set Server Settings](#m172) that sets the 10-byte name `Lab Server` has
+`name_len` 0x0a. The server answers it with
+[173 Set Server Settings Done](#m173), and the next login's
+[105 Server Info](session.md#m105) reads that name back in full.
 <!-- [O `captures/linux-server-settings.pcapng` frames 40, 41, 80] -->
 
-`flags` is 0x02 in the 171 at frame 18 of `captures/linux-tracker.pcapng`, and
-0x03 in the 172 at frame 20, which adds the tracker.
-<!-- [O `captures/linux-tracker.pcapng` frames 18, 20] --> In the same capture,
-`history_max_file_size` is 0x8c in the blob and 0x00100000 in every 171 and 172.
+`flags` is 0x02 in the [171 Server Settings Info](#m171) at frame 18 of
+`captures/linux-tracker.pcapng`, and 0x03 in the
+[172 Set Server Settings](#m172) at frame 20, which adds the tracker. <!-- [O
+`captures/linux-tracker.pcapng` frames 18, 20] --> In the same capture,
+`history_max_file_size` is 0x8c in the blob and 0x00100000 in every
+[171 Server Settings Info](#m171) and [172 Set Server Settings](#m172).
 <!-- [O `captures/linux-tracker.pcapng` frames 18, 20, 209, 252] -->
 
 The layouts of the tracker and allow/deny records are from the server's parser
 and builder. <!-- [S `FUN_08061c10`, `FUN_08060268`, `FUN_0805f754`] -->
 `captures/linux-tracker.pcapng` has a tracker record from both sides: in the
-172s that Client 1.620 sent at frames 20 and 252, and in the server's own 171 at
+[172 Set Server Settings](#m172) messages that Client 1.620 sent at frames 20
+and 252, and in the server's own [171 Server Settings Info](#m171) at
 frame 209. The rows that cite it show what it holds, and the other seven strings
 are empty there. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252]
 --> No capture has an allow/deny record. The meanings of the other strings are
@@ -365,12 +370,14 @@ offset and length: <!-- [O] -->
 - Entry 5 (at 0x34) is the icon section: 0xf0, 0x20c. It is 0xd8, 0 when no icon
   is set, and 0xf0, 0 in a [172 Set Server Settings](#m172) without the icon.
 - Entry 7 (at 0x44) has the offset of the blob's end and length 0 in a [171
-  Server Settings Info](#m171). It is 0, 0 in a 172.
+  Server Settings Info](#m171). It is 0, 0 in a
+  [172 Set Server Settings](#m172).
 
 Entries 1 and 2 are 0xd8, 0 there, and entries 4, 6, and 8 to 10 are all zero
 in every capture. With a tracker, entry 1 holds its record and the sections
 after it move down. In `captures/linux-tracker.pcapng`, entry 1 is 0xd8, 0x48
-in the 172 at frame 20 and the 171 at frame 209, and the greeting is at 0x120.
+in the [172 Set Server Settings](#m172) at frame 20 and the
+[171 Server Settings Info](#m171) at frame 209, and the greeting is at 0x120.
 At frame 252 the groups are shorter, entry 1 is 0xd8, 0x40, and the greeting is
 at 0x118. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> The
 greeting section has the layout of [107 Server Greeting](session.md#m107), and
@@ -517,13 +524,13 @@ The request is empty. <!-- [O `captures/linux-server-settings.pcapng` frames 32,
 
 The reply is [181 Server History Join (R)](#m181). While the client is joined,
 it receives [183 Server History Added](#m183) for each new record. A record's
-kind is one of 184 to 191 (Login, Disconnected, Abort File Download, and so on),
-or the type of the logged request, such as [400 Get File List](files.md#m400)
-for a file list that failed.
+kind is one of [184 to 191](#m184) (Login, Disconnected, Abort File Download,
+and so on), or the type of the logged request, such as
+[400 Get File List](files.md#m400) for a file list that failed.
 
-This is a record. The 183s in frames 38 to 228 use the same layout. <!-- [O
-`captures/linux-server-settings.pcapng` frames 33, 89; O
-`captures/linux-chat-admin.pcapng` frame 135] -->
+This is a record. The [183 Server History Added](#m183) messages in frames 38 to
+228 use the same layout. <!-- [O `captures/linux-server-settings.pcapng` frames
+33, 89; O `captures/linux-chat-admin.pcapng` frame 135] -->
 
 Struct `HistoryRecord` (dynamic):<a id="sHistoryRecord"></a>
 

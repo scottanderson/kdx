@@ -67,8 +67,9 @@ After the login, if the tracker has a greeting, it sends [107 Server
 Greeting](messages/session.md#m107) before the client's [700 Get Tracker Group
 List](messages/tracker.md#m700). <!-- [S `FUN_0804bbf8`; O frame 117] --> Each
 IP address can have 5 connections. The tracker closes a sixth at once, but
-counts it in the connection counter of 720. The tracker closes a connection that
-is idle for more than 1200 (0x4b0) seconds, by `time()`. <!-- [S
+counts it in the connection counter of
+[720 Get TrackerServ Statistics](messages/tracker.md#m720). The tracker closes a
+connection that is idle for more than 1200 (0x4b0) seconds, by `time()`. <!-- [S
 `FUN_0804bd9c`, `FUN_0804bbf8`, `FUN_080a2c94`] --> The receive cap is 0x10000
 bytes. <!-- [S `FUN_0804bd9c`] -->
 
@@ -91,9 +92,10 @@ The tracker's dispatcher handles [115 Get My Address](messages/session.md#m115),
 [700 Get Tracker Group List](messages/tracker.md#m700), [702 Get Tracker Server
 List](messages/tracker.md#m702), [710 Get TrackerServ
 Settings](messages/tracker.md#m710), [712 Set TrackerServ
-Settings](messages/tracker.md#m712), and 720. It ignores all other types, and
-sends no reply. <!-- [S `FUN_0804b378`] --> The client's tracker connection
-sends [700 Get Tracker Group List](messages/tracker.md#m700) as soon as it logs
+Settings](messages/tracker.md#m712), and
+[720 Get TrackerServ Statistics](messages/tracker.md#m720). It ignores all other
+types, and sends no reply. <!-- [S `FUN_0804b378`] --> The client's tracker connection sends
+[700 Get Tracker Group List](messages/tracker.md#m700) as soon as it logs
 in. It handles [1 Status](messages/status.md#m1), [107 Server
 Greeting](messages/session.md#m107), [116 Your
 Address](messages/session.md#m116), [701 Tracker Group

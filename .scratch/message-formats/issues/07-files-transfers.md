@@ -2,8 +2,21 @@
 
 Status: ready-for-agent
 Type: research
-Targets: 401, 402, 404/406/408, 409/410, 411, 412–418, 420, 422/423, 450,
-452/453
+Targets: [401 File List](../../../docs/protocol/messages/files.md#m401),
+[402 Create Folder](../../../docs/protocol/messages/files.md#m402),
+[404 Delete File/Folder](../../../docs/protocol/messages/files.md#m404) and
+[406 Rename File/Folder](../../../docs/protocol/messages/files.md#m406) and
+[408 Copy File/Folder](../../../docs/protocol/messages/files.md#m408),
+[409 Get File/Folder Info](../../../docs/protocol/messages/files.md#m409) and
+[410 File/Folder Info](../../../docs/protocol/messages/files.md#m410),
+[411 Set File/Folder Info](../../../docs/protocol/messages/files.md#m411),
+[412 to 418](../../../docs/protocol/messages/files.md#m412),
+[420 Launch File](../../../docs/protocol/messages/files.md#m420),
+[422 Volume Info](../../../docs/protocol/messages/files.md#m422) and
+[423 Set Volume Info](../../../docs/protocol/messages/files.md#m423),
+[450 Generate Catalog](../../../docs/protocol/messages/files.md#m450),
+[452 File Search](../../../docs/protocol/messages/files.md#m452) and
+[453 File Search (R)](../../../docs/protocol/messages/files.md#m453)
 
 Docs: `docs/protocol/messages/files.md` and `docs/protocol/transfers.md`.
 
@@ -14,7 +27,9 @@ Docs: `docs/protocol/messages/files.md` and `docs/protocol/transfers.md`.
   for folders, `FileListEntry::unknown_2e`), 0x32, 0x34 (4 for the
   Dropbox, 5 for Uploads, 0 for a file, `unknown_34`), and 0x37. Include an
   alias in the check: `linux-files` frame 100 lists `upload2 alias.txt`
-  right after the 403 at 95, with attributes 4 at 0x20.
+  right after the
+  [403 Create Alias](../../../docs/protocol/messages/files.md#m403) at 95, with
+  attributes 4 at 0x20.
 - [ ] [410 File/Folder Info](../../../docs/protocol/messages/files.md#m410):
   0x00 is 0x39, which is also the capability
   constant `FUN_08096780` returns; 0x04 is 0xbf (`FileInfo::unknown_00`,
@@ -22,22 +37,28 @@ Docs: `docs/protocol/messages/files.md` and `docs/protocol/transfers.md`.
   0x2c, 0x11 bytes; 0x3f. Compare a file with a folder.
 - [ ] [422 Volume Info](../../../docs/protocol/messages/files.md#m422):
   0x24..0x25, 0x27..0x2b, 0x2c (0x88, `VolumeInfo::unknown_2c`), the icon at
-  0x30, 0x34..0x43, 0x4a..0x4d, 0x4f (the new-name length in 423), 0x52..0x53.
+  0x30, 0x34..0x43, 0x4a..0x4d, 0x4f (the new-name length in
+  [423 Set Volume Info](../../../docs/protocol/messages/files.md#m423)),
+  0x52..0x53.
 - [ ] [402 Create Folder](../../../docs/protocol/messages/files.md#m402): 0x00,
   0x13 bytes of 0. What the client writes.
 - [ ] [411 Set File/Folder Info](../../../docs/protocol/messages/files.md#m411):
   0x00, 0x28 bytes of 0; 0x2c; 0x30; 0x32,
   "other lengths". Flags bits 0x86 set attributes: which attributes, and
   where their values go. A Linux capture that sets attributes in the File
-  Info window (Set File/Folder Attributes, 20) settles it. The only 411
+  Info window (Set File/Folder Attributes, 20) settles it. The only
+  [411 Set File/Folder Info](../../../docs/protocol/messages/files.md#m411)
   (`linux-files` frame 89) is a rename, flags 0x1.
 - [ ] [412 Download File](../../../docs/protocol/messages/files.md#m412) and
   [415 Upload File](../../../docs/protocol/messages/files.md#m415): 0x10, 7
   bytes. The options bit 0 (plain transfer) needs privilege bit 65, which the
   privilege table now names Disable Encryption; and bit 25, now Allow
-  Simultaneous Downloads, is still marked `[I]` under 412. Update both, and
-  capture a plain transfer on Linux if the client can ask for one. All 16
-  captured 412s and 415s have options 0.
+  Simultaneous Downloads, is still marked `[I]` under
+  [412 Download File](../../../docs/protocol/messages/files.md#m412). Update
+  both, and capture a plain transfer on Linux if the client can ask for one. All
+  16 captured [412 Download File](../../../docs/protocol/messages/files.md#m412)
+  messages and [415 Upload File](../../../docs/protocol/messages/files.md#m415)
+  messages have options 0.
 - [ ] [413 Download File (R)](../../../docs/protocol/messages/files.md#m413):
   0x10 (8 bytes of 0), 0x28 (0xc bytes: 0, 0,
   1; `DownloadInfo::unknown_30` holds the 1), 0x34 (0x14 bytes of 0).
@@ -74,8 +95,8 @@ Docs: `docs/protocol/messages/files.md` and `docs/protocol/transfers.md`.
   the layout if one exists, and hand off a `win-` capture only if both do.
 - [x] Audit (01):
   [410 File/Folder Info](../../../docs/protocol/messages/files.md#m410) dropped
-  byte 0x37: 01 in `linux-files` 180, 183, 186, 195, 217, and 02 in 204. Fixed:
-  `FileInfo::unknown_2c` keeps 0x2c..0x3c.
+  byte 0x37: 01 in `linux-files` 180, 183, 186, 195, 217, and 02 in frame 204.
+  Fixed: `FileInfo::unknown_2c` keeps 0x2c..0x3c.
 - [ ] What is 410 byte 0x37?
 - [x] Audit (01):
   [415 Upload File](../../../docs/protocol/messages/files.md#m415) dropped 13

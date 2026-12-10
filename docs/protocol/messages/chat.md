@@ -2,8 +2,9 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 200 to 223 cover public and private chat rooms, invitations, and
-voice flags. Private messages have [their own page](private-messages.md).
+Message types [200 to 223](#m200) cover public and private chat rooms,
+invitations, and voice flags. Private messages have
+[their own page](private-messages.md).
 
 ## <a id="m200"></a>200 Create Private Chat
 Initiator: Client. Privilege: Create Private Chat (34).

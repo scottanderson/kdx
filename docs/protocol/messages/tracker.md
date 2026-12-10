@@ -2,9 +2,9 @@
 
 For hex and field notation, see [Conventions](../README.md#conventions).
 
-Message types 700 to 721 are what a client and a tracker exchange over TCP,
-after the login that [tracker.md](../tracker.md#browsing-tcp) describes. The
-tracker also sends [1 Status](status.md#tracker-form) in its short form. It
+Message types [700 to 721](#m700) are what a client and a tracker exchange over
+TCP, after the login that [tracker.md](../tracker.md#browsing-tcp) describes.
+The tracker also sends [1 Status](status.md#tracker-form) in its short form. It
 answers [115 Get My Address](session.md#m115) as a server does: the reply, [116
 Your Address](session.md#m116), holds the peer's address as a Pascal
 string. <!-- [S `FUN_0804b378`] -->

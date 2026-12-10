@@ -10,32 +10,61 @@ The 24 captures in `captures/` decode fully (`kdx-dissect` with the lab
 passwords; `crates/kdx-dissect/tests/captures.rs` checks them). These types
 appear in at least one of them:
 
-1, 100–118, 140–143, 150–155, 170–175, 180–183, 200–223, 300, 301,
-400–403, 405, 407, 409–423, 450–453, 502–513, 515, 550, 551, 600–614,
-700–703, 710–713, 720, 721, 800–804, 900, 902–905, 1000–1002, 1100–1107,
-4000, 4001, 4200, 4201.
+1, [100 to 118](../../docs/protocol/messages/session.md),
+[140 to 143](../../docs/protocol/messages/monitoring.md),
+[150 to 155](../../docs/protocol/messages/administration.md#m150),
+[170 to 175](../../docs/protocol/messages/administration.md#m170),
+[180 to 183](../../docs/protocol/messages/administration.md#m180),
+[200 to 223](../../docs/protocol/messages/chat.md),
+[300 Send Private Message](../../docs/protocol/messages/private-messages.md#m300),
+[301 Incoming Private Message](../../docs/protocol/messages/private-messages.md#m301),
+[400 to 403](../../docs/protocol/messages/files.md#m400),
+[405 Move To Trash](../../docs/protocol/messages/files.md#m405),
+[407 Move File/Folder](../../docs/protocol/messages/files.md#m407),
+[409 to 423](../../docs/protocol/messages/files.md#m409),
+[450 to 453](../../docs/protocol/messages/files.md#m450),
+[502 to 513](../../docs/protocol/messages/accounts.md#m502),
+[515 Account Deleted](../../docs/protocol/messages/accounts.md#m515),
+[550 Change Own Password](../../docs/protocol/messages/accounts.md#m550),
+[551 Change Own Password Done](../../docs/protocol/messages/accounts.md#m551),
+[600 to 614](../../docs/protocol/messages/news.md),
+[700 to 703](../../docs/protocol/messages/tracker.md#m700),
+[710 to 713](../../docs/protocol/messages/tracker.md#m710),
+[720 Get TrackerServ Statistics](../../docs/protocol/messages/tracker.md#m720),
+[721 TrackerServ Statistics](../../docs/protocol/messages/tracker.md#m721),
+[800 to 804](../../docs/protocol/messages/processes.md),
+[900 Open View Display](../../docs/protocol/messages/view-display.md#m900),
+[902 to 905](../../docs/protocol/messages/view-display.md#m902),
+[1000 to 1002](../../docs/protocol/messages/voice.md#m1000),
+[1100 to 1107](../../docs/protocol/messages/folder-access.md),
+[4000 Open Window](../../docs/protocol/messages/gconsole.md#m4000),
+[4001 Draw](../../docs/protocol/messages/gconsole.md#m4001),
+[4200 Key](../../docs/protocol/messages/gconsole.md#m4200),
+[4201 Mouse](../../docs/protocol/messages/gconsole.md#m4201).
 
-108 and 118 appear only in `probe` (the kdx-probe tool), so no GUI client has
-been seen sending them. 117 appears only between two clients
-(`linux-dcc-voice-failed`). Client 1.600 appears only in `first-connect`; every
-other GUI capture uses Client 1.620 beta 5.
+[108 Ping](../../docs/protocol/messages/session.md#m108) and
+[118 (unnamed)](../../docs/protocol/messages/session.md#m118) appear only in
+`probe` (the kdx-probe tool), so no GUI client has been seen sending them.
+[117 SKPK](../../docs/protocol/messages/session.md#m117) appears only between
+two clients (`linux-dcc-voice-failed`). Client 1.600 appears only in
+`first-connect`; every other GUI capture uses Client 1.620 beta 5.
 
 ## Missing types
 
 | Types | What | Issue |
 |---|---|---|
-| 102, 106, 107 (GUI), 110, 111, 112 (GUI), 113/114 (GUI), 172, 173, 183, 419 | session, server settings, history | 01 (done) |
-| 201, 213, 217, 220, 221, 222, 223 | chat rooms | 02 (done) |
-| 423 | files | 03 (done) |
-| 514, 1101, 1102, 1105 | accounts and folder access | 04 (done; 514 is never sent) |
-| 700–703, 710–713, 720, 721, tracker UDP registration | tracker | 05 (done) |
-| 900–905 | View Display | 06 (done; 901 is never sent) |
-| 1003 | voice data | 07 (ready-for-human) |
-| 174, 175, 804 | shutdown, upgrade, processes | 08 (done; 175 only fails) |
-| 175 succeeding, its 151, the relaunched server | server downgrade to 1.600 through 175 | 10 (done) |
+| [102 User Changed](../../docs/protocol/messages/session.md#m102)<br>[106 Server Icon](../../docs/protocol/messages/session.md#m106)<br>[107 Server Greeting](../../docs/protocol/messages/session.md#m107) (GUI)<br>[110 Set Mini User Icon](../../docs/protocol/messages/session.md#m110)<br>[111 Mini User Icon Changed](../../docs/protocol/messages/session.md#m111)<br>[112 (unnamed)](../../docs/protocol/messages/session.md#m112) (GUI)<br>[113 Get Extra Server Info](../../docs/protocol/messages/session.md#m113) and [114 Extra Server Info](../../docs/protocol/messages/session.md#m114) (GUI)<br>[172 Set Server Settings](../../docs/protocol/messages/administration.md#m172)<br>[173 Set Server Settings Done](../../docs/protocol/messages/administration.md#m173)<br>[183 Server History Added](../../docs/protocol/messages/administration.md#m183)<br>[419 Notify Speed Limit](../../docs/protocol/messages/files.md#m419) | session, server settings, history | 01 (done) |
+| [201 Delete Chat](../../docs/protocol/messages/chat.md#m201)<br>[213 Must Join Chat](../../docs/protocol/messages/chat.md#m213)<br>[217 Create Chat](../../docs/protocol/messages/chat.md#m217)<br>[220 Set Chat](../../docs/protocol/messages/chat.md#m220)<br>[221 Chat Deleted](../../docs/protocol/messages/chat.md#m221)<br>[222 Get Chat DCC Addresses](../../docs/protocol/messages/chat.md#m222)<br>[223 Chat DCC Addresses](../../docs/protocol/messages/chat.md#m223) | chat rooms | 02 (done) |
+| [423 Set Volume Info](../../docs/protocol/messages/files.md#m423) | files | 03 (done) |
+| [514 Account Changed](../../docs/protocol/messages/accounts.md#m514)<br>[1101 Delete Folder Access](../../docs/protocol/messages/folder-access.md#m1101)<br>[1102 Folder Access Deleted](../../docs/protocol/messages/folder-access.md#m1102)<br>[1105 Set Folder Access](../../docs/protocol/messages/folder-access.md#m1105) | accounts and folder access | 04 (done; [514 Account Changed](../../docs/protocol/messages/accounts.md#m514) is never sent) |
+| [700 to 703](../../docs/protocol/messages/tracker.md#m700)<br>[710 to 713](../../docs/protocol/messages/tracker.md#m710)<br>[720 Get TrackerServ Statistics](../../docs/protocol/messages/tracker.md#m720)<br>[721 TrackerServ Statistics](../../docs/protocol/messages/tracker.md#m721)<br>tracker UDP registration | tracker | 05 (done) |
+| [900 to 905](../../docs/protocol/messages/view-display.md) | View Display | 06 (done; [901 Close View Display](../../docs/protocol/messages/view-display.md#m901) is never sent) |
+| [1003 Voice Data](../../docs/protocol/messages/voice.md#m1003) | voice data | 07 (ready-for-human) |
+| [174 Shutdown Server](../../docs/protocol/messages/administration.md#m174)<br>[175 Upgrade Server Software](../../docs/protocol/messages/administration.md#m175)<br>[804 Exit/Terminate Process](../../docs/protocol/messages/processes.md#m804) | shutdown, upgrade, processes | 08 (done; [175 Upgrade Server Software](../../docs/protocol/messages/administration.md#m175) only fails) |
+| [175 Upgrade Server Software](../../docs/protocol/messages/administration.md#m175) succeeding<br>its [151 Disconnect Message](../../docs/protocol/messages/administration.md#m151)<br>the relaunched server | server downgrade to 1.600 through [175 Upgrade Server Software](../../docs/protocol/messages/administration.md#m175) | 10 (done) |
 | none new | multi-byte text in names, chat, messages, news, nicks | 09 (done) |
-| 4000, 4001, 4200, 4201, GConsole on TCP 10900 | GConsole, against a peer of our own | 11 (done) |
-| 117, 404, 406, 408 | no known sender | static analysis first (`re/message-types.md`) |
+| [4000 Open Window](../../docs/protocol/messages/gconsole.md#m4000)<br>[4001 Draw](../../docs/protocol/messages/gconsole.md#m4001)<br>[4200 Key](../../docs/protocol/messages/gconsole.md#m4200)<br>[4201 Mouse](../../docs/protocol/messages/gconsole.md#m4201)<br>GConsole on TCP 10900 | GConsole, against a peer of our own | 11 (done) |
+| [117 SKPK](../../docs/protocol/messages/session.md#m117)<br>[404 Delete File/Folder](../../docs/protocol/messages/files.md#m404)<br>[406 Rename File/Folder](../../docs/protocol/messages/files.md#m406)<br>[408 Copy File/Folder](../../docs/protocol/messages/files.md#m408) | no known sender | static analysis first (`re/message-types.md`) |
 
 ## How each session runs
 

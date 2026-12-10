@@ -91,19 +91,19 @@ section; each issue lists its gaps one by one.
 | Issue | Area | Types |
 |---|---|---|
 | 01 | codec coverage audit | every captured type |
-| 02 | common encodings: Status, user record, icon bitmap, handshake, session | 1, 100–103, 106 |
-| 03 | session | 104–118 |
-| 04 | monitoring and administration | 140–155, 174, 175, 180–191 |
-| 05 | server settings blob | 170–173 |
-| 06 | chat and private messages, chat record | 200–223, 300, 301 |
-| 07 | files and transfers | 400–453 |
-| 08 | accounts and privileges | 502–515, 550, 551 |
-| 09 | news | 600–614 |
-| 10 | processes | 800–804 |
-| 11 | folder access | 1100–1107 |
-| 12 | view display | 900–905 |
-| 13 | tracker, UDP and TCP | registration, 107/115/116 on a tracker, 700–721 |
-| 14 | client-to-client (DCC) and voice | 117, 100/300 on DCC, 1000–1003 |
+| 02 | common encodings: Status, user record, icon bitmap, handshake, session | 1, [100 to 103](../../docs/protocol/messages/session.md#m100), [106 Server Icon](../../docs/protocol/messages/session.md#m106) |
+| 03 | session | [104 to 118](../../docs/protocol/messages/session.md#m104) |
+| 04 | monitoring and administration | [140 to 143](../../docs/protocol/messages/monitoring.md) and [150 to 155](../../docs/protocol/messages/administration.md#m150), [174 Shutdown Server](../../docs/protocol/messages/administration.md#m174), [175 Upgrade Server Software](../../docs/protocol/messages/administration.md#m175), [180 to 191](../../docs/protocol/messages/administration.md#m180) |
+| 05 | server settings blob | [170 to 173](../../docs/protocol/messages/administration.md#m170) |
+| 06 | chat and private messages, chat record | [200 to 223](../../docs/protocol/messages/chat.md), [300 Send Private Message](../../docs/protocol/messages/private-messages.md#m300), [301 Incoming Private Message](../../docs/protocol/messages/private-messages.md#m301) |
+| 07 | files and transfers | [400 to 453](../../docs/protocol/messages/files.md) |
+| 08 | accounts and privileges | [502 to 515](../../docs/protocol/messages/accounts.md#m502), [550 Change Own Password](../../docs/protocol/messages/accounts.md#m550), [551 Change Own Password Done](../../docs/protocol/messages/accounts.md#m551) |
+| 09 | news | [600 to 614](../../docs/protocol/messages/news.md) |
+| 10 | processes | [800 to 804](../../docs/protocol/messages/processes.md) |
+| 11 | folder access | [1100 to 1107](../../docs/protocol/messages/folder-access.md) |
+| 12 | view display | [900 to 905](../../docs/protocol/messages/view-display.md) |
+| 13 | tracker, UDP and TCP | registration, [107 Server Greeting](../../docs/protocol/messages/session.md#m107) and [115 Get My Address](../../docs/protocol/messages/session.md#m115) and [116 Your Address](../../docs/protocol/messages/session.md#m116) on a tracker, [700 to 721](../../docs/protocol/messages/tracker.md) |
+| 14 | client-to-client (DCC) and voice | [117 SKPK](../../docs/protocol/messages/session.md#m117), [100 Set Identity](../../docs/protocol/messages/session.md#m100) and [300 Send Private Message](../../docs/protocol/messages/private-messages.md#m300) on DCC, [1000 to 1003](../../docs/protocol/messages/voice.md) |
 | 15 | `kdx-dissect` prints structs | all; blocked by 01–14 |
 
 ## Contradictions
@@ -118,17 +118,27 @@ strike it here.
 | 03 | [105 Server Info](../../docs/protocol/messages/session.md#m105) 0x20 | Session table: File Transfer port <!-- [S client `FUN_08052cc0`] --> | `ServerInfo::server_value`: "unknown meaning" |
 | 06 | chat record 0x04..0x13 | Chat record table: key at 0x04, then 0xc bytes at 0x08 | [217 Create Chat](../../docs/protocol/messages/chat.md#m217) table: 0x10 bytes of 0 at 0x04 |
 | 06 | chat record 0x2c..0x2d | Chat record table: IRC server and channel lengths | [217 Create Chat](../../docs/protocol/messages/chat.md#m217) table: a u32 0 |
-| 07 | [412 Download File](../../docs/protocol/messages/files.md#m412) options | 412: privilege bits 25 and 65 <!-- [I] --> | Access Privileges table: Allow Simultaneous Downloads (25) and Disable Encryption (65) |
+| 07 | [412 Download File](../../docs/protocol/messages/files.md#m412) options | [412 Download File](../../docs/protocol/messages/files.md#m412): privilege bits 25 and 65 <!-- [I] --> | Access Privileges table: Allow Simultaneous Downloads (25) and Disable Encryption (65) |
 | 08 | [503 Account Class Info](../../docs/protocol/messages/accounts.md#m503) 0x25 | Doc: flood protection | `AccountClass::unknown_25` |
 | ~~11~~ | ~~[1107 Folder Access List](../../docs/protocol/messages/folder-access.md#m1107) 0x00, 0x04~~ | ~~Doc: flags, <!-- [S] --> icon <!-- [S] -->~~ | ~~`FolderAccessItem::unknown_00`, `item_id`~~; renamed `flags`, `icon` |
 
-Types never captured: 404, 406, 408, 514, 901, and 1003. 184 to 191 are
+Types never captured:
+[404 Delete File/Folder](../../docs/protocol/messages/files.md#m404),
+[406 Rename File/Folder](../../docs/protocol/messages/files.md#m406),
+[408 Copy File/Folder](../../docs/protocol/messages/files.md#m408),
+[514 Account Changed](../../docs/protocol/messages/accounts.md#m514),
+[901 Close View Display](../../docs/protocol/messages/view-display.md#m901), and
+[1003 Voice Data](../../docs/protocol/messages/voice.md#m1003).
+[184 to 191](../../docs/protocol/messages/administration.md#m184) are
 history record kinds, not messages.
 
-GConsole (4000, 4001, 4200, 4201) is a remote-console connection type in
-the client's connection dialog (port 10900). The client is the display; no
-KDX server or tracker serves the other end, so the capture needs a peer of
-our own (`.scratch/capture-gaps/issues/11-gconsole.md`).
+GConsole ([4000 Open Window](../../docs/protocol/messages/gconsole.md#m4000),
+[4001 Draw](../../docs/protocol/messages/gconsole.md#m4001),
+[4200 Key](../../docs/protocol/messages/gconsole.md#m4200),
+[4201 Mouse](../../docs/protocol/messages/gconsole.md#m4201)) is a
+remote-console connection type in the client's connection dialog (port 10900).
+The client is the display; no KDX server or tracker serves the other end, so the
+capture needs a peer of our own (`.scratch/capture-gaps/issues/11-gconsole.md`).
 
 ## Issues
 

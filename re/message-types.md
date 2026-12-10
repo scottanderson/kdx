@@ -22,8 +22,9 @@ Named types with no case, so the server ignores them on a session: <!-- [S] -->
 [117 SKPK](../docs/protocol/messages/session.md#m117),
 [404 Delete File/Folder](../docs/protocol/messages/files.md#m404),
 [406 Rename File/Folder](../docs/protocol/messages/files.md#m406),
-[408 Copy File/Folder](../docs/protocol/messages/files.md#m408), 900-905, and
-1000-1003.
+[408 Copy File/Folder](../docs/protocol/messages/files.md#m408),
+[900 to 905](../docs/protocol/messages/view-display.md), and
+[1000 to 1003](../docs/protocol/messages/voice.md).
 
 ## Server 1.620: transfer dispatcher
 
@@ -41,11 +42,16 @@ Named types with no case, so the server ignores them on a session: <!-- [S] -->
 
 So View Display runs on a transfer connection, not on the session.
 
-The Linux build cannot serve it. <!-- [S] --> 900 checks the View Display
-privilege (conn +0x4c & 0x20), then `FUN_0805bb54` asks `FUN_080996d8` for
-the screen, and that only raises 0x10004 (unimplemented). The mouse and keyboard
-injectors behind 904 and 905 (`FUN_080996f4`, `FUN_080996fc`) are empty. So
-against Server 1.620 for Linux, 900 can only get an error, and
+The Linux build cannot serve it. <!-- [S] -->
+[900 Open View Display](../docs/protocol/messages/view-display.md#m900) checks
+the View Display privilege (conn +0x4c & 0x20), then `FUN_0805bb54` asks
+`FUN_080996d8` for the screen, and that only raises 0x10004 (unimplemented). The
+mouse and keyboard injectors behind
+[904 View Display Mouse](../docs/protocol/messages/view-display.md#m904) and
+[905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905)
+(`FUN_080996f4`, `FUN_080996fc`) are empty. So against Server 1.620 for Linux,
+[900 Open View Display](../docs/protocol/messages/view-display.md#m900) can only
+get an error, and
 [902 View Display Params](../docs/protocol/messages/view-display.md#m902) and
 [903 View Display Update](../docs/protocol/messages/view-display.md#m903)
 need a Windows or Mac server.
@@ -135,7 +141,8 @@ Servers register with the tracker over UDP, not through this dispatcher.
   [603 Newsgroup Info](../docs/protocol/messages/news.md#m603),
   [606 Newsgroup List](../docs/protocol/messages/news.md#m606),
   [608 News Messages](../docs/protocol/messages/news.md#m608),
-  [610 News Message](../docs/protocol/messages/news.md#m610), 803,
+  [610 News Message](../docs/protocol/messages/news.md#m610),
+  [803 Process List](../docs/protocol/messages/processes.md#m803),
   [1104 Folder Access Info](../docs/protocol/messages/folder-access.md#m1104),
   [1107 Folder Access List](../docs/protocol/messages/folder-access.md#m1107).
 
@@ -143,7 +150,8 @@ The DCC connection (`FUN_0808f3e0`) handles 1,
 [100 Set Identity](../docs/protocol/messages/session.md#m100),
 [117 SKPK](../docs/protocol/messages/session.md#m117), and
 [300 Send Private Message](../docs/protocol/messages/private-messages.md#m300);
-the voice connection handles 1000-1003. See `docs/protocol/dcc.md`.
+the voice connection handles [1000 to 1003](../docs/protocol/messages/voice.md).
+See `docs/protocol/dcc.md`.
 
 ## Still to read
 

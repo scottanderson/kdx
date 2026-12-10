@@ -39,7 +39,9 @@ Disassembly explains *why* and finds messages the GUI rarely triggers.
 - An unregistered client reports itself with
   [118 (unnamed)](protocol/messages/session.md#m118), and the server then sends
   it a license reminder every 15 minutes or so during its first two hours
-  (`protocol/messages/session.md`, 118). No other limit has been found.
+  (`protocol/messages/session.md`,
+  [118 (unnamed)](protocol/messages/session.md#m118)). No other limit has been
+  found.
 
 ### Phase 1: Transport and crypto (done; see `protocol/handshake.md`, `protocol/framing.md`)
 1. Confirm the framing and XOR stream against real captures.
@@ -102,12 +104,12 @@ Status (2026-10-12). "Client works" means the `kdx` CLI did it against Server
 |---|---|---|---|
 | 1. Login | yes, including guest | yes | yes (admin and guest) |
 | 2. Users | the user record and its messages; see below | yes | user list |
-| 3. Chat, private messages | yes; 200-223 captured (`linux-chat-admin`, `linux-chat-rooms`, `kdx-cli`); [223 Chat DCC Addresses](protocol/messages/chat.md#m223) with one entry | yes | join, say, listen, msg |
+| 3. Chat, private messages | yes; [200 to 223](protocol/messages/chat.md) captured (`linux-chat-admin`, `linux-chat-rooms`, `kdx-cli`); [223 Chat DCC Addresses](protocol/messages/chat.md#m223) with one entry | yes | join, say, listen, msg |
 | 4. News | yes; [600 Create Newsgroup](protocol/messages/news.md#m600), [601 Delete Newsgroup](protocol/messages/news.md#m601), [604 Set Newsgroup](protocol/messages/news.md#m604) captured (`linux-accounts-news`) | yes | read, post, delete |
 | 5. Files | yes; see below | yes | ls, get, put |
 | 6. Accounts, admin | yes, with every privilege bit named; see below | yes | account list, show, add, set, rm; passwd |
-| 7. Tracker | yes; see below | yes; [115 Get My Address](protocol/messages/session.md#m115)/[116 Your Address](protocol/messages/session.md#m116) not captured | groups, servers, stats |
-| 8. Voice, view display | yes; view display 900-905 captured from a Windows server (`win-view-display`); voice statically only (`protocol/dcc.md`) | no | no |
+| 7. Tracker | yes; see below | yes; [115 Get My Address](protocol/messages/session.md#m115) and [116 Your Address](protocol/messages/session.md#m116) not captured | groups, servers, stats |
+| 8. Voice, view display | yes; view display [900 to 905](protocol/messages/view-display.md) captured from a Windows server (`win-view-display`); voice statically only (`protocol/dcc.md`) | no | no |
 
 Notes on the table:
 
