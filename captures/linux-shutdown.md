@@ -39,3 +39,35 @@ Targets: 175 (upgrade), 804 (exit process), 174 (shutdown).
 - The 174 body is `00 01 00 00` then `lab shutdown` with no length prefix.
   "Exit the program only" sends 1 in byte 1. The 151 at 48 has flags 4,
   user 1, and the message. The server logs neither 175 nor 174.
+
+## Inventory
+
+```
+1  C->T  127.0.0.1:36778 -> 127.0.0.1:10800  UDP registration
+6  C->S  127.0.0.1:49124 -> 127.0.0.1:10700  hello
+8  S->C  127.0.0.1:49124 -> 127.0.0.1:10700  hello
+10  C->S  127.0.0.1:49124 -> 127.0.0.1:10700  proof
+11  S->C  127.0.0.1:49124 -> 127.0.0.1:10700  proof
+12  C->S  127.0.0.1:49124 -> 127.0.0.1:10700  100 Set Identity
+13  S->C  127.0.0.1:49124 -> 127.0.0.1:10700  101 User List
+14  S->C  127.0.0.1:49124 -> 127.0.0.1:10700  105 Server Info
+15  S->C  127.0.0.1:49124 -> 127.0.0.1:10700  107 Server Greeting
+17  S->C  127.0.0.1:49124 -> 127.0.0.1:10700  106 Server Icon
+19  C->S  127.0.0.1:49124 -> 127.0.0.1:10700  175 Upgrade Server Software
+20  S->C  127.0.0.1:49124 -> 127.0.0.1:10700  1 Status (reply)
+22  C->S  127.0.0.1:49124 -> 127.0.0.1:10700  800 Open Process Monitor
+23  S->C  127.0.0.1:49124 -> 127.0.0.1:10700  803 Process List (reply)
+25  C->S  127.0.0.1:49124 -> 127.0.0.1:10700  804 Exit/Terminate Process
+29  C->T  127.0.0.1:59097 -> 127.0.0.1:10800  UDP registration
+34  C->S  127.0.0.1:38848 -> 127.0.0.1:10700  hello
+36  S->C  127.0.0.1:38848 -> 127.0.0.1:10700  hello
+38  C->S  127.0.0.1:38848 -> 127.0.0.1:10700  proof
+39  S->C  127.0.0.1:38848 -> 127.0.0.1:10700  proof
+40  C->S  127.0.0.1:38848 -> 127.0.0.1:10700  100 Set Identity
+41  S->C  127.0.0.1:38848 -> 127.0.0.1:10700  101 User List
+42  S->C  127.0.0.1:38848 -> 127.0.0.1:10700  105 Server Info
+43  S->C  127.0.0.1:38848 -> 127.0.0.1:10700  107 Server Greeting
+44  S->C  127.0.0.1:38848 -> 127.0.0.1:10700  106 Server Icon
+47  C->S  127.0.0.1:38848 -> 127.0.0.1:10700  174 Shutdown Server
+48  S->C  127.0.0.1:38848 -> 127.0.0.1:10700  151 Disconnect Message
+```

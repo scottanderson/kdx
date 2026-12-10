@@ -32,3 +32,41 @@ This checks which class rule a column of the Folder Access editor sets.
 - The 1104 at 38 returns the 1105 from step 3 byte for byte, with the
   current name length at 0xb1 and the name twice (204 bytes). The 1104 at
   28, after 1100, has no current name (196 bytes).
+
+## Inventory
+
+```
+4  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  hello
+6  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  hello
+8  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  proof
+9  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  proof
+10  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  100 Set Identity
+11  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  101 User List
+12  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  105 Server Info
+13  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  107 Server Greeting
+14  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  106 Server Icon
+16  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  505 Get Account Class List
+17  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1106 Get Folder Access List
+18  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  506 Account Class List (reply)
+19  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1107 Folder Access List (reply)
+21  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1100 Create Folder Access
+22  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1106 Get Folder Access List
+24  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1 Status (reply)
+25  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1107 Folder Access List (reply)
+27  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1103 Get Folder Access
+28  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1104 Folder Access Info (reply)
+30  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1105 Set Folder Access
+31  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1106 Get Folder Access List
+33  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1 Status (reply)
+35  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1107 Folder Access List (reply)
+37  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1103 Get Folder Access
+38  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1104 Folder Access Info (reply)
+40  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1105 Set Folder Access
+41  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1106 Get Folder Access List
+43  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1 Status (reply)
+45  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1107 Folder Access List (reply)
+47  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1101 Delete Folder Access
+48  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1102 Folder Access Deleted
+50  C->S  127.0.0.1:54824 -> 127.0.0.1:10700  1106 Get Folder Access List
+51  S->C  127.0.0.1:54824 -> 127.0.0.1:10700  1107 Folder Access List (reply)
+```
