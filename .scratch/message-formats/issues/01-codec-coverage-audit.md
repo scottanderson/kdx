@@ -37,9 +37,12 @@ have a codec in `kdx-proto` that `kdx-dissect` doesn't call.
   keep their padding pad the result to 4, and 401, 453, and 703 encode no
   records as an empty payload, so a bare zero count comes back empty.
 - [x] Add each finding to the issue for its area as a new gap.
-- [x] The type catalog (now `messages/README.md`) has no rows for 4000 Open
-  Window, 4001 Draw, 4200 Key, and 4201 Mouse. Their layouts are in
-  `messages/gconsole.md`.
+- [x] The type catalog (now `docs/protocol/messages/README.md`) has no rows for
+  [4000 Open Window](../../../docs/protocol/messages/gconsole.md#m4000),
+  [4001 Draw](../../../docs/protocol/messages/gconsole.md#m4001),
+  [4200 Key](../../../docs/protocol/messages/gconsole.md#m4200), and
+  [4201 Mouse](../../../docs/protocol/messages/gconsole.md#m4201). Their layouts
+  are in `docs/protocol/messages/gconsole.md`.
 
 Done when the test runs in `cargo test`, no payload comes back different,
 and every missing codec is recorded in an issue here.
@@ -93,13 +96,15 @@ What the stored bytes mean stays open in each issue.
 header gaps that happen to be zero. Every codec in `kdx-proto/src/msg` now
 stores those gaps as `unknown_*` fields and each list record's padding, with
 zero defaults so new messages encode as before. 181 has a `HistoryList` type
-for its leading u32. A 4001 Draw record whose length isn't its kind's decodes
-as `Other`, and `Draw::padding` keeps each record's padding. 105's u16 at
-0x2a and 0x46 are stored as read. `round_trip.rs` sets every gap of each
-codec to nonzero bytes in a synthetic payload and checks it comes back.
+for its leading u32. A
+[4001 Draw](../../../docs/protocol/messages/gconsole.md#m4001) record whose
+length isn't its kind's decodes as `Other`, and `Draw::padding` keeps each
+record's padding. 105's u16 at 0x2a and 0x46 are stored as read.
+`crates/kdx-proto/tests/round_trip.rs` sets every gap of each codec to nonzero
+bytes in a synthetic payload and checks it comes back.
 
 2026-10-14: `msg::Decoded<T>` pairs a value with the bytes after its encoding,
 found by re-encoding and taking what follows. `--audit` prints `~ trailing`
 for a payload that has them and `~ mismatch` only when the encoding differs.
-`round_trip.rs` appends bytes to a payload of each single-message type and
-list that has strings or records.
+`crates/kdx-proto/tests/round_trip.rs` appends bytes to a payload of each
+single-message type and list that has strings or records.

@@ -79,6 +79,6 @@ don't describe the rest of the stack.
 
 ## Backlog
 
-Open work is tracked as markdown under `.scratch/`; see
+Open work is tracked as markdown in the [issue tracker](.scratch/README.md); see
 `docs/agents/issue-tracker.md`. `docs/PLAN.md` lists the protocol
 areas still to document.

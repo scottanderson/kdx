@@ -36,7 +36,7 @@ Deferred for token budget.
 
 2026-10-13: Captured from Server 1.600 for Windows under Wine
 (`lab/kdx-lab server win`) and Client 1.620 beta 5 as
-`captures/win-view-display`. `kdx-dissect` already decodes the transfer
+`captures/win-view-display.pcapng`. `kdx-dissect` already decodes the transfer
 connection. The capture confirms 902, 903, and 904, and swaps the 905
 character and key code fields; see View display in
 `docs/protocol/messages/view-display.md`.

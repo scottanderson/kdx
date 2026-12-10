@@ -24,3 +24,12 @@ Rust server registers with Tracker 1.110, the `kdx` CLI browses Tracker
   version check and the login rules differ.
 - The UDP datagram has no reply, so a lab capture of the server's sends
   plus the tracker's 703 listing is enough to prove the registration codec.
+
+## Issues
+
+- [Registration datagram codec](issues/01-registration-codec.md)
+- [Tracker message codecs](issues/02-tcp-message-codecs.md)
+- [Dissect tracker traffic](issues/03-dissect-tracker.md)
+- [Browse a tracker from the CLI](issues/04-cli-tracker.md)
+- [A Rust tracker](issues/05-kdx-tracker.md)
+- [Register a Rust server with trackers](issues/06-server-registration.md)

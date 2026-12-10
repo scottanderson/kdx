@@ -9,6 +9,9 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 - Implementation issues are one file per ticket at
   `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a
   single combined tickets file
+- The spec ends with an `## Issues` list that links each issue, and
+  `.scratch/README.md` links each spec, so that `ci/check-docs.py` reaches
+  every issue from `README.md`
 - Triage state is recorded as a `Status:` line near the top of each issue file
   (see [triage-labels.md](triage-labels.md) for the role strings)
 - Comments and conversation history append to the bottom of the file under a

@@ -41,7 +41,7 @@ def markdown_files():
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
         capture_output=True, text=True, check=True,
     ).stdout.split()
-    for path in sorted(p for p in listed if not p.startswith(".")):
+    for path in sorted(p for p in listed if not p.startswith(".") or p.startswith(".scratch/")):
         if not path.startswith(SKIP) and not path.endswith("/CLAUDE.md"):
             yield path
 
@@ -232,7 +232,7 @@ def visible(cell):
 def can_wrap(line):
     # True if the line can break at a space outside links and code spans, and no such piece is too long to fit.
     text = re.sub(r"\[[^\]]*\]\([^)]*\)|`[^`]*`", lambda m: "x" * len(m.group(0)), line)
-    start = len(text) - len(re.sub(r"^\s*(?:[-*>] |\d+\. )?", "", text))
+    start = len(text) - len(re.sub(r"^\s*(?:[-*>] |\d+\. )?(?:\[[ x]\] )?", "", text))
     words = text[start:].split(" ")
     return " " in text[start + 1 : PROSE_MAX + 1] and max(map(len, words)) <= PROSE_MAX - start
 
