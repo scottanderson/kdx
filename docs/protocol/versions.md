@@ -81,8 +81,8 @@ server `FUN_1000ff90`] -->
 - [514 Account Changed](messages/accounts.md#m514),
   [515 Account Deleted](messages/accounts.md#m515),
   [550 Change Own Password](messages/accounts.md#m550), and
-  [551 Change Own Password Done](messages/accounts.md#m551): account notices,
-  and Change Own Password.
+  [551 Change Own Password Done](messages/accounts.md#m551): account notices
+  and password changes.
 - [710 to 713](messages/tracker.md#m710): tracker settings.
 - [800 to 804](messages/processes.md) and
   [900 to 905](messages/view-display.md): processes and view display.
@@ -156,8 +156,8 @@ Only [106 Server Icon](messages/session.md#m106) has a new name. Server
 - [420 Launch File](messages/files.md#m420) and
   [421 Empty Trash](messages/files.md#m421): launch and empty trash.
 - [550 Change Own Password](messages/accounts.md#m550) and
-  [551 Change Own Password Done](messages/accounts.md#m551): Change Own
-  Password.
+  [551 Change Own Password Done](messages/accounts.md#m551): password
+  changes.
 - [800 to 804](messages/processes.md) and
   [900 to 905](messages/view-display.md): RAT's processes and view display.
 
