@@ -24,8 +24,9 @@ tool() {
 }
 
 cargo_pinned() {
-    if ! rustup run "$version" cargo fmt --version >/dev/null 2>&1 ||
-        ! rustup run "$version" cargo clippy --version >/dev/null 2>&1; then
+    local component=
+    case $1 in fmt | clippy) component=$1 ;; esac
+    if ! rustup run "$version" cargo ${component:+"$component"} --version >/dev/null 2>&1; then
         echo "ci/check: run: rustup toolchain install $version --component clippy,rustfmt" >&2
         return 1
     fi
@@ -36,7 +37,8 @@ for step in "${steps[@]}"; do
     echo "== $step"
     case $step in
         toolchain)
-            bad=$(grep -n 'toolchain: "' .github/workflows/*.yml | grep -v "toolchain: \"$version\"" || true)
+            bad=$(grep -nE 'toolchain:|RUST_VERSION:' .github/workflows/*.yml |
+                grep -vF -e "toolchain: \${{ env.RUST_VERSION }}" -e "RUST_VERSION: \"$version\"" || true)
             if [ -n "$bad" ]; then
                 echo "ci/check: CI's toolchain differs from rust-version $version:" >&2
                 echo "$bad" >&2

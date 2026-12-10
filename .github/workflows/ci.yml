@@ -10,18 +10,24 @@ on:
 permissions:
   contents: read
 
+# Cancel the older runs of a pull request.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
+  # rust-version in Cargo.toml; ci/check toolchain fails if they differ.
+  RUST_VERSION: "1.96"
 
 jobs:
   docs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Keep in step with rust-version in Cargo.toml.
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.96"
+          toolchain: ${{ env.RUST_VERSION }}
       - uses: Swatinem/rust-cache@v2
       - run: ci/check toolchain docs spelling
 
@@ -29,22 +35,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Keep in step with rust-version in Cargo.toml.
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.96"
-          components: clippy, rustfmt
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt
       - run: ci/check fmt
 
   clippy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Keep in step with rust-version in Cargo.toml.
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.96"
-          components: clippy, rustfmt
+          toolchain: ${{ env.RUST_VERSION }}
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: ci/check clippy
 
@@ -52,11 +56,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Keep in step with rust-version in Cargo.toml.
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.96"
-          components: clippy, rustfmt
+          toolchain: ${{ env.RUST_VERSION }}
       - uses: Swatinem/rust-cache@v2
       - uses: actions/cache@v4
         with:
