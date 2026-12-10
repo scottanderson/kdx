@@ -175,6 +175,28 @@ Notes on the table:
 ## Licensing
 The project is dual-licensed MIT OR Apache-2.0.
 
+The code in this repository is not derived from Haxial's code. It is designed
+to behave as Haxial's programs do, which the law allows: we copy the behavior,
+never the code. The rules below keep that line clear, so that there can be no
+question about where the code came from.
+
+Reverse engineering is how the project learns what the original programs do:
+static analysis of the binaries (`re/`) and captures of their traffic (`lab/`,
+`captures/`). What it yields is facts about behavior, which `docs/protocol/`
+records so that others can understand the protocol. The code implements that
+behavior. Whoever writes it may have read decompiled code to learn the facts,
+but writes the code from the facts, in our own structure, names, and types.
+
+What never enters the repository is Haxial's work itself:
+
+- the binaries, the Ghidra projects, and the decompiled code, which stay local;
+- decompiled code in the docs or in comments, or code translated from it;
+- Haxial's text and data, such as the challenge tables' stories, which code
+  reads at run time. The docs and code may give the constants and short strings
+  that the protocol puts on the wire, such as message names and error texts.
+
+The docs and comments may cite function addresses, as evidence for a claim.
+
 ## Rust layout
 Cargo workspace. Every crate builds on `kdx-proto`, and on `kdx-codec` where
 it does async I/O.

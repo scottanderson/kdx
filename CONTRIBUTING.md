@@ -15,6 +15,9 @@ coding agents. This file covers the ones a newcomer needs first.
   code from `re/out/`, Ghidra projects, or the 1739-byte challenge table.
   `.gitignore` covers the first three. Code reads the table at run time.
 - Run the Haxial binaries only through `lab/kdx-lab`, never on the host.
+- Copy Haxial's behavior, never Haxial's code. Write code from the facts of
+  what the original does, in your own way, never as a translation of decompiled
+  code. See [Licensing](docs/PLAN.md#licensing).
 
 ## Captures
 

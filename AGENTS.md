@@ -27,6 +27,11 @@ Put details in those files. Keep this file to rules.
   secrets of the same names.
 - Don't accept Haxial's license agreement for the user. The user clicks
   "I Agree" in the client.
+- Copy Haxial's behavior, never Haxial's code.
+  [docs/PLAN.md](docs/PLAN.md#licensing) gives the details. Decompiled code is
+  a source of facts about what the original does. Write our code from those
+  facts, in our own structure and names, never as a translation of the
+  decompiled code. Don't put decompiled code in the docs or comments either.
 
 ## Lab safety
 
