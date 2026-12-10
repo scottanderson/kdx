@@ -215,10 +215,12 @@ VALUE_COLUMN = re.compile(r"Off|Size|Kind|L|`\w+`")
 
 def prose(path):
     # The text of a page with everything but prose blanked, so that offsets and line numbers stay the same.
-    kept = dict(read_lines(path))
-    lines, header = [], None
-    for n, line in enumerate(open(path, encoding="utf-8").read().split("\n"), 1):
-        if n not in kept or line.startswith("#"):
+    lines, header, fence = [], None, False
+    for line in open(path, encoding="utf-8").read().split("\n"):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+            line = " " * len(line)
+        elif fence or line.startswith("#"):
             line = " " * len(line)
         elif line.startswith("|"):
             cells = line.split("|")
