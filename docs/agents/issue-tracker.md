@@ -16,6 +16,10 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
   (see [triage-labels.md](triage-labels.md) for the role strings)
 - Comments and conversation history append to the bottom of the file under a
   `## Comments` heading
+- Issues refer to other work by its issue here: by path, or in a `Blocked by:`
+  line by number, with the effort's name before an issue of another effort, as
+  in `server 13`. They never cite GitHub pull requests or issues. Work that is
+  only in a pull request gets an issue of its own here
 
 ## When a skill says "publish to the issue tracker"
 

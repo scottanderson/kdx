@@ -248,6 +248,20 @@ def check_bare_messages():
                 errors.append(f"{path}:{line}: {m.group(0)} is not a linked message")
 
 
+def check_tracker_refs():
+    # The issue tracker names work by its issue, never by a GitHub pull request or issue.
+    for path in markdown_files():
+        if not path.startswith(".scratch/"):
+            continue
+        # Links and URLs count too, so search the raw text for those.
+        raw, text = open(path, encoding="utf-8").read(), prose(path)
+        found = [*re.finditer(r"github\.com/[^/\s]+/[^/\s]+/(?:pull|issues)/\d+", raw)]
+        found += re.finditer(r"(?<![\w&#/])#\d+\b", text)
+        for m in found:
+            line = raw.count("\n", 0, m.start()) + 1
+            errors.append(f"{path}:{line}: {m.group(0)} cites GitHub; cite the issue in .scratch instead")
+
+
 def check_one_h1():
     for path in tracked_markdown():
         fence = False
@@ -876,6 +890,7 @@ def main():
     check_one_h1()
     check_message_links()
     check_bare_messages()
+    check_tracker_refs()
     check_table_columns()
     check_widths()
     check_tags()

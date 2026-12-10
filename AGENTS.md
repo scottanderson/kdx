@@ -179,7 +179,8 @@ approved.
 ### Issue tracker
 
 Issues live as local markdown under `.scratch/<feature>/`. See
-[docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
+[docs/agents/issue-tracker.md](docs/agents/issue-tracker.md). Refer to work
+by its issue there, never by a GitHub pull request or issue number.
 
 ### Triage labels
 
