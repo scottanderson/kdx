@@ -23,6 +23,7 @@ tokio = { version = "1.53.2", features = ["io-util", "net"] }
 tokio-util = { version = "0.7.20", features = ["codec"] }
 
 [dev-dependencies]
+kdx-server.workspace = true
 tokio = { version = "1.53.2", features = ["io-util", "macros", "net", "rt"] }
 
 [lints]

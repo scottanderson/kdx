@@ -1,7 +1,8 @@
 # kdx-server
 
-A library for writing Haxial KDX servers. It is an empty placeholder: nothing is
-implemented yet.
+A library for writing Haxial KDX servers. So far it holds `Acceptor`, the
+server's side of the handshake, which runs on any async stream. The tracker
+and the GConsole listener of `kdx-probe` use it.
 
 The server side of the protocol is described in the [client to server
 page](https://github.com/scottanderson/kdx/blob/main/docs/protocol/server.md),
