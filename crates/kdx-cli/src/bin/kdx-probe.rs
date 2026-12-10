@@ -14,12 +14,11 @@ use bytes::Bytes;
 use clap::Parser;
 use futures_util::{SinkExt, StreamExt};
 use kdx_client::{table, Connection, Login};
-use kdx_codec::{Frame, Handshake, HandshakeCodec, SessionCodec};
-use kdx_proto::handshake::{
-    Hello, Proof, Status, GCONSOLE_SUB_VERSION, SUB_PROTOCOL_GCONSOLE, VERSION,
-};
+use kdx_codec::{Frame, SessionCodec};
+use kdx_proto::handshake::{Status, GCONSOLE_SUB_VERSION, SUB_PROTOCOL_GCONSOLE};
 use kdx_proto::session::{Header, MessageType, Scramble};
 use kdx_proto::{AccountKey, ChallengeTable, Story};
+use kdx_server::Acceptor;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::Framed;
 
@@ -180,55 +179,27 @@ async fn handshake(
     table: &ChallengeTable,
 ) -> Result<Framed<TcpStream, SessionCodec>> {
     stream.set_nodelay(true)?;
-    let mut framed = Framed::new(stream, HandshakeCodec::new());
-    let Handshake::Hello { hello: client, .. } = framed.next().await.context("closed")?? else {
-        unreachable!("the codec reads a hello first");
-    };
-    println!(
-        "client hello: sub-protocol \"{}\" sub-version {:#04x} login {:?}",
-        client.sub_protocol.escape_ascii(),
-        client.sub_version,
-        String::from_utf8_lossy(&client.name)
-    );
-    let ours = Hello {
+    let acceptor = Acceptor {
         sub_protocol: SUB_PROTOCOL_GCONSOLE,
-        version: VERSION,
         sub_version: GCONSOLE_SUB_VERSION,
-        challenge: random_u32() as u16 % table.offsets(),
-        nonce: random(),
-        name: Vec::new(),
+        table,
+        reject: Some(Status::Other(1)),
     };
-    framed
-        .send(Handshake::Hello {
-            hello: ours.clone(),
-            key: random_u32(),
+    let accepted = acceptor
+        .accept(stream, |client| {
+            println!(
+                "client hello: sub-protocol \"{}\" sub-version {:#04x} login {:?}",
+                client.sub_protocol.escape_ascii(),
+                client.sub_version,
+                String::from_utf8_lossy(&client.name)
+            );
+            Ok(Some(key.clone()))
         })
         .await?;
-    let Handshake::Proof(proof) = framed.next().await.context("closed")?? else {
-        unreachable!("the codec reads a proof after the hello");
-    };
-    let expected = table.response(ours.challenge).expect("challenge in range");
-    if let Err(err) = proof.verify(key, &ours.nonce, &expected) {
-        framed
-            .send(Handshake::Proof(Proof::new_error(
-                &client.nonce,
-                Status::Other(1),
-            )))
-            .await?;
-        bail!("client proof: {err}");
-    }
-    let response = table
-        .response(client.challenge)
-        .context("client challenge out of range")?;
-    framed
-        .send(Handshake::Proof(Proof::new_ok(
-            key,
-            &client.nonce,
-            response,
-        )))
-        .await?;
     println!("logged in");
-    Ok(framed.map_codec(|_| SessionCodec::server(key).with_scramble(Scramble::GConsole)))
+    Ok(accepted
+        .framed
+        .map_codec(|_| SessionCodec::server(key).with_scramble(Scramble::GConsole)))
 }
 
 fn print_frame(frame: Frame) -> Result<()> {

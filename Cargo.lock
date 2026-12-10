@@ -395,6 +395,7 @@ dependencies = [
  "kdx-client",
  "kdx-codec",
  "kdx-proto",
+ "kdx-server",
  "kdx-test-tables",
  "tokio",
  "tokio-util",
@@ -411,6 +412,7 @@ dependencies = [
  "getrandom 0.3.4",
  "kdx-codec",
  "kdx-proto",
+ "kdx-server",
  "sha2",
  "thiserror 2.0.21",
  "tokio",
@@ -464,7 +466,13 @@ dependencies = [
 name = "kdx-server"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
+ "getrandom 0.3.4",
+ "kdx-codec",
  "kdx-proto",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -488,6 +496,7 @@ dependencies = [
  "kdx-client",
  "kdx-codec",
  "kdx-proto",
+ "kdx-server",
  "kdx-test-tables",
  "tokio",
  "tokio-util",

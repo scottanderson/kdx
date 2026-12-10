@@ -1,20 +1,21 @@
-//! The client against a fake server built on `kdx-codec`, with made-up challenge responses.
+//! The client against a fake server built on `kdx-server`, with the default challenge table.
 
 use std::io::Cursor;
 
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
-use kdx_codec::{Frame, Handshake, HandshakeCodec, SessionCodec};
-use kdx_proto::handshake::{Hello, Proof, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX, VERSION};
+use kdx_codec::{Frame, SessionCodec};
+use kdx_proto::handshake::{SERVER_SUB_VERSION, SUB_PROTOCOL_KDX};
 use kdx_proto::msg::tracker::{GetServerList, GroupListEntry};
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, UploadFile, UploadReply};
 use kdx_proto::msg::{FilePath, ServerInfo, Status, UserRecord};
 use kdx_proto::session::{Header, MessageType};
-use kdx_proto::AccountKey;
+use kdx_proto::{AccountKey, ChallengeTable};
+use kdx_server::Acceptor;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::Framed;
 
-use crate::{fake_response, Client, Login, Responses, ServerError, Tracker};
+use crate::{Client, Login, Responses, ServerError, Tracker};
 
 const SESSION_KEY: [u8; 32] = [9; 32];
 const USER_ID: u32 = 7;
@@ -24,34 +25,19 @@ type Session = Framed<TcpStream, SessionCodec>;
 /// Accepts a connection and runs the server side of the handshake for `key`.
 async fn accept(listener: &TcpListener, key: &AccountKey) -> (Session, Vec<u8>) {
     let (stream, _) = listener.accept().await.unwrap();
-    let mut framed = Framed::new(stream, HandshakeCodec::new());
-    let Some(Ok(Handshake::Hello { hello: client, .. })) = framed.next().await else {
-        panic!("no client hello");
-    };
-    let hello = Hello {
+    let table = ChallengeTable::default();
+    let acceptor = Acceptor {
         sub_protocol: SUB_PROTOCOL_KDX,
-        version: VERSION,
         sub_version: SERVER_SUB_VERSION,
-        challenge: 100,
-        nonce: [5; 12],
-        name: Vec::new(),
+        table: &table,
+        reject: None,
     };
-    framed
-        .send(Handshake::Hello {
-            hello: hello.clone(),
-            key: 0x0bad_cafe,
-        })
+    let accepted = acceptor
+        .accept(stream, |_| Ok(Some(key.clone())))
         .await
         .unwrap();
-    let Some(Ok(Handshake::Proof(proof))) = framed.next().await else {
-        panic!("no client proof");
-    };
-    proof
-        .verify(key, &hello.nonce, &fake_response(hello.challenge))
-        .unwrap();
-    let ours = Proof::new_ok(key, &client.nonce, fake_response(client.challenge));
-    framed.send(Handshake::Proof(ours)).await.unwrap();
-    (framed.map_codec(|_| SessionCodec::server(key)), client.name)
+    let session = accepted.framed.map_codec(|_| SessionCodec::server(key));
+    (session, accepted.client.name)
 }
 
 async fn recv(session: &mut Session) -> (Header, Bytes) {
@@ -134,9 +120,14 @@ where
         nick: b"me".to_vec(),
         ..UserRecord::default()
     };
-    Client::login_with(addr, &login, &me, Responses::Fake)
-        .await
-        .unwrap()
+    Client::login_with(
+        addr,
+        &login,
+        &me,
+        Responses::Table(ChallengeTable::default()),
+    )
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
@@ -383,9 +374,13 @@ async fn tracker() {
         send(&mut session, header.txid, MessageType::STATUS, true, status).await;
     });
 
-    let mut tracker = Tracker::login_with(addr, &Login::default(), &Responses::Fake)
-        .await
-        .unwrap();
+    let mut tracker = Tracker::login_with(
+        addr,
+        &Login::default(),
+        &Responses::Table(ChallengeTable::default()),
+    )
+    .await
+    .unwrap();
     let groups = tracker.groups().await.unwrap();
     assert_eq!(
         (groups[0].servers, &groups[0].name[..]),

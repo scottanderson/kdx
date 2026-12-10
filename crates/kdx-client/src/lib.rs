@@ -255,33 +255,20 @@ const DATA_CHUNK: usize = 0x10000;
 #[derive(Debug, Clone)]
 enum Responses {
     Table(ChallengeTable),
-    /// Responses derived from the offset, for tests that have no table.
-    #[cfg(test)]
-    Fake,
 }
 
 impl Responses {
     fn offsets(&self) -> u16 {
         match self {
             Self::Table(table) => table.offsets(),
-            #[cfg(test)]
-            Self::Fake => kdx_proto::Story::Kdx.offsets(),
         }
     }
 
     fn response(&self, offset: u16) -> Option<[u8; kdx_proto::challenge::RESPONSE_LEN]> {
         match self {
             Self::Table(table) => table.response(offset),
-            #[cfg(test)]
-            Self::Fake => (offset < kdx_proto::Story::Kdx.offsets()).then(|| fake_response(offset)),
         }
     }
-}
-
-/// The response that [`Responses::Fake`] gives for `offset`.
-#[cfg(test)]
-fn fake_response(offset: u16) -> [u8; kdx_proto::challenge::RESPONSE_LEN] {
-    std::array::from_fn(|i| (offset as usize + i) as u8)
 }
 
 fn random_bytes<const N: usize>() -> Result<[u8; N]> {

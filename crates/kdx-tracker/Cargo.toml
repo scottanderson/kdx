@@ -12,6 +12,7 @@ description = "A KDX tracker"
 kdx-proto.workspace = true
 kdx-codec.workspace = true
 kdx-client.workspace = true
+kdx-server.workspace = true
 anyhow = "1.0.104"
 bytes = "1.12.1"
 clap = { version = "4.6.7", features = ["derive", "env"] }
