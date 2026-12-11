@@ -1,0 +1,633 @@
+//! The files that users browse: base folders, the trash, aliases, and kinds.
+//!
+//! Each user sees one base folder, and no path leads out of it: path names
+//! cannot be empty, `.`, or `..`, or hold `/`, and every folder on a path
+//! must resolve, through any links, to a place inside the base folder. An
+//! alias is a symbolic link to the absolute path of its original.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use kdx_proto::msg::Privilege;
+
+use crate::error::{code, Refusal};
+use crate::state::User;
+use crate::time;
+
+/// The base folder of a user with no other.
+pub const DEFAULT_BASE: &str = "Default";
+
+/// The folders in a new `Default` base folder.
+const NEW_FOLDERS: [&str; 2] = ["Uploads [UL]", "Admin Dropbox [DB]"];
+
+/// The longest name in a listing.
+const MAX_NAME: usize = 0xff;
+
+/// The most items with one name that the trash holds: the name, then the name with 2 to 30.
+const MAX_TRASH_COPIES: u32 = 30;
+
+/// Attributes of a file.
+pub(crate) const ATTR_FILE: u32 = 1;
+/// Attributes of a folder.
+pub(crate) const ATTR_FOLDER: u32 = 2;
+/// Attributes of an alias to a file.
+const ATTR_ALIAS: u32 = 4;
+/// Attributes of a device.
+const ATTR_DEVICE: u32 = 0x10;
+/// Added to [`ATTR_ALIAS`] when the original is missing.
+const ATTR_UNATTACHED: u32 = 0x20;
+/// Added to [`ATTR_ALIAS`] when the original is a folder.
+const ATTR_ALIAS_FOLDER: u32 = 0x40;
+
+/// The folders that hold the base folders and the trash.
+#[derive(Debug, Clone)]
+pub struct FileStore {
+    bases: PathBuf,
+    trash: PathBuf,
+}
+
+impl FileStore {
+    /// Files in `bases`, which holds a base folder for each account that
+    /// has one and `Default` for the rest, with deleted items in `trash`.
+    ///
+    /// If `bases` is missing, it is created with `Default`, which holds
+    /// `Uploads [UL]` and `Admin Dropbox [DB]`. `trash` is created if it is
+    /// missing.
+    pub fn open(bases: impl Into<PathBuf>, trash: impl Into<PathBuf>) -> io::Result<Self> {
+        let store = Self {
+            bases: bases.into(),
+            trash: trash.into(),
+        };
+        if !store.bases.exists() {
+            let default = store.bases.join(DEFAULT_BASE);
+            for folder in NEW_FOLDERS {
+                create_private_dir_all(&default.join(folder))?;
+            }
+        }
+        create_private_dir_all(&store.trash)?;
+        Ok(store)
+    }
+
+    /// The folder that holds the base folders.
+    pub fn bases(&self) -> &Path {
+        &self.bases
+    }
+
+    /// The folder that holds the deleted items.
+    pub fn trash(&self) -> &Path {
+        &self.trash
+    }
+
+    /// The base folder of `user`, whose class is named `class_name`.
+    ///
+    /// See All Bases gives the folder of all bases. Has Custom Base Folder
+    /// gives the folder named for the login, or else for the class, if it
+    /// exists. Everyone else gets `Default`.
+    pub(crate) fn base(&self, user: &User, class_name: &[u8]) -> Result<Base, Refusal> {
+        let folder = if user.can(Privilege::SeeAllBases) {
+            self.bases.clone()
+        } else {
+            [&user.login[..], class_name]
+                .into_iter()
+                .filter(|_| user.can(Privilege::HasCustomBaseFolder))
+                .filter(|name| valid_name(name))
+                .map(|name| self.bases.join(os_name(name)))
+                .find(|folder| folder.is_dir())
+                .unwrap_or_else(|| self.bases.join(DEFAULT_BASE))
+        };
+        let root = folder
+            .canonicalize()
+            .map_err(|_| Refusal(code::FOLDER_MISSING))?;
+        Ok(Base { root })
+    }
+
+    /// Moves `item` to the trash, as its name or its name with a number from 2 to 30.
+    pub(crate) fn trash_item(&self, item: &Path) -> Result<(), Refusal> {
+        let name = item.file_name().ok_or(Refusal(code::ITEM_MISSING))?;
+        create_private_dir_all(&self.trash).map_err(refusal)?;
+        let mut place = self.trash.join(name);
+        let mut copy = 2;
+        while place.symlink_metadata().is_ok() {
+            if copy > MAX_TRASH_COPIES {
+                return Err(Refusal(code::NAME_EXISTS));
+            }
+            let mut numbered = name.to_os_string();
+            numbered.push(copy.to_string());
+            place = self.trash.join(numbered);
+            copy += 1;
+        }
+        fs::rename(item, place).map_err(refusal)
+    }
+
+    /// Deletes everything in the trash.
+    pub(crate) fn empty_trash(&self) -> Result<(), Refusal> {
+        match fs::remove_dir_all(&self.trash) {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(refusal(err)),
+        }
+        create_private_dir_all(&self.trash).map_err(refusal)
+    }
+}
+
+/// One user's base folder, resolved through any links.
+#[derive(Debug, Clone)]
+pub(crate) struct Base {
+    root: PathBuf,
+}
+
+impl Base {
+    /// The folder at `path`, which must be inside the base folder.
+    pub fn folder(&self, path: &[Vec<u8>]) -> Result<PathBuf, Refusal> {
+        let missing = Refusal(code::FOLDER_MISSING);
+        if !path.iter().all(|n| valid_name(n)) {
+            return Err(missing);
+        }
+        let joined = path
+            .iter()
+            .fold(self.root.clone(), |p, n| p.join(os_name(n)));
+        let folder = joined.canonicalize().map_err(|_| missing)?;
+        if !folder.starts_with(&self.root) {
+            return Err(missing);
+        }
+        if !folder.is_dir() {
+            return Err(Refusal(code::NOT_A_FOLDER));
+        }
+        Ok(folder)
+    }
+
+    /// The item named `name` in `folder`, which must exist; an alias stays an alias.
+    pub fn item(&self, folder: &Path, name: &[u8]) -> Result<PathBuf, Refusal> {
+        let item = self
+            .new_item(folder, name)
+            .map_err(|_| Refusal(code::ITEM_MISSING))?;
+        item.symlink_metadata()
+            .map_err(|_| Refusal(code::ITEM_MISSING))?;
+        Ok(item)
+    }
+
+    /// The place for a new item named `name` in `folder`.
+    pub fn new_item(&self, folder: &Path, name: &[u8]) -> Result<PathBuf, Refusal> {
+        if !valid_name(name) {
+            return Err(Refusal(code::BAD_NAME));
+        }
+        Ok(folder.join(os_name(name)))
+    }
+
+    /// The item at `path`, or the base folder itself for the root.
+    pub fn path_item(&self, path: &[Vec<u8>]) -> Result<PathBuf, Refusal> {
+        match path.split_last() {
+            None => Ok(self.root.clone()),
+            Some((name, parent)) => {
+                let folder = self
+                    .folder(parent)
+                    .map_err(|_| Refusal(code::ITEM_MISSING))?;
+                self.item(&folder, name)
+            }
+        }
+    }
+
+    /// The items in `folder`, sorted by name.
+    pub fn list(&self, folder: &Path) -> Result<Vec<Entry>, Refusal> {
+        let mut entries = Vec::new();
+        for dirent in fs::read_dir(folder).map_err(refusal)? {
+            let dirent = dirent.map_err(refusal)?;
+            let mut name = name_bytes(&dirent.file_name());
+            name.truncate(MAX_NAME);
+            entries.push(self.entry(&dirent.path(), name)?);
+        }
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(entries)
+    }
+
+    /// What 410 File/Folder Info says about `item`.
+    pub fn info(&self, item: &Path) -> Result<Entry, Refusal> {
+        let name = item.file_name().map(name_bytes).unwrap_or_default();
+        let mut entry = self.entry(item, name)?;
+        if entry.attributes & (ATTR_FOLDER | ATTR_ALIAS_FOLDER) != 0 {
+            let count = fs::read_dir(self.followed(item))
+                .map(|items| items.count())
+                .unwrap_or(0);
+            entry.item_count = u16::try_from(count).unwrap_or(u16::MAX);
+        }
+        Ok(entry)
+    }
+
+    /// What the server says about `item`, which it calls `name`.
+    ///
+    /// An alias reports its original, unless the original is missing or
+    /// outside the base folder.
+    fn entry(&self, item: &Path, name: Vec<u8>) -> Result<Entry, Refusal> {
+        let own = item.symlink_metadata().map_err(refusal)?;
+        let (attributes, meta) = if own.file_type().is_symlink() {
+            match self.original(item) {
+                Some(meta) if meta.is_dir() => (ATTR_ALIAS | ATTR_ALIAS_FOLDER, meta),
+                Some(meta) => (ATTR_ALIAS, meta),
+                None => (ATTR_ALIAS | ATTR_UNATTACHED, own),
+            }
+        } else if own.is_dir() {
+            (ATTR_FOLDER, own)
+        } else if is_device(&own) {
+            (ATTR_DEVICE, own)
+        } else {
+            (ATTR_FILE, own)
+        };
+        let (created, modified) = times(&meta);
+        let kind = kind(&name, attributes);
+        Ok(Entry {
+            name,
+            size: meta.len(),
+            created,
+            modified,
+            attributes,
+            kind,
+            item_count: 0,
+        })
+    }
+
+    /// The metadata of the original of the alias `item`, if it is inside the base folder.
+    fn original(&self, item: &Path) -> Option<fs::Metadata> {
+        let target = item.canonicalize().ok()?;
+        target
+            .starts_with(&self.root)
+            .then(|| target.metadata().ok())?
+    }
+
+    /// `item`, or its original if it is an alias to a place inside the base folder.
+    fn followed(&self, item: &Path) -> PathBuf {
+        item.canonicalize()
+            .ok()
+            .filter(|t| t.starts_with(&self.root))
+            .unwrap_or_else(|| item.to_path_buf())
+    }
+}
+
+/// An item in a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Entry {
+    pub name: Vec<u8>,
+    pub size: u64,
+    /// The last change to the contents, as a KDX time.
+    pub created: u64,
+    /// The last change to the item's status, as a KDX time.
+    pub modified: u64,
+    pub attributes: u32,
+    pub kind: Vec<u8>,
+    /// For a folder in 410 File/Folder Info, the number of items in it.
+    pub item_count: u16,
+}
+
+impl Entry {
+    /// Whether the entry is a folder, or an alias to one.
+    pub const fn is_folder(&self) -> bool {
+        self.attributes & (ATTR_FOLDER | ATTR_ALIAS_FOLDER) != 0
+    }
+}
+
+/// Creates the folder `folder`, which only the server's user may open.
+pub(crate) fn create_folder(folder: &Path) -> Result<(), Refusal> {
+    let mut builder = fs::DirBuilder::new();
+    private(&mut builder);
+    builder.create(folder).map_err(refusal)
+}
+
+/// Moves `item` into `folder`, unless an item there has its name.
+pub(crate) fn move_item(item: &Path, folder: &Path) -> Result<(), Refusal> {
+    let name = item.file_name().ok_or(Refusal(code::ITEM_MISSING))?;
+    rename_to(item, &folder.join(name))
+}
+
+/// Renames `item` to `place`, unless an item is there.
+pub(crate) fn rename_to(item: &Path, place: &Path) -> Result<(), Refusal> {
+    if place.symlink_metadata().is_ok() {
+        return Err(Refusal(code::NAME_EXISTS));
+    }
+    fs::rename(item, place).map_err(refusal)
+}
+
+/// Makes an alias at `place` to `original`.
+pub(crate) fn make_alias(original: &Path, place: &Path) -> Result<(), Refusal> {
+    symlink(original, place).map_err(refusal)
+}
+
+/// The name of an alias whose original's name is taken: ` alias` goes before the extension.
+pub(crate) fn alias_name(name: &[u8]) -> Vec<u8> {
+    const ALIAS: &[u8] = b" alias";
+    let Some(ext) = extension(name) else {
+        return crate::text::cut(&[name, ALIAS].concat(), MAX_NAME).to_vec();
+    };
+    let stem = &name[..name.len() - ext.len() - 1];
+    let mut out = crate::text::cut(&[stem, ALIAS].concat(), MAX_NAME - ext.len() - 1).to_vec();
+    out.push(b'.');
+    out.extend_from_slice(ext);
+    out
+}
+
+/// The text after the last `.` within the last 9 bytes of `name`, if there is some.
+pub(crate) fn extension(name: &[u8]) -> Option<&[u8]> {
+    let start = name.len().saturating_sub(9);
+    let dot = name[start..].iter().rposition(|&b| b == b'.')? + start;
+    Some(&name[dot + 1..]).filter(|ext| !ext.is_empty())
+}
+
+/// The kind of an item named `name` with `attributes`, from what it is or its extension.
+pub(crate) fn kind(name: &[u8], attributes: u32) -> Vec<u8> {
+    if attributes & ATTR_UNATTACHED != 0 {
+        return b"alias/unattached".to_vec();
+    }
+    if attributes & ATTR_ALIAS_FOLDER != 0 {
+        return b"alias/folder".to_vec();
+    }
+    if attributes & ATTR_FOLDER != 0 {
+        return b"folder".to_vec();
+    }
+    let Some(ext) = short_extension(name) else {
+        return b"data".to_vec();
+    };
+    match KINDS.iter().find(|k| k.0 == &ext) {
+        Some(&(_, kind)) => kind.to_vec(),
+        None => [&b"exttype/"[..], &ext].concat(),
+    }
+}
+
+/// The code of a well-known kind, which a 401 File List entry sends in place of the text; 0 for others.
+pub(crate) fn kind_code(kind: &[u8]) -> u8 {
+    KIND_CODES.iter().find(|k| k.0 == kind).map_or(0, |k| k.1)
+}
+
+/// The 1 to 3 bytes after a `.` among the last 4 bytes of `name`, in lower case and padded with spaces.
+fn short_extension(name: &[u8]) -> Option<[u8; 3]> {
+    let back = |n: usize| {
+        name.len()
+            .checked_sub(n)
+            .map_or(b' ', |i| name[i].to_ascii_lowercase())
+    };
+    let [last, second, third, fourth] = [1, 2, 3, 4].map(back);
+    if second == b'.' {
+        Some([last, b' ', b' '])
+    } else if third == b'.' {
+        Some([second, last, b' '])
+    } else if fourth == b'.' {
+        Some([third, second, last])
+    } else {
+        None
+    }
+}
+
+/// The kinds of the extensions that the server knows.
+const KINDS: &[(&[u8; 3], &[u8])] = &[
+    (b"aif", b"audio/aiff"),
+    (b"avi", b"video/avi"),
+    (b"bmp", b"image/bmp"),
+    (b"c  ", b"text/source"),
+    (b"cpp", b"text/source"),
+    (b"dat", b"data"),
+    (b"dll", b"executable/library"),
+    (b"doc", b"app/msword"),
+    (b"exe", b"executable/program"),
+    (b"fnt", b"font/standard"),
+    (b"gif", b"image/gif"),
+    (b"gz ", b"archive/gzip"),
+    (b"h  ", b"text/source"),
+    (b"hap", b"system/appearance"),
+    (b"hpp", b"text/source"),
+    (b"htm", b"text/html"),
+    (b"jpg", b"image/jpeg"),
+    (b"lnk", b"alias"),
+    (b"m4a", b"audio/mpeg4"),
+    (b"mov", b"video/quicktime"),
+    (b"mp3", b"audio/mpeg"),
+    (b"mp4", b"video/mpeg4"),
+    (b"mpg", b"video/mpeg"),
+    (b"pdf", b"app/pdf"),
+    (b"png", b"image/png"),
+    (b"ppt", b"app/mspowerpoint"),
+    (b"prt", b"data/truncated"),
+    (b"psd", b"image/photoshop"),
+    (b"rar", b"archive/rar"),
+    (b"sit", b"archive/stuffit"),
+    (b"tar", b"archive/tar"),
+    (b"tif", b"image/tiff"),
+    (b"ttf", b"font/ttf"),
+    (b"txt", b"text/plain"),
+    (b"wav", b"audio/wav"),
+    (b"xls", b"app/msexcel"),
+    (b"zip", b"archive/zip"),
+];
+
+/// The codes of the well-known kinds.
+const KIND_CODES: &[(&[u8], u8)] = &[
+    (b"data", 0x01),
+    (b"data/truncated", 0x02),
+    (b"folder", 0x03),
+    (b"folder/dropbox", 0x04),
+    (b"folder/uploads", 0x05),
+    (b"alias", 0x06),
+    (b"alias/unattached", 0x07),
+    (b"alias/folder", 0x08),
+    (b"text/plain", 0x10),
+    (b"text/source", 0x11),
+    (b"text/html", 0x12),
+    (b"executable/program", 0x14),
+    (b"executable/library", 0x15),
+    (b"image/jpeg", 0x1f),
+    (b"image/tiff", 0x20),
+    (b"image/gif", 0x21),
+    (b"image/bmp", 0x22),
+    (b"image/png", 0x23),
+    (b"image/photoshop", 0x24),
+    (b"audio/wav", 0x29),
+    (b"audio/aiff", 0x2a),
+    (b"audio/mpeg", 0x2c),
+    (b"audio/mpeg4", 0x2d),
+    (b"video/mpeg", 0x33),
+    (b"video/quicktime", 0x34),
+    (b"video/avi", 0x35),
+    (b"video/mpeg4", 0x36),
+    (b"archive/zip", 0x3d),
+    (b"archive/gzip", 0x3e),
+    (b"archive/tar", 0x3f),
+    (b"archive/stuffit", 0x40),
+    (b"archive/rar", 0x42),
+    (b"font/standard", 0x46),
+    (b"font/ttf", 0x47),
+    (b"app/pdf", 0x4b),
+    (b"app/msword", 0x4d),
+    (b"app/msexcel", 0x4e),
+    (b"app/mspowerpoint", 0x4f),
+    (b"system/appearance", 0x64),
+];
+
+/// Whether `name` can name an item: 1 to 0xff bytes, not `.` or `..`, with no `/` or NUL.
+pub(crate) fn valid_name(name: &[u8]) -> bool {
+    (1..=MAX_NAME).contains(&name.len())
+        && name != b"."
+        && name != b".."
+        && !name.iter().any(|&b| b == b'/' || b == 0)
+}
+
+/// The 1 Status error for a failed file system call.
+pub(crate) fn refusal(err: io::Error) -> Refusal {
+    use io::ErrorKind as K;
+    Refusal(match err.kind() {
+        K::PermissionDenied => code::ACCESS_DENIED,
+        K::NotFound => code::ITEM_MISSING,
+        K::AlreadyExists => code::NAME_EXISTS,
+        K::NotADirectory => code::NOT_A_FOLDER,
+        K::IsADirectory => code::NOT_A_FILE,
+        K::InvalidInput => code::INVALID_VALUE,
+        K::ArgumentListTooLong => code::LIMIT,
+        K::ReadOnlyFilesystem => code::READ_ONLY,
+        K::InvalidFilename => code::BAD_NAME,
+        K::ResourceBusy => code::BUSY,
+        K::OutOfMemory => code::NO_MEMORY,
+        _ => code::OS_ERROR,
+    })
+}
+
+/// The contents' and the status's last changes, as KDX times in whole seconds.
+fn times(meta: &fs::Metadata) -> (u64, u64) {
+    let (contents, status) = change_seconds(meta);
+    (whole_seconds(contents), whole_seconds(status))
+}
+
+/// `seconds` since 1970 as a KDX time.
+fn whole_seconds(seconds: u64) -> u64 {
+    time::kdx_time(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+}
+
+#[cfg(unix)]
+fn change_seconds(meta: &fs::Metadata) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    let seconds = |s: i64| u64::try_from(s).unwrap_or(0);
+    (seconds(meta.mtime()), seconds(meta.ctime()))
+}
+
+#[cfg(not(unix))]
+fn change_seconds(meta: &fs::Metadata) -> (u64, u64) {
+    let seconds = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    (seconds, seconds)
+}
+
+#[cfg(unix)]
+fn is_device(meta: &fs::Metadata) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    let kind = meta.file_type();
+    kind.is_block_device() || kind.is_char_device()
+}
+
+#[cfg(not(unix))]
+const fn is_device(_: &fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn os_name(name: &[u8]) -> &std::ffi::OsStr {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::OsStr::from_bytes(name)
+}
+
+#[cfg(not(unix))]
+fn os_name(name: &[u8]) -> std::ffi::OsString {
+    String::from_utf8_lossy(name).into_owned().into()
+}
+
+#[cfg(unix)]
+fn name_bytes(name: &std::ffi::OsStr) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    name.as_bytes().to_vec()
+}
+
+#[cfg(not(unix))]
+fn name_bytes(name: &std::ffi::OsStr) -> Vec<u8> {
+    name.to_string_lossy().into_owned().into_bytes()
+}
+
+#[cfg(unix)]
+fn symlink(original: &Path, place: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(original, place)
+}
+
+#[cfg(windows)]
+fn symlink(original: &Path, place: &Path) -> io::Result<()> {
+    if original.is_dir() {
+        std::os::windows::fs::symlink_dir(original, place)
+    } else {
+        std::os::windows::fs::symlink_file(original, place)
+    }
+}
+
+#[cfg(unix)]
+fn private(builder: &mut fs::DirBuilder) {
+    use std::os::unix::fs::DirBuilderExt;
+    builder.mode(0o700);
+}
+
+#[cfg(not(unix))]
+const fn private(_: &mut fs::DirBuilder) {}
+
+fn create_private_dir_all(folder: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    private(&mut builder);
+    builder.create(folder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_come_from_up_to_3_bytes_of_extension() {
+        assert_eq!(kind(b"upload.txt", ATTR_FILE), b"text/plain");
+        assert_eq!(kind(b"UPLOAD.TXT", ATTR_FILE), b"text/plain");
+        assert_eq!(kind(b"cli-big.bin", ATTR_FILE), b"exttype/bin");
+        assert_eq!(kind(b"a.xy", ATTR_FILE), b"exttype/xy ");
+        assert_eq!(kind(b"x.ab.", ATTR_FILE), b"exttype/ab.");
+        assert_eq!(kind(b"page.html", ATTR_FILE), b"data");
+        assert_eq!(kind(b"README", ATTR_FILE), b"data");
+        assert_eq!(kind(b"x.c", ATTR_FILE), b"text/source");
+        assert_eq!(kind(b"a.txt", ATTR_ALIAS), b"text/plain");
+        assert_eq!(
+            kind(b"a.txt", ATTR_ALIAS | ATTR_UNATTACHED),
+            b"alias/unattached"
+        );
+        assert_eq!(kind(b"x", ATTR_ALIAS | ATTR_ALIAS_FOLDER), b"alias/folder");
+        assert_eq!(kind(b"Uploads [UL]", ATTR_FOLDER), b"folder");
+    }
+
+    #[test]
+    fn well_known_kinds_have_codes() {
+        assert_eq!(kind_code(b"text/plain"), 0x10);
+        assert_eq!(kind_code(b"folder"), 3);
+        assert_eq!(kind_code(b"exttype/bin"), 0);
+    }
+
+    #[test]
+    fn an_alias_name_puts_alias_before_the_extension() {
+        assert_eq!(alias_name(b"upload2.txt"), b"upload2 alias.txt");
+        assert_eq!(alias_name(b"folder"), b"folder alias");
+        assert_eq!(alias_name(b"a.tar.gz"), b"a.tar alias.gz");
+        assert_eq!(alias_name(b"x.verylongext"), b"x.verylongext alias");
+        let long = [vec![b'n'; 0xf8], b".txt".to_vec()].concat();
+        let alias = alias_name(&long);
+        assert_eq!(alias.len(), 0xff);
+        assert!(alias.ends_with(b"nnn al.txt"));
+    }
+
+    #[test]
+    fn names_cannot_climb_or_hold_a_slash() {
+        assert!(valid_name(b"a"));
+        assert!(valid_name(b"..."));
+        for bad in [&b""[..], b".", b"..", b"a/b", b"/", b"a\0"] {
+            assert!(!valid_name(bad), "{bad:?}");
+        }
+        assert!(!valid_name(&[b'a'; 0x100]));
+    }
+}

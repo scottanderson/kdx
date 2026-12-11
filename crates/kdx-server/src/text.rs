@@ -12,6 +12,15 @@ pub(crate) fn filter(text: &[u8], max: usize) -> Vec<u8> {
     out
 }
 
+/// `text` cut to `max` bytes if it is longer, without a partial UTF-8 sequence at its end.
+pub(crate) fn cut(text: &[u8], max: usize) -> &[u8] {
+    if text.len() <= max {
+        return text;
+    }
+    let cut = &text[..max];
+    &cut[..complete_len(cut)]
+}
+
 /// The length of `text` without a UTF-8 sequence that its end cuts off.
 ///
 /// Only the last four bytes count: a trailing lead byte goes, and so do

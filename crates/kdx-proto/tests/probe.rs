@@ -375,7 +375,7 @@ fn folder_access() {
         items,
         [(0, &b"[Default]"[..]), (0x2c, b"DB"), (0x2b, b"UL")]
     );
-    assert!(list.iter().all(|i| i.second.is_empty()));
+    assert!(list.iter().all(|i| i.owner.is_empty()));
     assert_eq!(list[1].description, b"Dropbox.");
     assert_eq!(FolderAccessItem::encode_list(&list).unwrap(), wire);
 }

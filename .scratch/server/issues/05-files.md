@@ -1,6 +1,6 @@
 # Files and folder access
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 01, 02
 
@@ -46,3 +46,30 @@ absolute paths, and links.
 
 Done when tests that replay the file steps of `captures/linux-files.md` get the
 same replies as the capture.
+
+## Comments
+
+Done. `FileStore` serves a folder of base folders, and test `linux_files`
+replays the file and folder access steps of `captures/linux-files.md`. It gets
+the same replies, apart from times and the sizes of folders. The docs gained:
+
+- How the server picks a base folder, and the folders a new server makes.
+- The access check: the governing item, the owner rule, and the class rules.
+- How the server makes a kind from a name, and the kind codes of
+  [401 File List](../../../docs/protocol/messages/files.md#m401).
+- The checks, errors, and history records of each request.
+
+The answers to the questions above:
+
+- A path is a list of names, each checked, under the base folder. Our server
+  also refuses a path that a symbolic link takes out of the base folder, and
+  shows such a link as an unattached alias.
+- An account's base folder comes from its privileges, its login, and its
+  class. Folder access does not change it.
+- The server keeps no type, creator, or resource fork. The kind comes from the
+  name's extension. Issue 06 handles the resource fork of a transfer.
+- Moves to the trash go to one trash folder, with a number after a name that
+  is already there. Aliases are symbolic links. Volumes are not served:
+  [420 Launch File](../../../docs/protocol/messages/files.md#m420) is refused,
+  and [423 Set Volume Info](../../../docs/protocol/messages/files.md#m423) is
+  ignored. Issue 15 can add them.
