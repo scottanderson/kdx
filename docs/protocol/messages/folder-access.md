@@ -9,6 +9,31 @@ A folder access item is a named set of rules. A folder names its item with a `
 a folder nor its parents name an item. The u16 at offset 0x30 of a [401 File
 List](files.md#m401) entry is the item's icon, not an ID. <!-- [S] -->
 
+## The access check
+<!-- [S `FUN_08057e5c`, `FUN_08057cfc`, `FUN_08057bb8`] -->
+
+Each file request checks one permission bit on a folder. A user with Override
+(privilege 0) passes every check. For anyone else, the server finds the
+governing item of the folder:
+
+1. It reads the tag of each name in the path. A tag is the text between the last
+   `[` and a final `]`, when the name is longer than 3 bytes and the `[` is not
+   its first byte. The text up to the first comma is the tag, and the text after
+   it is the owner.
+2. The deepest name whose tag names an item wins. The server compares tags
+   without regard to case.
+3. If no name has such a tag, `[Default]` governs.
+
+The rule is the item's `owner_rule` when the item has an owner and it equals the
+user's login, byte for byte. Otherwise it is the rule of the user's class, at
+`class_rules[class & 0x1f]`. The owner comes from the folder's name if the item
+has Owner Login In Folder Name, and from the item's `owner` field if not. The
+check passes when the rule has both bit 0 (Can See Folder) and the bit of the
+permission. So a folder that a user cannot see blocks every request into it.
+
+A listing leaves out a subfolder with a tag when the subfolder's own item does
+not let the user see it. <!-- [S `FUN_0804d938`] -->
+
 ## <a id="m1100"></a>1100 Create Folder Access
 Initiator: Client. Privilege: Modify Folder Access (28).
 <!-- [S `FUN_080572f0`; O `captures/linux-files.pcapng` frames 231 to 234] -->
@@ -43,8 +68,8 @@ Struct `FolderAccess` (dynamic):<a id="sFolderAccess"></a>
 | 0x04 | 4 | `u32` | `flags` | In byte 7, bit 0 is built-in, and bit 1 is Owner Login In Folder Name. |
 | 0x08 | 4 | `u32` | `icon` | 0x28 Normal, 0x2b Uploads, 0x2c Dropbox, 0x34 Pictures, 0x35 Audio |
 | 0x0c | 128 | [`FolderAccessRule`](#sFolderAccessRule)`[32]` | `class_rules` | One rule for each class, at 0x0c + 4 × class index. User (class 1) is at 0x10, and Guest (class 2) at 0x14. <!-- [O] --> |
-| 0x8c | 4 | [`FolderAccessRule`](#sFolderAccessRule) | `rule` | 0xfffe0000 in `DB`, and 0 in `[Default]`. Probably the owner's rule. <!-- [I] --> |
-| 0x90 | 29 | `u8[29]` | `ignored_90` | 0 as sent. |
+| 0x8c | 4 | [`FolderAccessRule`](#sFolderAccessRule) | `owner_rule` | The rule for the owner; see [The access check](#the-access-check). 0xfffe0000 in `DB`. <!-- [S `FUN_08057e5c`; O] --> |
+| 0x90 | 29 | `u8[29]` | `ignored_90` | 0 as sent. [1107 Folder Access List](#m1107) copies byte 0xac. <!-- [S `FUN_080578d8`] --> |
 | 0xad | 1 | `u8` | `name_len` |  |
 | 0xae | 1 | `u8` | `owner_len` |  |
 | 0xaf | 1 | `u8` | `description_len` |  |
@@ -58,7 +83,8 @@ Struct `FolderAccess` (dynamic):<a id="sFolderAccess"></a>
 |  | pad4 | `u8[]` | `padding` |  |
 
 The first class rule is 0xfffe0000 (all permissions) in both lab items, so it is
-probably Administrator's. <!-- [I] -->
+probably Administrator's. <!-- [I] --> Rule 0 applies to class 0, which is
+Administrator in the default classes. <!-- [S `FUN_08057e5c`] -->
 
 Struct `FolderAccessRule` (4 bytes):<a id="sFolderAccessRule"></a>
 
@@ -247,8 +273,9 @@ Struct `GetFolderAccessList` (dynamic):<a id="sGetFolderAccessList"></a>
 |---|---|---|---|---|
 | 0x00 | rest | `u8[]` | `rest` | Empty, or a u32 of flags and then any bytes. Rust `flags` is the first 4 bytes, if present. <!-- [S] --> |
 
-If bit 0 of the top byte of the u32 is set, a user without the privilege gets no
-reply, not [1 Status](status.md#m1) 0x10014. Client 1.620 for Linux sends
+If bit 0 of the u32 is set, a user without the privilege gets no reply, not [1
+Status](status.md#m1) 0x10014. A payload of less than 4 bytes counts as no
+flags. <!-- [S `FUN_080578d8`] --> Client 1.620 for Linux sends
 `00000001` when it opens the file window, and an empty request after [1100
 Create Folder Access](#m1100). <!-- [O `captures/linux-files.pcapng` frames 23,
 232] --> `kdx_proto::msg::admin::GetFolderAccessList` keeps the u32 and any
@@ -277,11 +304,15 @@ Struct `FolderAccessItem` (dynamic):<a id="sFolderAccessItem"></a>
 | 0x00 | 4 | `u32` | `flags` | 1 is built-in (`[Default]`), and 2 is Owner Login In Folder Name. 1, 2, and 0 in the lab. <!-- [S] --> |
 | 0x04 | 4 | `u32` | `icon` | 0 for `[Default]`, 0x2c Dropbox (`DB`), 0x2b Uploads (`UL`). <!-- [S] --> |
 | 0x08 | 8 | `u8[8]` | `ignored_08` | The server does not write these bytes. |
-| 0x10 | 1 | `u8` | `ignored_10` |  |
+| 0x10 | 1 | `u8` | `ignored_10` | Byte 0xac of the item's record. <!-- [S] --> |
 | 0x11 | 1 | `u8` | `name_len` |  |
-| 0x12 | 1 | `u8` | `second_len` |  |
+| 0x12 | 1 | `u8` | `owner_len` |  |
 | 0x13 | 1 | `u8` | `description_len` |  |
 | 0x14 | `name_len` | `str` | `name` | `[Default]` in the lab. |
-|  | `second_len` | `str` | `second` | Empty in the lab. |
-|  | `description_len` | `str` | `description` | `If a folder and its parents…` |
+|  | `owner_len` | `str` | `owner` | The item's owner login. Empty in the lab. <!-- [S; O] --> |
+|  | `description_len` | `str` | `description` |  |
 |  | pad4 | `u8[]` | `padding` |  |
+
+The entries come in the server's list order, which sorts names without regard
+to case. <!-- [S `FUN_080578d8`] --> Test `linux_files` of
+`kdx-server` replays the capture and gets the same list. <!-- [O] -->

@@ -170,6 +170,8 @@ pub(crate) struct Inner {
     pub private_chat_number: u16,
     /// The newsgroups, in list order.
     pub newsgroups: Vec<Newsgroup>,
+    /// The folder access items, in list order.
+    pub folder_access: Vec<kdx_proto::msg::admin::FolderAccess>,
     /// The server history.
     pub history: History,
     /// The connections from each address, for the flood block.
@@ -286,6 +288,8 @@ impl SharedState {
     pub(crate) fn new(config: ServerConfig, providers: Providers, table: ChallengeTable) -> Self {
         let started = SystemTime::now();
         let newsgroups = providers.news.groups();
+        let mut folder_access = providers.folder_access.items();
+        folder_access.sort_by(|a, b| crate::folder_access::order(&a.name, &b.name));
         let rooms = providers
             .chats
             .chats()
@@ -307,6 +311,7 @@ impl SharedState {
             inner: Mutex::new(Inner {
                 rooms,
                 newsgroups,
+                folder_access,
                 ..Inner::default()
             }),
             events: broadcast::channel(256).0,
@@ -574,6 +579,17 @@ impl SharedState {
     ///
     /// The detail is cut to 0xff bytes. User 0 is the server, with no address.
     pub(crate) fn record_about(&self, user: &User, kind: MessageType, detail: &[u8]) {
+        self.record_about_at(user, kind, detail, kdx_proto::msg::FilePath::default());
+    }
+
+    /// Adds a history record about `user` and the file path `path`; see [`Self::record_about`].
+    pub(crate) fn record_about_at(
+        &self,
+        user: &User,
+        kind: MessageType,
+        detail: &[u8],
+        path: kdx_proto::msg::FilePath,
+    ) {
         let record = HistoryRecord {
             time: crate::time::now(),
             kind,
@@ -590,7 +606,7 @@ impl SharedState {
             nick: user.record.nick.clone(),
             login: user.login.clone(),
             detail: detail[..detail.len().min(0xff)].to_vec(),
-            path: kdx_proto::msg::FilePath::default(),
+            path,
             padding: Vec::new(),
         };
         let mut inner = self.lock();

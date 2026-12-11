@@ -20,6 +20,28 @@ pub mod code {
     pub const LIMIT: u32 = 0x1_000e;
     /// Access Denied: a missing privilege.
     pub const ACCESS_DENIED: u32 = 0x1_0014;
+    /// Hardware busy.
+    pub const BUSY: u32 = 0x1_0016;
+    /// Unknown OS error.
+    pub const OS_ERROR: u32 = 0x1_001b;
+    /// Invalid name.
+    pub const INVALID_NAME: u32 = 0x1_001e;
+    /// Out of memory.
+    pub const NO_MEMORY: u32 = 0x2_0065;
+    /// File, folder, or item missing.
+    pub const ITEM_MISSING: u32 = 0x3_0066;
+    /// Folder missing.
+    pub const FOLDER_MISSING: u32 = 0x3_0068;
+    /// Expected a file.
+    pub const NOT_A_FILE: u32 = 0x3_006a;
+    /// Expected a folder.
+    pub const NOT_A_FOLDER: u32 = 0x3_006b;
+    /// Read-only volume.
+    pub const READ_ONLY: u32 = 0x3_006e;
+    /// Name already exists.
+    pub const NAME_EXISTS: u32 = 0x3_0073;
+    /// Invalid file name.
+    pub const BAD_NAME: u32 = 0x3_0076;
     /// Incorrect login and/or password.
     pub const BAD_LOGIN: u32 = 0x4_0070;
     /// The requester would grant a privilege that it does not have.

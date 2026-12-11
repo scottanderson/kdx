@@ -2,8 +2,9 @@
 //!
 //! [`Server`] runs a KDX server that behaves like KDX Server 1.620. It
 //! leaves storage and some choices to [`Providers`]: accounts, chats,
-//! news, settings, and a [`ServerPolicy`]. [`Providers::kdx`] holds
-//! everything in memory and starts as a new KDX Server does. An
+//! news, folder access, files, settings, and a [`ServerPolicy`].
+//! [`Providers::kdx`] holds everything in memory, serves no files, and
+//! starts as a new KDX Server does. An
 //! application such as a GUI watches and controls a running server
 //! through [`Server::state`]: it lists users, follows [`ServerEvent`]s,
 //! and changes the [`ServerConfig`].
@@ -17,6 +18,8 @@ mod config;
 pub mod defaults;
 pub mod error;
 mod event;
+pub mod files;
+pub mod folder_access;
 mod handlers;
 mod history;
 mod limits;
