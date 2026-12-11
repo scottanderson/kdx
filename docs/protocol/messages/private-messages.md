@@ -19,8 +19,10 @@ Struct `PrivateMessage` (dynamic):<a id="sPrivateMessage"></a>
 | 0x04 | 12 | `u8[12]` | `ignored` |  |
 | 0x10 | rest | `str` | `text` |  |
 
-The payload must be at least 0x11 bytes. The server forwards it to the target as
-[301 Incoming Private Message](#m301).
+The server forwards it to the target as [301 Incoming Private
+Message](#m301), and cuts the payload to 0x4000 bytes. The sender gets no
+reply. A payload shorter than 0x11 bytes gets [1 Status](status.md#m1)
+0x10002, and an unknown user ID gets 0x1000c. <!-- [S `FUN_0804d2d0`] -->
 
 ## <a id="m301"></a>301 Incoming Private Message
 Initiator: Server. Forwarded from [300 Send Private Message](#m300).

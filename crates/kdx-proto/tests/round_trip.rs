@@ -503,7 +503,7 @@ fn nonzero_gaps_round_trip() {
     gaps(
         "212",
         ChatInvitation::default().encode().unwrap(),
-        &[0x12..0x18, 0x1a..0x1c],
+        &[0x0c..0x0e, 0x12..0x18, 0x1b..0x1c],
         |p| ChatInvitation::decode(p).unwrap().encode().unwrap(),
     );
     let wire = ChatListEntry::encode_list(&[ChatListEntry {

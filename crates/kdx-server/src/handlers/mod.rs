@@ -10,6 +10,8 @@ use crate::error::{code, Refusal};
 use crate::state::{SharedState, User};
 
 mod accounts;
+mod chat;
+mod messages;
 mod user;
 
 /// A handler's answer.
@@ -59,6 +61,13 @@ const fn allowed_by(kind: MessageType) -> &'static [Privilege] {
         ],
         T::CREATE_ACCOUNT => &[P::CreateAccounts],
         T::CHANGE_OWN_PASSWORD => &[P::ChangeOwnPassword],
+        T::CREATE_PRIVATE_CHAT => &[P::CreatePrivateChat],
+        T::DELETE_CHAT | T::CREATE_CHAT | T::GET_CHAT | T::SET_CHAT => &[P::CreateModifyChats],
+        T::JOIN_CHAT | T::GET_CHAT_LIST => &[P::JoinChat],
+        T::SEND_CHAT_TEXT => &[P::SendChat],
+        T::SET_CHAT_TOPIC => &[P::SetChatTopic],
+        T::SEND_PRIVATE_MESSAGE => &[P::SendMessages],
+        T::SEND_BROADCAST_MESSAGE => &[P::Broadcast],
         _ => &[],
     }
 }
@@ -98,12 +107,31 @@ pub(crate) async fn dispatch(ctx: &Ctx<'_>, kind: MessageType, payload: &[u8]) -
         T::SET_ACCOUNT => accounts::set(ctx, payload).await,
         T::GET_ACCOUNT_LIST => accounts::list(ctx).await,
         T::CHANGE_OWN_PASSWORD => accounts::change_own_password(ctx, payload).await,
+        T::CREATE_PRIVATE_CHAT => chat::create_private(ctx),
+        T::DELETE_CHAT => chat::delete(ctx, payload).await,
+        T::JOIN_CHAT => chat::join(ctx, payload),
+        T::LEAVE_CHAT => Ok(chat::leave(ctx, payload)),
+        T::SEND_CHAT_TEXT => chat::send_text(ctx, payload),
+        T::SET_CHAT_TOPIC => chat::set_topic(ctx, payload),
+        T::CHAT_INVITE => chat::invite(ctx, payload),
+        T::GET_CHAT_LIST => chat::list(ctx),
+        T::CREATE_CHAT => chat::create(ctx, payload).await,
+        T::GET_CHAT => chat::get(ctx, payload),
+        T::SET_CHAT => chat::set(ctx, payload).await,
+        T::GET_CHAT_DCC_ADDRESSES => chat::dcc_addresses(ctx, payload),
+        T::SEND_PRIVATE_MESSAGE => messages::send_private(ctx, payload),
+        T::SEND_BROADCAST_MESSAGE => messages::broadcast(ctx, payload),
         _ => {
             tracing::debug!("{}: ignored {kind}", ctx.peer);
             return None;
         }
     };
     Some(handled)
+}
+
+/// Refuses a malformed request with 0x10002, as most handlers do.
+pub(crate) fn invalid<E>(_: E) -> Refusal {
+    Refusal(code::INVALID_VALUE)
 }
 
 /// The payload of 1 Status success with `value`.
