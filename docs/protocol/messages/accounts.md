@@ -5,6 +5,12 @@ For hex and field notation, see [Conventions](../README.md#conventions).
 Message types [502 to 551](#m502) manage accounts, user classes, privileges, and
 passwords.
 
+Each request first checks the privilege on its `Initiator:` line. A user
+without it gets [1 Status](status.md#m1) 0x10014. <!-- [S `FUN_080552b8`,
+`FUN_080553c8`, `FUN_0805572c`, `FUN_08055928`, `FUN_08055d50`, `FUN_08055e98`,
+`FUN_08055ff4`, `FUN_080566bc`, `FUN_08056a04`] --> The other errors of a
+request come in the order that its section lists them.
+
 ## <a id="m502"></a>502 Get Account Class
 Initiator: Client. Privilege: View Accounts (50). <!-- [S `FUN_080552b8`; O] -->
 
@@ -25,6 +31,11 @@ Struct `AccountClassIndex` (1 bytes):<a id="sAccountClassIndex"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 1 | `u8` | `class_index` |  |
+
+These are the errors: <!-- [S `FUN_080552b8`] -->
+
+- 0x10002 for an empty request.
+- 0x1000c for a class that does not exist.
 
 ## <a id="m503"></a>503 Account Class Info
 Initiator: Server. Reply to [502 Get Account Class](#m502).
@@ -89,19 +100,30 @@ second string and the editor login empty. It is 69 bytes for Administrator
 (`captures/linux-catalog-volumes.pcapng` frames 40 and 59), and 61 bytes for
 Guest (`captures/linux-accounts-news.pcapng` frames 20 and 30).
 
-The server filters the name, writes the requester's login as the editor, sets
-the time at 0x10, and saves the class. <!-- [S `FUN_08081ffc`] --> A requester
-cannot give privileges that it does not have itself. <!-- [S `FUN_080551b0`] -->
-If it tries, the reply is [1 Status](status.md#m1) 0x640005. If it succeeds, the
-reply is [1 Status](status.md#m1) 0x1f8 (frames 43 and 62), and the history
-record 0x1f8 holds the old class name. Users of that class who are logged in get
-the new privileges at once. <!-- [S `FUN_08054900`] -->
+These are the errors: <!-- [S `FUN_080553c8`] -->
+
+- 0x10002 if the request is shorter than 0x38 bytes, or if the name and the
+  second string run past its end. The server does not count the editor login.
+- 0x640005 if the class would have a privilege that the requester does not
+  have. This is the check of [507 Create Account](#m507), on the class's
+  privileges alone. <!-- [S `FUN_080551b0`] -->
+- 0x1000c for a class that does not exist.
+
+The server stores a new record for the class: the privileges, the flood
+protection, the speed limit, and the color from the request, the name
+[filtered](../encodings.md#filtered-text), and the second string as given. It
+sets the time at 0x10 to now, and the editor to the requester's login, cut to
+0x40 bytes. <!-- [S `FUN_080553c8`] --> The reply is [1 Status](status.md#m1)
+0x1f8 (frames 43 and 62), and the history record 0x1f8 holds the old class
+name. Each user of the class who is logged in gets the
+[account change](#account-changes) at once. <!-- [S `FUN_080553c8`,
+`FUN_08054900`] -->
 
 ## <a id="m505"></a>505 Get Account Class List
 Initiator: Client. Privilege: View Folder Access (27), Create/Modify Chats
 (37), View Accounts (50), or Create/Modify Newsgroups (73). Any one of them is
-probably enough, because all class list editors use this message. <!-- [S
-`FUN_0805572c`; I; O] -->
+enough, because all class list editors use this message. <!-- [S
+`FUN_0805572c`; O] -->
 
 The class list is one request and one reply:
 
@@ -225,19 +247,33 @@ Struct `CreateAccount` (dynamic):<a id="sCreateAccount"></a>
 |---|---|---|---|---|
 | 0x00 |  | [`Account`](#sAccount) | `account` |  |
 
-The server sets the times and the editor, and replies with [1
-Status](status.md#m1) success 0x1fb (frame 235). These are the errors:
+These are the errors: <!-- [S `FUN_08055928`] -->
 
-- 0x1000d if the login already exists (frame 289).
-- 0x10002 for an invalid login or class. <!-- [S `FUN_08057f88`] -->
+- 0x10002 if the request is shorter than 0x80 bytes, or if the login, the name,
+  and the third string run past its end.
 - 0x640005 if the account would get a privilege that the requester does not
   have; see below.
+- 0x10002 for an invalid login; see below. <!-- [S `FUN_08057f88`] -->
+- 0x1000d if the login already exists (frame 289).
+- 0x10002 for a class that does not exist.
 
-This is the privilege check: <!-- [S `FUN_080551b0`] --> the account's effective
+This is the privilege check: <!-- [S `FUN_080551b0`] --> the account's
 privileges are the bits of its class, except that the bits in the mask come from
-the record. Bits 3 and 36 are ignored, and so is bit 23 if the requester has
-bit 24. The request fails if the requester does not have one of the other bits.
-A requester with bit 0 always passes.
+the record. If the class does not exist, they are the record's values alone.
+Override does not expand them here. Bits 3 and 36 are ignored, and so is bit 23
+if the requester has bit 24. The request fails if the requester does not have
+one of the other bits. A requester with Override (0) always passes.
+
+A valid login has 1 to 0x3f bytes, and no space, tab, LF, VT, or CR at either
+end. It holds no tab, LF, CR, 0x1a, or no-break space (`c2 a0`) anywhere.
+<!-- [S `FUN_08057f88`, `FUN_080821a8`] --> Logins compare byte for byte, so
+`Admin` and `admin` are two accounts. <!-- [S `FUN_08053a88`] -->
+
+The server stores the privileges, the mask, the key, the class, the color, the
+login, the [filtered](../encodings.md#filtered-text) name, and the third string.
+It sets the creation and modification times to now, the last login to 0, and
+the editor to the requester's login. The other bytes are 0. It replies with [1
+Status](status.md#m1) success 0x1fb (frame 235). <!-- [S `FUN_08055928`; O] -->
 
 ## <a id="m508"></a>508 Delete Account
 Initiator: Client. Privilege: Modify Accounts (52). <!-- [S `FUN_08055d50`; O] -->
@@ -264,10 +300,9 @@ Struct `AccountLogin` (dynamic):<a id="sAccountLogin"></a>
 If it succeeds, the server sends [515 Account Deleted](#m515) to the requester,
 and no reply (frames 607 to 610).
 
-These are the errors:
+These are the errors: <!-- [S `FUN_08055d50`] -->
 
-- 0x1000c for an unknown login (frame 630).
-- 0x10014 without the privilege (frame 391).
+- 0x1000c for an empty or unknown login (frame 630).
 - 0x10014 if the target has privilege 0 set in both its mask and its values.
 - 0x10014 if the target has Protected Account (54) set in both, and the
   requester does not have privilege 0.
@@ -295,8 +330,8 @@ Struct `GetAccount` (dynamic):<a id="sGetAccount"></a>
 |---|---|---|---|---|
 | 0x00 |  | [`AccountLogin`](#sAccountLogin) | `login` |  |
 
-An unknown login gets [1 Status](status.md#m1) 0x1000c. <!-- [O
-`captures/kdx-accounts.pcapng` frame 554] -->
+An empty or unknown login gets [1 Status](status.md#m1) 0x1000c. <!-- [O
+`captures/kdx-accounts.pcapng` frame 554] [S `FUN_08055e98`] -->
 
 ## <a id="m510"></a>510 Account Info
 Initiator: Server. Reply to [509 Get Account](#m509).
@@ -351,12 +386,23 @@ privileges at once.
 the record: the server pads the record that it stores to a multiple of 4.
 <!-- [S `FUN_08055928`, `FUN_08055ff4`] -->
 
-These are the errors:
+These are the errors: <!-- [S `FUN_08055ff4`] -->
 
-- 0x1000c for an unknown account.
+- 0x10002 if the request is shorter than 0x80 bytes, or if its strings run past
+  its end.
+- 0x640005 if the account would get a privilege that the requester does not
+  have, as in [507 Create Account](#m507).
+- 0x1000c for an empty or unknown editor field.
 - 0x10014 if the account has Protected Account (54) set in both the mask and the
   values, and the requester does not have privilege 0.
-- Otherwise, the same checks as [507 Create Account](#m507).
+- 0x10002 for a class that does not exist.
+- For a new login, 0x10002 if it is not valid, and 0x1000d if it exists.
+
+The server stores a new record, as [507 Create Account](#m507) does, but keeps
+the creation time, the last login, and, for a key of all zeros, the key. Each
+user who is logged in to the account takes the new login, and gets the
+[account change](#account-changes) at once. <!-- [S `FUN_08055ff4`,
+`FUN_08054900`] -->
 
 ## <a id="m512"></a>512 Get Account List
 Initiator: Client. Privilege: View Accounts (50). <!-- [S `FUN_080566bc`; O] -->
@@ -395,18 +441,24 @@ Struct `AccountListEntry` (dynamic):<a id="sAccountListEntry"></a>
 |---|---|---|---|---|
 | 0x00 | 8 | `u64` | `created` |  |
 | 0x08 | 8 | `u64` | `last_login` | 0 if never. |
-| 0x10 | 11 | `u8[11]` | `ignored_10` |  |
-| 0x1b | 1 | `u8` | `ignored_1b` | 1 for admin, and 0 for guest. |
-| 0x1c | 4 | `u8[4]` | `ignored_1c` |  |
+| 0x10 | 8 | `u8[8]` | `ignored_10` | 0 as sent. <!-- [S `FUN_080566bc`] --> |
+| 0x18 | 4 | `u32` | `overrides` | Bit 0: the account turns on a privilege. Bit 1: it turns one off. 1 for admin, and 0 for guest. <!-- [S `FUN_080566bc`; O] --> |
+| 0x1c | 4 | `u8[4]` | `ignored_1c` | 0 as sent. |
 | 0x20 | 1 | `u8` | `class_index` | 0 for admin, and 2 for guest. |
-| 0x21 | 1 | `u8` | `ignored_21` | 0xff for admin. The same as offset 0x31 of [503 Account Class Info](#m503). |
-| 0x22 | 2 | `u8[2]` | `ignored_22` |  |
+| 0x21 | 3 | [`Color`](../encodings.md#sColor) | `color` | `ff 00 00` for admin. See below. <!-- [S `FUN_080566bc`; O] --> |
 | 0x24 | 1 | `u8` | `login_len` |  |
 | 0x25 | 1 | `u8` | `name_len` |  |
-| 0x26 | 2 | `u8[2]` | `ignored_26` |  |
+| 0x26 | 2 | `u8[2]` | `ignored_26` | 0 as sent. |
 | 0x28 | `login_len` | `str` | `login` |  |
 |  | `name_len` | `str` | `name` |  |
 |  | pad4 | `u8[]` | `padding` |  |
+
+The accounts come in byte order of their logins. <!-- [S `FUN_0808eb54`] --> An
+account turns on a privilege if a bit is set in both its mask and its values,
+and turns one off if a bit is set in its mask but not in its values. The color
+is the account's own if it sets Color Overrides Class (3) in both its mask and
+its values. If not, the color is its class's, or 0 if the class does not exist.
+<!-- [S `FUN_080566bc`] -->
 
 ## <a id="m514"></a>514 Account Changed
 Initiator: Server. Server 1.620 never sends it, and Client 1.620 beta 5 does
@@ -457,8 +509,10 @@ Struct `ChangeOwnPassword` (32 bytes):<a id="sChangeOwnPassword"></a>
 |---|---|---|---|---|
 | 0x00 | 32 | `u8[32]` | `account_key` | The key of the new password. |
 
-The server stores it as the account's key, and replies with [551 Change Own
-Password Done](#m551). The old password stops working at once.
+A request shorter than 32 bytes gets 0x10002, and a login whose account no
+longer exists gets 0x1000c. Otherwise the server stores the key, and replies
+with [551 Change Own Password Done](#m551). The old password stops working at
+once. The modification time stays as it was. <!-- [S `FUN_08056a04`] -->
 
 ## <a id="m551"></a>551 Change Own Password Done
 Initiator: Server. Reply to [550 Change Own Password](#m550).
@@ -466,3 +520,24 @@ Initiator: Server. Reply to [550 Change Own Password](#m550).
 No payload.
 
 The reply is empty (frames 323 and 324).
+
+## Account changes
+
+<!-- [S `FUN_08054900`] -->
+
+After [504 Set Account Class](#m504) and [511 Set Account](#m511), the server
+gives each user of the changed class or account the account's current state, as
+at login:
+
+- The class index and the privileges, with Override expanded; see
+  [privileges.md](../privileges.md#at-login).
+- If the class exists, the account color: the class's color, or the account's
+  if the user now has Color Overrides Class (3).
+- The account's name as the nick, if the user does not have Use Any Name (60)
+  and the name is not empty; see [Nicks](session.md#nicks).
+- The same privileges for each transfer connection of the user.
+
+If the account color changes, and the user has sent [100 Set
+Identity](session.md#m100), every user gets [102 User
+Changed](session.md#m102), with no icon. A change of nick alone sends nothing.
+If the account no longer exists, the user keeps their old state.

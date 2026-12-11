@@ -334,6 +334,8 @@ fn accounts() {
         assert_eq!(logins, [&b"admin"[..], b"guest"]);
         assert_eq!((list[0].class_index, list[1].class_index), (0, 2));
         assert_eq!(list[1].last_login, 0);
+        assert_eq!((list[0].overrides, list[1].overrides), (1, 0));
+        assert_eq!(list[0].color.encode(), [0xff, 0, 0]);
         assert_eq!(AccountListEntry::encode_list(&list).unwrap(), wire);
     }
 
