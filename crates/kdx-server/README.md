@@ -4,20 +4,25 @@ A library for writing Haxial KDX servers. `Server` runs a server that aims to
 behave like KDX Server 1.620. So far it does the login, the user list, the
 [session
 messages](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/session.md),
-and the
+the
 [accounts and classes](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/accounts.md),
-and it attaches transfer connections. The other areas are not done yet.
+the
+[chats](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/chat.md),
+private messages, and broadcasts, and it attaches transfer connections. The
+other areas are not done yet.
 
 The server leaves storage and some choices to providers, which an application
 can replace one at a time:
 
 - `AccountProvider` keeps the accounts and classes.
   `InMemoryAccountProvider` keeps them in memory.
+- `ChatProvider` keeps the chats of the chat list. `InMemoryChatProvider`
+  keeps them in memory.
 - `ServerPolicy` sets the version and the default texts. `KdxPolicy` uses the
   original's values.
 
-`Providers::kdx` puts these together, in memory, with the accounts and classes
-of a new KDX Server.
+`Providers::kdx` puts these together, in memory, with the accounts, classes,
+and chats of a new KDX Server.
 
 An application, such as a GUI, watches and controls a running server through
 `Server::state`. It lists the users, follows `ServerEvent`s, changes the

@@ -150,10 +150,13 @@ Struct `SendBroadcast` (dynamic):<a id="sSendBroadcast"></a>
 |---|---|---|---|---|
 | 0x00 | 2 | `u16` | `value_0` | Unknown. 0 in the lab. |
 | 0x02 | 2 | `u16` | `value_2` | Copied to 0x0e of [155 Rcv Broadcast Message](#m155). |
-| 0x04 | rest | `str` | `text` | At most 0x800 bytes. |
+| 0x04 | rest | `str` | `text` |  |
 
-Everyone receives [155 Rcv Broadcast Message](#m155). The GUI (user 2) sent `00
-00 00 00` and `test broadcast` (frame 129). <!-- [O] -->
+Everyone receives [155 Rcv Broadcast Message](#m155). The server cuts the text
+to 0x800 bytes, and sends the sender no reply. A payload shorter than 5 bytes
+gets [1 Status](status.md#m1) 0x10002. <!-- [S `FUN_0804d1a8`] -->
+
+The GUI (user 2) sent `00 00 00 00` and `test broadcast` (frame 129). <!-- [O] -->
 `kdx_proto::msg::admin::SendBroadcast` re-encodes it.
 
 ## <a id="m155"></a>155 Rcv Broadcast Message
