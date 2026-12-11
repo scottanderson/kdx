@@ -202,6 +202,7 @@ async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
     ctx.state.log_in(User {
         record,
         login: login.clone(),
+        class_index: account.class_index,
         privileges,
         session_key,
         ..before
@@ -268,6 +269,7 @@ where
                 let (kind, payload) = match reply {
                     None | Some(Ok(Reply::None)) => continue,
                     Some(Ok(Reply::Message(kind, payload))) => (kind, payload),
+                    Some(Ok(Reply::Success(value))) => (MessageType::STATUS, handlers::success(value)),
                     Some(Err(refusal)) => (MessageType::STATUS, handlers::error(refusal.0, header.kind)),
                 };
                 let reply = Header { txid: header.txid, kind, flags: Header::FLAG_REPLY, len: 0 };
