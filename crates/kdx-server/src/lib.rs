@@ -32,6 +32,7 @@ mod session;
 mod state;
 mod text;
 pub mod time;
+mod transfer;
 
 pub use accept::{AcceptError, Accepted, Acceptor, Pending};
 pub use config::{InMemorySettingsProvider, ServerConfig, SettingsProvider, DEFAULT_PORT};

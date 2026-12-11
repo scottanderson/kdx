@@ -10,6 +10,8 @@ pub mod code {
     pub const INVALID_VALUE: u32 = 0x1_0002;
     /// Protocol breach, such as a change that a private chat does not allow.
     pub const PROTOCOL_BREACH: u32 = 0x1_0003;
+    /// Unsupported.
+    pub const UNSUPPORTED: u32 = 0x1_0005;
     /// Corrupt data, such as a payload that is too short.
     pub const CORRUPT: u32 = 0x1_000a;
     /// Item does not exist.
@@ -30,6 +32,8 @@ pub mod code {
     pub const NO_MEMORY: u32 = 0x2_0065;
     /// File, folder, or item missing.
     pub const ITEM_MISSING: u32 = 0x3_0066;
+    /// File missing.
+    pub const FILE_MISSING: u32 = 0x3_0067;
     /// Folder missing.
     pub const FOLDER_MISSING: u32 = 0x3_0068;
     /// Expected a file.
@@ -40,10 +44,16 @@ pub mod code {
     pub const READ_ONLY: u32 = 0x3_006e;
     /// Name already exists.
     pub const NAME_EXISTS: u32 = 0x3_0073;
+    /// End of file.
+    pub const END_OF_FILE: u32 = 0x3_0074;
     /// Invalid file name.
     pub const BAD_NAME: u32 = 0x3_0076;
     /// Incorrect login and/or password.
     pub const BAD_LOGIN: u32 = 0x4_0070;
+    /// Data that the protocol does not allow, such as a fork of the wrong length.
+    pub const BAD_DATA: u32 = 0x4_0074;
+    /// A large download while the user has one running.
+    pub const DOWNLOAD_RUNNING: u32 = 0x64_0003;
     /// The requester would grant a privilege that it does not have.
     pub const PRIVILEGE_NOT_HELD: u32 = 0x64_0005;
 }

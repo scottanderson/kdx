@@ -1,6 +1,6 @@
 # Transfers
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 05
 
@@ -18,3 +18,32 @@ one transfer at a time, resume, both forks, encryption, and the speed limit.
 
 Done when `kdx-client` downloads and uploads a file through it in a test,
 with resume and both forks.
+
+## Comments
+
+Done. A transfer connection serves
+[400 Get File List](../../../docs/protocol/messages/files.md#m400),
+[402 Create Folder](../../../docs/protocol/messages/files.md#m402), and one
+download or upload at a time, for its parent user. Test `transfers` runs
+`kdx-client` against it: downloads and uploads with resume, both forks, the
+refusal of a second transfer, the access checks, the history records, and the
+speed limits. The docs gained:
+
+- The checks and errors of
+  [412 Download File](../../../docs/protocol/messages/files.md#m412) and
+  [415 Upload File](../../../docs/protocol/messages/files.md#m415), in order.
+- How an upload's name is cleaned up, and the extension of each kind.
+- The history records of a transfer, including those of one cut short.
+- How the server works out speed limits and sends
+  [419 Notify Speed Limit](../../../docs/protocol/messages/files.md#m419).
+
+Where our server differs:
+
+- It refuses a plain transfer with 0x10005 when the user has privilege bit 65,
+  because the codec has no plain data stream. Issue 15 lists plain transfers.
+- A request that comes during a download gets its answer after the download.
+- If the client breaks the protocol during a transfer, such as with a fork of
+  the wrong length, the server sends the error and closes the connection.
+- Each limited download starts with a full budget of its own.
+- `kdx-client` now resumes an upload at the partial file's size rounded down
+  to 0x1000, as the server does.

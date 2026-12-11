@@ -341,8 +341,8 @@ impl Client {
     /// Uploads `len` bytes from `source` as `name` into `folder` on a new transfer connection.
     ///
     /// If an earlier upload of the same name was cut short, the server resumes
-    /// it; `source` is then read from the returned offset onward, so it must
-    /// support skipping there.
+    /// it at the partial file's size rounded down to 0x1000; `source` is then
+    /// read from the returned offset onward, so it must support skipping there.
     pub async fn upload(
         &mut self,
         folder: &FilePath,
@@ -372,7 +372,12 @@ impl Client {
             &mut VecDeque::new(),
         )
         .await?;
-        let start = UploadReply::decode(&reply)?.data_offset.min(len);
+        let partial = UploadReply::decode(&reply)?.data_offset;
+        let start = if partial < len {
+            partial - partial % 0x1000
+        } else {
+            len
+        };
 
         source.seek(std::io::SeekFrom::Start(start)).await?;
         let left = len - start;

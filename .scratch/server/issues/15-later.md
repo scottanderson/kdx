@@ -15,6 +15,7 @@ Decide which of these the first release needs:
   - [420 Launch File](../../../docs/protocol/messages/files.md#m420)
   - [422 Volume Info](../../../docs/protocol/messages/files.md#m422)
   - [423 Set Volume Info](../../../docs/protocol/messages/files.md#m423)
+- Plain transfers, with no encryption, which issue 06 refuses.
 - Processes:
   - [800 Open Process Monitor](../../../docs/protocol/messages/processes.md#m800)
   - [801 Close Process Monitor](../../../docs/protocol/messages/processes.md#m801)

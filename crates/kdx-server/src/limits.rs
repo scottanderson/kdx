@@ -4,6 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr};
 
 use kdx_proto::msg::server_info::AddressRule;
+use kdx_proto::msg::Privilege;
+
+use crate::state::User;
 
 /// The most connections an address may make in one window.
 const FLOOD_CONNECTIONS: u32 = 30;
@@ -239,9 +242,67 @@ fn in_set(set: &[u8], byte: u8) -> Option<usize> {
     }
 }
 
+/// The smallest share of the total outgoing speed limit that a download gets, in bytes per second.
+const MIN_SHARE: u32 = 0x400;
+
+/// How often a limited download gets new budget.
+pub(crate) const BUDGET_PERIOD: std::time::Duration = std::time::Duration::from_millis(4000);
+
+/// The speed limit in bytes per second of the downloads of `user`, or 0 for none.
+///
+/// `total` is the total outgoing speed limit, and `running` the number of
+/// downloads that run on the server. A user with Ignore Speed Limits has
+/// none. Else the server shares the total limit out equally, and a user gets
+/// the share, or the class's limit if that is lower.
+pub(crate) fn download_limit(user: &User, total: u32, running: usize) -> u32 {
+    if user.can(Privilege::IgnoreSpeedLimits) {
+        return 0;
+    }
+    let own = u32::from(user.speed_limit) << 10;
+    if total == 0 {
+        return own;
+    }
+    let running = u32::try_from(running.max(1)).unwrap_or(u32::MAX);
+    let share = ((total / running) & !(MIN_SHARE - 1)).max(MIN_SHARE);
+    if own == 0 || share < own {
+        share
+    } else {
+        own
+    }
+}
+
+/// The bytes that a download with `limit` may send in each [`BUDGET_PERIOD`].
+pub(crate) const fn download_budget(limit: u32) -> u64 {
+    (limit as u64 * BUDGET_PERIOD.as_secs()).next_multiple_of(0x1000)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn downloads_share_the_total_speed_limit() {
+        let mut user = User::new(1, "127.0.0.1:1".parse().unwrap());
+        assert_eq!(download_limit(&user, 0, 1), 0);
+        user.speed_limit = 8;
+        assert_eq!(download_limit(&user, 0, 1), 0x2000);
+        assert_eq!(download_limit(&user, 0x5000, 1), 0x2000);
+        assert_eq!(download_limit(&user, 0x5000, 4), 0x1400);
+        assert_eq!(download_limit(&user, 0x5000, 100), 0x400);
+        user.speed_limit = 0;
+        assert_eq!(download_limit(&user, 0x5000, 0), 0x5000);
+        assert_eq!(download_limit(&user, 0x5000, 3), 0x1800);
+        user.privileges = Privilege::IgnoreSpeedLimits.into();
+        assert_eq!(download_limit(&user, 0x5000, 3), 0);
+    }
+
+    #[test]
+    fn a_budget_is_4_seconds_rounded_up_to_0x1000() {
+        assert_eq!(download_budget(0x400), 0x1000);
+        assert_eq!(download_budget(1000), 0x1000);
+        assert_eq!(download_budget(0x5000), 0x14000);
+        assert_eq!(download_budget(0x5001), 0x15000);
+    }
 
     #[test]
     fn the_31st_connection_in_a_window_blocks_the_address_for_an_hour() {

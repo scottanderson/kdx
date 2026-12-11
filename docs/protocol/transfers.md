@@ -40,6 +40,11 @@ to that port instead. <!-- [S client `FUN_08052cc0`] -->
    arrives during a transfer, the server replies [1
    Status](messages/status.md#m1) 0x10003. When the transfer ends, the
    connection accepts requests again. <!-- [S] -->
+5. Each request on the connection, except [108
+   Ping](messages/session.md#m108), counts as activity of the parent for its
+   idle time. <!-- [S `FUN_08052194`] --> The history records of the
+   connection's requests name the parent, with the parent's address
+   (`captures/linux-server-settings.pcapng` frame 108). <!-- [O] -->
 
 ## Download
 
@@ -80,6 +85,33 @@ sequenceDiagram
     Note over S: 189 history record
     S-->>C: 418 Upload File (C)
 ```
+
+## Speed limits
+<!-- [S `FUN_08052440`, `FUN_08050984`, `FUN_080512b4`] -->
+
+Each running download has a speed limit in bytes per second, or none. The server
+works out the limit of a user's downloads like this:
+
+1. A user with Ignore Speed Limits (26) has no limit.
+2. Else the user's own limit is the class's `speed_limit` in KiB per second;
+   see [503 Account Class Info](messages/accounts.md#m503).
+3. If the total outgoing speed limit of the server settings is not 0, the server
+   divides it by the number of downloads that run on the server, and rounds the
+   share down to a multiple of 0x400, with a minimum of 0x400. The user gets the
+   share if it is below the user's own limit, or if the user has no limit of
+   their own.
+
+The server works out the limit for the user when a download starts. If the limit
+of one of the user's downloads changes, it sends [419 Notify Speed
+Limit](messages/files.md#m419) with the new limit on the user's main
+connection. A download starts with no limit, so a user with no limit gets no
+[419 Notify Speed Limit](messages/files.md#m419). When the total limit is not
+0, the number of downloads changes each time one starts or ends, and the server
+then works out the limits again. Probably it does so for all users. <!-- [I] -->
+
+A limited download gets a budget of 4 seconds at its limit, rounded up to a
+multiple of 0x1000 bytes, every 4000 ms. It sends data only within its budget,
+in chunks that are multiples of 0x1000 bytes.
 
 ## Encryption
 
