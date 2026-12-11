@@ -6,6 +6,7 @@ use kdx_proto::AccountKey;
 
 use crate::account::{AccountProvider, InMemoryAccountProvider};
 use crate::chat::{ChatProvider, InMemoryChatProvider};
+use crate::news::{InMemoryNewsProvider, NewsProvider};
 use crate::policy::{KdxPolicy, ServerPolicy};
 use crate::{defaults, time};
 
@@ -16,6 +17,8 @@ pub struct Providers {
     pub accounts: Arc<dyn AccountProvider>,
     /// See [`ChatProvider`].
     pub chats: Arc<dyn ChatProvider>,
+    /// See [`NewsProvider`].
+    pub news: Arc<dyn NewsProvider>,
     /// See [`ServerPolicy`].
     pub policy: Arc<dyn ServerPolicy>,
 }
@@ -32,6 +35,7 @@ impl Providers {
                 defaults::classes(now),
             )),
             chats: Arc::new(InMemoryChatProvider::new(defaults::chats())),
+            news: Arc::new(InMemoryNewsProvider::new(defaults::newsgroups(now))),
             policy: Arc::new(KdxPolicy),
         }
     }
