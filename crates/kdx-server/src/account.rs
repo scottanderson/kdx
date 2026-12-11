@@ -16,7 +16,7 @@ use crate::error::StoreError;
 pub trait AccountProvider: Send + Sync {
     /// The account with `login`.
     async fn account(&self, login: &[u8]) -> Option<Account>;
-    /// Every account.
+    /// Every account, in byte order of their logins.
     async fn accounts(&self) -> Vec<Account>;
     /// Adds an account; [`StoreError::Exists`] if its login is taken.
     async fn create(&self, account: Account) -> Result<(), StoreError>;
@@ -49,19 +49,24 @@ const OVERRIDE_KEEPS: Privileges = Privileges::of(&[
 /// Bit 2, which has no name; Override clears it.
 const BIT_2: Privileges = Privileges::decode((1u128 << 127 >> 2).to_be_bytes());
 
-/// A user's privileges at login.
+/// An account's privileges before Override.
 ///
 /// The class gives the bits outside the account's mask, and the account
 /// gives the bits inside it; with no class, the account gives them all.
-/// Override then grants every bit except bit 2 and [`OVERRIDE_KEEPS`].
-pub fn effective_privileges(class: Option<&AccountClass>, account: &Account) -> Privileges {
-    let bits = match class {
+pub fn merged_privileges(class: Option<&AccountClass>, account: &Account) -> Privileges {
+    match class {
         Some(class) => {
             (class.privileges & !account.privilege_mask)
                 | (account.privileges & account.privilege_mask)
         }
         None => account.privileges,
-    };
+    }
+}
+
+/// A user's privileges: [`merged_privileges`], then Override, which grants
+/// every bit except bit 2 and [`OVERRIDE_KEEPS`].
+pub fn effective_privileges(class: Option<&AccountClass>, account: &Account) -> Privileges {
+    let bits = merged_privileges(class, account);
     if !bits.contains(Privilege::Override) {
         return bits;
     }
@@ -99,7 +104,8 @@ struct Inner {
 
 impl InMemoryAccountProvider {
     /// A provider that holds `accounts` and `classes`.
-    pub fn new(accounts: Vec<Account>, mut classes: Vec<AccountClass>) -> Self {
+    pub fn new(mut accounts: Vec<Account>, mut classes: Vec<AccountClass>) -> Self {
+        accounts.sort_by(|a, b| a.login.cmp(&b.login));
         classes.sort_by_key(|c| c.index);
         Self {
             inner: RwLock::new(Inner { accounts, classes }),
@@ -131,11 +137,16 @@ impl AccountProvider for InMemoryAccountProvider {
 
     async fn create(&self, account: Account) -> Result<(), StoreError> {
         let mut inner = self.write();
-        if inner.accounts.iter().any(|a| a.login == account.login) {
-            return Err(StoreError::Exists);
+        match inner
+            .accounts
+            .binary_search_by(|a| a.login.as_slice().cmp(&account.login))
+        {
+            Ok(_) => Err(StoreError::Exists),
+            Err(at) => {
+                inner.accounts.insert(at, account);
+                Ok(())
+            }
         }
-        inner.accounts.push(account);
-        Ok(())
     }
 
     async fn update(&self, login: &[u8], account: Account) -> Result<(), StoreError> {
@@ -149,6 +160,7 @@ impl AccountProvider for InMemoryAccountProvider {
             .find(|a| a.login == login)
             .ok_or(StoreError::NotFound)?;
         *slot = account;
+        inner.accounts.sort_by(|a, b| a.login.cmp(&b.login));
         Ok(())
     }
 

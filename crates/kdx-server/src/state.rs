@@ -30,6 +30,8 @@ pub struct User {
     pub identified: bool,
     /// The account's login.
     pub login: Vec<u8>,
+    /// The account's class index.
+    pub class_index: u8,
     /// The account's privileges.
     pub privileges: Privileges,
     /// The client's address.
@@ -63,6 +65,7 @@ impl User {
             logged_in: false,
             identified: false,
             login: Vec::new(),
+            class_index: 0,
             privileges: Privileges::NONE,
             address,
             connected: now,
