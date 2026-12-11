@@ -25,7 +25,7 @@ use crate::event::ServerEvent;
 use crate::handlers::{self, Ctx, Reply};
 use crate::limits::{self, FloodStep, RequestFlood};
 use crate::state::{Outgoing, SharedState, User};
-use crate::Acceptor;
+use crate::{transfer, Acceptor};
 
 /// The proof status Server 1.620 sends for a failed login.
 const LOGIN_FAILED: Status = Status::Other(1);
@@ -55,24 +55,25 @@ where
             ctx.flush_records();
             tracing::info!("{peer}: user {user_id} left");
         }
-        Ok(Some((framed, Login::Transfer))) => {
-            if let Err(err) = run_transfer(framed, rx).await {
+        Ok(Some((framed, Login::Transfer { parent }))) => {
+            if let Err(err) = transfer::run(&state, user_id, parent, peer, framed, rx).await {
                 tracing::debug!("{peer}: transfer {user_id}: {err}");
             }
+            tracing::info!("{peer}: transfer {user_id} left");
         }
     }
     state.remove(user_id);
 }
 
-type Session<S> = Framed<S, SessionCodec>;
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub(crate) type Session<S> = Framed<S, SessionCodec>;
+pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// What a connection logged in as.
 enum Login {
     /// An account: a user in the user list.
     Account,
-    /// A transfer connection, attached to a user who is logged in.
-    Transfer,
+    /// A transfer connection, attached to the user `parent`, who is logged in.
+    Transfer { parent: u32 },
 }
 
 /// What the login name asks for.
@@ -141,7 +142,7 @@ where
                 return None;
             }
             tracing::info!("{peer}: transfer {} for user {parent}", ctx.user_id);
-            Some((framed, Login::Transfer))
+            Some((framed, Login::Transfer { parent }))
         }
     }
 }
@@ -215,6 +216,7 @@ async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
         flood_limit: class
             .as_ref()
             .map_or(limits::DEFAULT_FLOOD_LIMIT, |c| c.flood_protection),
+        speed_limit: class.as_ref().map_or(0, |c| c.speed_limit),
         ..before
     });
     if !privileges.contains(Privilege::UseAnyName) && !account.name.is_empty() {
@@ -342,38 +344,18 @@ async fn ban_flooder(ctx: &Ctx<'_>) {
 /// How long a flood ban lasts: 2 hours, in milliseconds.
 const FLOOD_BAN_MS: u64 = 7_200_000;
 
-/// Serves a transfer connection, which no request type uses yet, until it or its user closes.
-async fn run_transfer<S>(mut framed: Session<S>, mut rx: UnboundedReceiver<Outgoing>) -> Result<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-{
-    loop {
-        tokio::select! {
-            frame = framed.next() => match frame {
-                None | Some(Err(kdx_codec::Error::Truncated)) => return Ok(()),
-                Some(Err(err)) => return Err(err.to_string().into()),
-                Some(Ok(_)) => {}
-            },
-            out = rx.recv() => match out {
-                Some(Outgoing::Message(..)) => {}
-                Some(Outgoing::Close) | None => return Ok(()),
-            },
-        }
-    }
-}
-
 /// The txids of a session's notifications: one after another, from a random start.
-struct Txids(u32);
+pub(crate) struct Txids(u32);
 
 impl Txids {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut start = [0; 4];
         getrandom::fill(&mut start).expect("system random source");
         Self(u32::from_be_bytes(start))
     }
 
     /// The header of the next notification.
-    fn next(&mut self, kind: MessageType) -> Header {
+    pub(crate) fn next(&mut self, kind: MessageType) -> Header {
         self.0 = self.0.wrapping_add(1).max(1);
         Header {
             txid: self.0,

@@ -8,6 +8,7 @@ use bytes::Bytes;
 use kdx_proto::msg::admin::HistoryRecord;
 use kdx_proto::msg::chat::{ChatRecord, PUBLIC_CHAT};
 use kdx_proto::msg::server_info::AddressRule;
+use kdx_proto::msg::transfer::NotifySpeedLimit;
 use kdx_proto::msg::user::UserDeparted;
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
@@ -52,11 +53,13 @@ pub struct User {
     pub registration: u8,
     /// The flood protection of the account's class: how many requests start the warnings, or 0 for no limit.
     pub flood_limit: u8,
+    /// The download speed limit of the account's class in KiB per second, or 0 for none.
+    pub speed_limit: u16,
 }
 
 impl User {
     /// A connection that has not logged in yet: "unnamed", with a white background.
-    fn new(user_id: u32, address: SocketAddr) -> Self {
+    pub(crate) fn new(user_id: u32, address: SocketAddr) -> Self {
         let now = SystemTime::now();
         Self {
             user_id,
@@ -81,6 +84,7 @@ impl User {
             session_key: AccountKey([0; AccountKey::LEN]),
             registration: 0,
             flood_limit: limits::DEFAULT_FLOOD_LIMIT,
+            speed_limit: 0,
         }
     }
 
@@ -132,6 +136,8 @@ struct Entry {
 struct Transfer {
     user_id: u32,
     tx: mpsc::UnboundedSender<Outgoing>,
+    /// While a download runs on it, the download's speed limit in bytes per second, or 0 for none.
+    download: Option<u32>,
 }
 
 /// A chat, from the chat list or private, with what lasts only while the server runs.
@@ -503,8 +509,91 @@ impl SharedState {
         parent.transfers.push(Transfer {
             user_id,
             tx: entry.tx,
+            download: None,
         });
         true
+    }
+
+    /// Marks a download as running on transfer connection `user_id` of `parent`.
+    ///
+    /// With `alone`, it fails if another transfer connection of `parent` is downloading.
+    pub(crate) fn start_download(&self, parent: u32, user_id: u32, alone: bool) -> bool {
+        let mut inner = self.lock();
+        let Some(entry) = inner.entry_mut(parent) else {
+            return false;
+        };
+        if alone && entry.transfers.iter().any(|t| t.download.is_some()) {
+            return false;
+        }
+        let Some(transfer) = entry.transfers.iter_mut().find(|t| t.user_id == user_id) else {
+            return false;
+        };
+        transfer.download = Some(0);
+        true
+    }
+
+    /// Marks the download on transfer connection `user_id` as ended.
+    pub(crate) fn end_download(&self, user_id: u32) {
+        let mut inner = self.lock();
+        for transfer in inner.users.iter_mut().flat_map(|e| &mut e.transfers) {
+            if transfer.user_id == user_id {
+                transfer.download = None;
+            }
+        }
+    }
+
+    /// The speed limit of the download on transfer connection `user_id`, or 0 for none.
+    pub(crate) fn download_limit(&self, user_id: u32) -> u32 {
+        self.lock()
+            .users
+            .iter()
+            .flat_map(|e| &e.transfers)
+            .find(|t| t.user_id == user_id)
+            .and_then(|t| t.download)
+            .unwrap_or(0)
+    }
+
+    /// Sets the speed limit of the running downloads of `parent`, or of every user,
+    /// and sends 419 Notify Speed Limit to each user whose limit changed.
+    pub(crate) fn apply_speed_limits(&self, parent: Option<u32>) {
+        let total = self.config().speed_limit;
+        let mut inner = self.lock();
+        let running = inner
+            .users
+            .iter()
+            .flat_map(|e| &e.transfers)
+            .filter(|t| t.download.is_some())
+            .count();
+        let mut changed = Vec::new();
+        for entry in &mut inner.users {
+            if parent.is_some_and(|p| p != entry.user.user_id) {
+                continue;
+            }
+            let limit = limits::download_limit(&entry.user, total, running);
+            let mut differs = false;
+            for download in entry
+                .transfers
+                .iter_mut()
+                .filter_map(|t| t.download.as_mut())
+            {
+                differs |= *download != limit;
+                *download = limit;
+            }
+            if differs {
+                changed.push((entry.user.user_id, limit));
+            }
+        }
+        drop(inner);
+        for (user_id, limit) in changed {
+            let notice = NotifySpeedLimit {
+                bytes_per_second: limit,
+            };
+            self.send_to(
+                user_id,
+                MessageType::NOTIFY_SPEED_LIMIT,
+                notice.encode().to_vec(),
+            );
+        }
     }
 
     /// Removes a connection when it closes.

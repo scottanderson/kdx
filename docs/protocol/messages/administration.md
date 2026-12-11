@@ -742,3 +742,10 @@ Disconnected](#m185), [186 Abort File Download](#m186), [187 Abort File
 Upload](#m187), [188 Finished File Download](#m188), [189 Finished File
 Upload](#m189), [190 Server Started](#m190), and [191 Login Failed](#m191). The
 record layout is under [180 Server History Join](#m180).
+
+The four file kinds carry the file's path, and name the user of the transfer
+connection's parent. A download or upload that ends writes [188 Finished File
+Download](#m188) or [189 Finished File Upload](#m189). If its transfer
+connection closes first, the record is [186 Abort File Download](#m186) or
+[187 Abort File Upload](#m187). <!-- [S `FUN_080512b4`, `FUN_08051dec`,
+`FUN_0804a930`; O `captures/linux-server-settings.pcapng` frame 190] -->

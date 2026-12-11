@@ -27,6 +27,8 @@ pub(crate) enum Access {
     SeeContent = 1,
     /// Read/Download Files.
     Read = 2,
+    /// Create/Upload Files.
+    CreateFiles = 3,
     /// Create/Upload Folders.
     CreateFolders = 4,
     /// Move In.
