@@ -388,7 +388,7 @@ Struct `AddressRule` (dynamic):<a id="sAddressRule"></a>
 |---|---|---|---|---|
 | 0x00 | 8 | `u64` | `expires` | Milliseconds since 1900; 0 for never. |
 | 0x08 | 8 | `u8[8]` | `ignored_08` |  |
-| 0x10 | 2 | `u16` | `allow_raw` | 1 allow, else deny. The server copies it as it is. |
+| 0x10 | 2 | `u16` | `allow_raw` | Bit 0 set: allow. Clear: deny. The server copies it as it is. <!-- [S `FUN_08061398`] --> |
 | 0x12 | 6 | `u8[6]` | `ignored_12` |  |
 | 0x18 | 1 | `u8` | `address_len` |  |
 | 0x19 | 1 | `u8` | `name_len` |  |

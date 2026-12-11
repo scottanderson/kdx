@@ -160,10 +160,7 @@ async fn ban(ctx: &Ctx<'_>, requester: &User, target: &User, seconds: u32) {
         comments,
         ..AddressRule::default()
     };
-    let config = ctx.state.update_config(|c| c.address_rules.push(rule));
-    if let Err(err) = ctx.state.providers().settings.save(&config).await {
-        tracing::warn!("{}: can't keep the ban: {err}", ctx.peer);
-    }
+    ctx.state.add_rule(rule).await;
 }
 
 /// 152 Get User Info.

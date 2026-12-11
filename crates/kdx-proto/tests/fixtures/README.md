@@ -130,6 +130,14 @@ Access](../../../../docs/protocol/messages/folder-access.md#m1101) and [1102
 Folder Access
 Deleted](../../../../docs/protocol/messages/folder-access.md#m1102).
 
+`linux-accounts-folder-access-52182.c2s.bin` and `.s2c.bin` come from the same
+capture, where `kdx-probe` logged in as `peer`, password `lab-peer-pw!1`, in a
+class with Very Strict flood protection. It sent [115 Get My
+Address](../../../../docs/protocol/messages/session.md#m115) until the server
+warned it twice with [155 Rcv Broadcast
+Message](../../../../docs/protocol/messages/administration.md#m155) and closed
+the connection.
+
 `linux-server-settings-<port>.c2s.bin` and `.s2c.bin` come from
 `captures/linux-server-settings.pcapng`, where Client 1.620 for Linux logged
 in as admin.

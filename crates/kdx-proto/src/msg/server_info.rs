@@ -885,7 +885,7 @@ pub struct AddressRule {
     pub expires: u64,
     /// Bytes 0x08 to 0x0f; meaning unknown.
     pub ignored_08: [u8; 8],
-    /// 1 to allow, else deny; the server keeps the value as it is.
+    /// Bit 0 set to allow, else deny; the server keeps the value as it is.
     pub allow_raw: u16,
     /// Bytes 0x12 to 0x17; meaning unknown.
     pub ignored_12: [u8; 6],
@@ -906,9 +906,9 @@ impl AddressRule {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x1c;
 
-    /// Whether the rule allows rather than denies.
+    /// Whether the rule allows rather than denies: bit 0 of `allow_raw`.
     pub const fn allow(&self) -> bool {
-        self.allow_raw == 1
+        self.allow_raw & 1 != 0
     }
 
     /// Decodes one record at the start of `buf`, returning it and its padded length.

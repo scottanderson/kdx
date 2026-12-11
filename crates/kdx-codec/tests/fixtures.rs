@@ -53,6 +53,7 @@ fn key(name: &str) -> AccountKey {
             return AccountKey::from_password(b"lab-tracker-pw!1")
         }
         "kdx-accounts-58336" => return AccountKey::from_password(b"rs-test-pw"),
+        "linux-accounts-folder-access-52182" => return AccountKey::from_password(b"lab-peer-pw!1"),
         "probe-33082" => "probe-33068",
         "probe-48796" => "probe-48784",
         "probe-53518" => "probe-53514",
