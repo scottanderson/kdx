@@ -52,9 +52,11 @@ impl Server {
     }
 
     /// Serves the connections of `listener` until [`SharedState::shutdown`].
+    ///
+    /// It stops taking connections at [`SharedState::stop_listening`].
     pub async fn run_on(&self, listener: TcpListener) -> std::io::Result<()> {
         tracing::info!("listening on {}", listener.local_addr()?);
-        let mut shutdown = self.state.shutdown_signal();
+        let mut closing = self.state.closing_signal();
         loop {
             tokio::select! {
                 accepted = listener.accept() => {
@@ -69,9 +71,12 @@ impl Server {
                     let server = self.clone();
                     tokio::spawn(async move { server.serve(stream, peer).await });
                 }
-                _ = shutdown.wait_for(|&down| down) => return Ok(()),
+                _ = closing.wait_for(|&closing| closing) => break,
             }
         }
+        drop(listener);
+        let _ = self.state.shutdown_signal().wait_for(|&down| down).await;
+        Ok(())
     }
 
     /// Serves one connection from `peer` to its end, over any stream.

@@ -1,6 +1,6 @@
 # Administration
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 01, 02
 
@@ -28,7 +28,8 @@ The settings blob and shutdown:
 - [175 Upgrade Server Software](../../../docs/protocol/messages/administration.md#m175)
 
 [175 Upgrade Server Software](../../../docs/protocol/messages/administration.md#m175)
-needs a decision: the server can refuse it, or run an upgrade of its own.
+needed a decision: the server can refuse it, or run an upgrade of its own. It
+refuses it with 0x30067, as Server 1.620 does when the new program is missing.
 
 The history, with its record kinds:
 
@@ -47,3 +48,25 @@ The history, with its record kinds:
 
 Done when tests that replay the steps of `captures/linux-server-settings.md` and
 `captures/linux-shutdown.md` get the same replies as the captures.
+
+The server keeps its settings in a `ServerConfig`, takes a blob of
+[172 Set Server Settings](../../../docs/protocol/messages/administration.md#m172)
+with the cuts and fallbacks of Server 1.620, and gives the result to a
+`SettingsProvider`, as it does after a ban. The history keeps its records in
+memory; the file that Server 1.620 writes for the kinds in `history_kinds` is
+left to the application. After
+[174 Shutdown Server](../../../docs/protocol/messages/administration.md#m174),
+the server stops taking connections, tells the application the mode through
+`ServerEvent::ShuttingDown`, and closes every connection 5 seconds later.
+
+`crates/kdx-server/tests/admin_replay.rs` replays the settings and history
+requests of both connections of `captures/linux-server-settings.md`, and the
+shutdown and upgrade of `captures/linux-shutdown.md`. The replies to
+[170 Get Server Settings](../../../docs/protocol/messages/administration.md#m170)
+and
+[172 Set Server Settings](../../../docs/protocol/messages/administration.md#m172)
+match byte for byte, the history records match apart from times, ports, and the
+kinds of file transfers, and so do the notice of the shutdown and the error of
+the upgrade. `crates/kdx-server/tests/admin.rs` checks the disconnects and
+bans, the user info, the connection monitor, the history, and the errors of
+shutdown.

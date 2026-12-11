@@ -34,11 +34,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
     let (user_id, rx) = state.connect(peer);
-    let ctx = Ctx {
-        state: &state,
-        user_id,
-        peer,
-    };
+    let ctx = Ctx::new(&state, user_id, peer);
     let handshake_timeout = state.config().handshake_timeout;
     match timeout(handshake_timeout, login(&ctx, stream)).await {
         Err(_) => tracing::debug!("{peer}: handshake timed out"),
@@ -47,6 +43,7 @@ where
             if let Err(err) = run(&ctx, framed, rx).await {
                 tracing::debug!("{peer}: user {user_id}: {err}");
             }
+            ctx.flush_records();
             tracing::info!("{peer}: user {user_id} left");
         }
         Ok(Some((framed, Login::Transfer))) => {
@@ -114,6 +111,7 @@ where
         Ok(accepted) => accepted,
         Err(err) => {
             tracing::info!("{peer}: {err}");
+            state.mark_login_failed(ctx.user_id);
             state.emit(ServerEvent::LoginFailed {
                 login: name,
                 address: peer,
@@ -267,13 +265,17 @@ where
                     }
                 }
                 let (kind, payload) = match reply {
-                    None | Some(Ok(Reply::None)) => continue,
+                    None | Some(Ok(Reply::None)) => {
+                        ctx.flush_records();
+                        continue;
+                    }
                     Some(Ok(Reply::Message(kind, payload))) => (kind, payload),
                     Some(Ok(Reply::Success(value))) => (MessageType::STATUS, handlers::success(value)),
                     Some(Err(refusal)) => (MessageType::STATUS, handlers::error(refusal.0, header.kind)),
                 };
                 let reply = Header { txid: header.txid, kind, flags: Header::FLAG_REPLY, len: 0 };
                 send(&mut framed, reply, payload.into()).await?;
+                ctx.flush_records();
             }
             out = rx.recv() => match out {
                 Some(Outgoing::Message(kind, payload)) => send(&mut framed, txids.next(kind), payload).await?,

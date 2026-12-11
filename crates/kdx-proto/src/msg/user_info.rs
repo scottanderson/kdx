@@ -36,29 +36,29 @@ pub struct UserInfo {
     pub ignored_04: [u8; 4],
     /// Login time in milliseconds.
     pub login_time: u64,
-    /// A time in milliseconds.
+    /// A time in milliseconds; probably the user's last activity.
     pub time_10: u64,
-    /// A time in milliseconds.
+    /// The server's time when it answered, in milliseconds.
     pub time_18: u64,
     /// Bytes 0x20 to 0x3a; meaning unknown.
     pub ignored_20: [u8; 0x1b],
-    /// Byte 0x3c; meaning unknown.
-    pub ignored_3c: u8,
-    /// Byte 0x3e; meaning unknown.
-    pub ignored_3e: u8,
+    /// The number of the user's file transfers, whose records follow the strings and padding.
+    pub transfer_count: u8,
     /// Bytes 0x42 and 0x43; meaning unknown.
     pub ignored_42: [u8; 2],
     /// Address as `ip:port`.
     pub address: Vec<u8>,
     /// Nick.
     pub nick: Vec<u8>,
-    /// Probably the account or class name.
-    pub name_3f: Vec<u8>,
+    /// The info text of the user's 100 Set Identity.
+    pub info: Vec<u8>,
+    /// The name of the user's account.
+    pub account_name: Vec<u8>,
     /// Login.
     pub login: Vec<u8>,
-    /// Probably the account or class name.
-    pub name_41: Vec<u8>,
-    /// Bytes after the strings, uninitialized padding to 4 on the wire; empty in a new message.
+    /// The name of the account's class.
+    pub class_name: Vec<u8>,
+    /// Bytes after the strings: the padding to 4, then any transfer records; empty in a new message.
     pub padding: Vec<u8>,
 }
 
@@ -69,8 +69,9 @@ impl UserInfo {
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         need(buf, Self::HEADER_LEN)?;
-        let lens = [0x3b, 0x3d, 0x3f, 0x40, 0x41].map(|at| usize::from(buf[at]));
-        let ([address, nick, name_3f, login, name_41], end) = strings(buf, Self::HEADER_LEN, lens)?;
+        let lens = [0x3b, 0x3d, 0x3e, 0x3f, 0x40, 0x41].map(|at| usize::from(buf[at]));
+        let ([address, nick, info, account_name, login, class_name], end) =
+            strings(buf, Self::HEADER_LEN, lens)?;
         Ok(Self {
             user_id: u32_at(buf, 0),
             ignored_04: buf[4..8].try_into().expect("4 bytes"),
@@ -78,14 +79,14 @@ impl UserInfo {
             time_10: u64_at(buf, 0x10),
             time_18: u64_at(buf, 0x18),
             ignored_20: buf[0x20..0x3b].try_into().expect("27 bytes"),
-            ignored_3c: buf[0x3c],
-            ignored_3e: buf[0x3e],
+            transfer_count: buf[0x3c],
             ignored_42: buf[0x42..0x44].try_into().expect("2 bytes"),
             address,
             nick,
-            name_3f,
+            info,
+            account_name,
             login,
-            name_41,
+            class_name,
             padding: buf[end..].to_vec(),
         })
     }
@@ -100,19 +101,20 @@ impl UserInfo {
         out[0x18..0x20].copy_from_slice(&self.time_18.to_be_bytes());
         out[0x20..0x3b].copy_from_slice(&self.ignored_20);
         out[0x3b] = len_u8(&self.address, "address")?;
-        out[0x3c] = self.ignored_3c;
+        out[0x3c] = self.transfer_count;
         out[0x3d] = len_u8(&self.nick, "nick")?;
-        out[0x3e] = self.ignored_3e;
-        out[0x3f] = len_u8(&self.name_3f, "name")?;
+        out[0x3e] = len_u8(&self.info, "info")?;
+        out[0x3f] = len_u8(&self.account_name, "account name")?;
         out[0x40] = len_u8(&self.login, "login")?;
-        out[0x41] = len_u8(&self.name_41, "name")?;
+        out[0x41] = len_u8(&self.class_name, "class name")?;
         out[0x42..0x44].copy_from_slice(&self.ignored_42);
         for s in [
             &self.address,
             &self.nick,
-            &self.name_3f,
+            &self.info,
+            &self.account_name,
             &self.login,
-            &self.name_41,
+            &self.class_name,
             &self.padding,
         ] {
             out.extend_from_slice(s);

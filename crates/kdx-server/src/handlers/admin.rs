@@ -1,0 +1,321 @@
+//! Administration: the connection monitor, disconnects, user info, settings, shutdown, and the history.
+//!
+//! The dispatcher checks each request's privilege before these handlers run.
+
+use std::time::Duration;
+
+use kdx_proto::msg::admin::{
+    DisconnectMessage, DisconnectUser, HistoryList, MonitoredConnection, ShutdownServer,
+};
+use kdx_proto::msg::server_info::{AddressRule, ServerSettings};
+use kdx_proto::msg::user_info::{GetUserInfo, UserInfo};
+use kdx_proto::msg::Privilege;
+use kdx_proto::MessageType;
+
+use super::{invalid, Ctx, Handled, Reply};
+use crate::error::{code, Refusal};
+use crate::event::ServerEvent;
+use crate::state::User;
+use crate::time;
+
+/// What the server shows for the login, account and class of a connection that has not logged in.
+const NOT_LOGGED_IN: &[u8] = b"(not logged in)";
+
+/// What the server shows for an account or class it cannot find.
+const UNKNOWN: &[u8] = b"?";
+
+/// How long the server waits after 174 Shutdown Server before it closes every connection.
+pub(crate) const SHUTDOWN_DELAY: Duration = Duration::from_secs(5);
+
+/// The error of 175 Upgrade Server Software: the new program is missing.
+const FILE_MISSING: u32 = 0x3_0067;
+
+/// 140 Open Connection Monitor.
+pub(super) fn open_monitor(ctx: &Ctx<'_>) -> Reply {
+    if ctx.state.set_monitoring(ctx.user_id, true) {
+        ctx.record(MessageType::OPEN_CONNECTION_MONITOR, &[]);
+    }
+    Reply::None
+}
+
+/// 141 Close Connection Monitor.
+pub(super) fn close_monitor(ctx: &Ctx<'_>) -> Reply {
+    if ctx.state.set_monitoring(ctx.user_id, false) {
+        ctx.record(MessageType::CLOSE_CONNECTION_MONITOR, &[]);
+    }
+    Reply::None
+}
+
+/// 142 Get Connection Monitor Info: one record for each connection in the user list.
+pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
+    if !ctx.state.is_monitoring(ctx.user_id) {
+        return Err(Refusal(code::PROTOCOL_BREACH));
+    }
+    let now = time::now();
+    let accounts = &ctx.state.providers().accounts;
+    let mut records = Vec::new();
+    for user in ctx.state.users() {
+        let (login, class_name) = if user.logged_in {
+            let class = accounts.class(user.class_index).await;
+            let name = class.map_or_else(|| UNKNOWN.to_vec(), |c| c.name);
+            (user.login.clone(), name)
+        } else {
+            (NOT_LOGGED_IN.to_vec(), NOT_LOGGED_IN.to_vec())
+        };
+        records.push(MonitoredConnection {
+            user_id: user.user_id,
+            login_time: time::kdx_time(user.connected),
+            time_10: time::kdx_time(user.active),
+            time_18: now,
+            class_index: user.class_index,
+            nick: short(&user.record.nick),
+            login: short(&login),
+            account: short(&class_name),
+            address: short(user.address.to_string().as_bytes()),
+            ..MonitoredConnection::default()
+        });
+    }
+    Ok(Reply::Message(
+        MessageType::CONNECTION_MONITOR_INFO,
+        MonitoredConnection::encode_list(&records)?,
+    ))
+}
+
+/// 150 Disconnect User.
+///
+/// A ban adds a deny rule for the target's IP address to the settings. The
+/// target gets 151 Disconnect Message unless the request is silent or the
+/// target has not logged in.
+pub(super) async fn disconnect(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let request = DisconnectUser::decode(payload).map_err(invalid)?;
+    let requester = ctx.user().ok_or(Refusal(code::NOT_FOUND))?;
+    let target = ctx
+        .state
+        .user(request.user_id)
+        .ok_or(Refusal(code::NOT_FOUND))?;
+    if target.can(Privilege::CannotBeDisconnected)
+        && !requester.can(Privilege::Override)
+        && target.login != requester.login
+    {
+        return Err(Refusal(code::ACCESS_DENIED));
+    }
+    let ban_seconds = request.ban_seconds.min(DisconnectUser::MAX_BAN_SECONDS);
+    if ban_seconds != 0 {
+        if !requester.can(Privilege::BanUsers) {
+            return Err(Refusal(code::ACCESS_DENIED));
+        }
+        ban(ctx, &requester, &target, ban_seconds).await;
+    }
+    let notify = request.options & DisconnectUser::SILENT == 0 && target.logged_in;
+    if notify {
+        let notice = DisconnectMessage {
+            user_id: requester.user_id,
+            flags: if ban_seconds != 0 {
+                DisconnectMessage::BANNED
+            } else {
+                0
+            },
+            message: request.message,
+            name: requester.record.nick.clone(),
+            ..DisconnectMessage::default()
+        };
+        ctx.state.send_to(
+            target.user_id,
+            MessageType::DISCONNECT_MESSAGE,
+            notice.encode()?,
+        );
+    }
+    if notify {
+        ctx.record(MessageType::DISCONNECT_USER, &target.record.nick);
+    } else {
+        // Before the target's 185 Disconnected.
+        ctx.state.record(
+            ctx.user_id,
+            MessageType::DISCONNECT_USER,
+            &target.record.nick,
+        );
+    }
+    ctx.state.close(target.user_id);
+    if target.user_id == ctx.user_id {
+        Ok(Reply::None)
+    } else {
+        Ok(Reply::Success(MessageType::DISCONNECT_USER.0))
+    }
+}
+
+/// Adds the deny rule of a ban to the settings, and keeps them.
+async fn ban(ctx: &Ctx<'_>, requester: &User, target: &User, seconds: u32) {
+    let mut address = target.address.ip().to_string().into_bytes();
+    address.truncate(0x7f);
+    let mut comments = b"\nBanned by ".to_vec();
+    comments.extend_from_slice(&requester.record.nick);
+    comments.extend_from_slice(b" (");
+    comments.extend_from_slice(&requester.login);
+    comments.extend_from_slice(b").");
+    comments.truncate(0xff);
+    let rule = AddressRule {
+        expires: time::now() + u64::from(seconds) * 1000,
+        address,
+        name: target.record.nick.clone(),
+        comments,
+        ..AddressRule::default()
+    };
+    let config = ctx.state.update_config(|c| c.address_rules.push(rule));
+    if let Err(err) = ctx.state.providers().settings.save(&config).await {
+        tracing::warn!("{}: can't keep the ban: {err}", ctx.peer);
+    }
+}
+
+/// 152 Get User Info.
+pub(super) async fn user_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let request = GetUserInfo::decode(payload).map_err(invalid)?;
+    let user = ctx
+        .state
+        .user(request.user_id)
+        .ok_or(Refusal(code::NOT_FOUND))?;
+    let (account_name, login, class_name) = if user.logged_in {
+        let accounts = &ctx.state.providers().accounts;
+        match accounts.account(&user.login).await {
+            Some(account) => {
+                let class = accounts.class(account.class_index).await;
+                let class_name = class.map_or_else(|| UNKNOWN.to_vec(), |c| c.name);
+                (account.name, user.login.clone(), class_name)
+            }
+            None => (UNKNOWN.to_vec(), user.login.clone(), UNKNOWN.to_vec()),
+        }
+    } else {
+        let n = NOT_LOGGED_IN.to_vec();
+        (n.clone(), n.clone(), n)
+    };
+    let info = UserInfo {
+        user_id: user.user_id,
+        login_time: time::kdx_time(user.connected),
+        time_10: time::kdx_time(user.active),
+        time_18: time::now(),
+        address: short(user.address.to_string().as_bytes()),
+        nick: short(&user.record.nick),
+        info: short(&user.record.info),
+        account_name: short(&account_name),
+        login: short(&login),
+        class_name: short(&class_name),
+        ..UserInfo::default()
+    };
+    let payload = info.encode()?;
+    ctx.record(MessageType::GET_USER_INFO, &user.record.nick);
+    Ok(Reply::Message(MessageType::USER_INFO, payload))
+}
+
+/// `text` cut to the 0xff bytes that a string of 143 Connection Monitor Info or 153 User Info can hold.
+fn short(text: &[u8]) -> Vec<u8> {
+    text[..text.len().min(0xff)].to_vec()
+}
+
+/// 170 Get Server Settings, after the expired bans are dropped.
+pub(super) fn get_settings(ctx: &Ctx<'_>) -> Handled {
+    let now = time::now();
+    let config = ctx.state.update_config(|c| {
+        c.address_rules
+            .retain(|r| r.expires == 0 || r.expires >= now);
+    });
+    let blob = config.settings().encode()?;
+    ctx.record(MessageType::GET_SERVER_SETTINGS, &[]);
+    Ok(Reply::Message(MessageType::SERVER_SETTINGS_INFO, blob))
+}
+
+/// 172 Set Server Settings.
+///
+/// A blob that does not decode, or whose version is not 1, changes nothing,
+/// but the server still keeps its settings and replies.
+pub(super) async fn set_settings(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let settings = ServerSettings::decode(payload)
+        .ok()
+        .filter(|s| s.version == 1);
+    let config = ctx.state.update_config(|c| {
+        if let Some(settings) = &settings {
+            c.apply(settings);
+        }
+    });
+    if let Err(err) = ctx.state.providers().settings.save(&config).await {
+        tracing::warn!("{}: can't keep the settings: {err}", ctx.peer);
+    }
+    ctx.record(MessageType::SET_SERVER_SETTINGS, &[]);
+    Ok(Reply::Message(
+        MessageType::SET_SERVER_SETTINGS_DONE,
+        Vec::new(),
+    ))
+}
+
+/// 174 Shutdown Server.
+///
+/// Every user gets 151 Disconnect Message, the server stops taking new
+/// connections, and it closes every connection 5 seconds later. The
+/// application decides what the mode asks of the computer.
+pub(super) fn shutdown(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let request = ShutdownServer::decode(payload).map_err(invalid)?;
+    if request.mode & 7 == 0 {
+        return Err(Refusal(code::INVALID_VALUE));
+    }
+    let requester = ctx.user().ok_or(Refusal(code::NOT_FOUND))?;
+    let mut message = request.message;
+    message.truncate(ShutdownServer::MAX_MESSAGE_LEN);
+    let notice = DisconnectMessage {
+        user_id: requester.user_id,
+        flags: DisconnectMessage::SHUTDOWN,
+        message,
+        name: requester.record.nick.clone(),
+        ..DisconnectMessage::default()
+    };
+    ctx.state
+        .send_all(MessageType::DISCONNECT_MESSAGE, &notice.encode()?, None);
+    ctx.state.stop_listening();
+    ctx.state.emit(ServerEvent::ShuttingDown {
+        user_id: requester.user_id,
+        mode: request.mode,
+    });
+    let state = ctx.state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(SHUTDOWN_DELAY).await;
+        state.shutdown();
+    });
+    ctx.record(MessageType::SHUTDOWN_SERVER, &[]);
+    Ok(Reply::None)
+}
+
+/// 175 Upgrade Server Software, which this server refuses as Server 1.620 does without a new program.
+pub(super) const fn upgrade() -> Handled {
+    Err(Refusal(FILE_MISSING))
+}
+
+/// 180 Server History Join.
+pub(super) fn join_history(ctx: &Ctx<'_>) -> Handled {
+    if ctx.state.lock().history.members.contains(&ctx.user_id) {
+        return Err(Refusal(code::EXISTS));
+    }
+    ctx.state
+        .record(ctx.user_id, MessageType::SERVER_HISTORY_JOIN, &[]);
+    let mut inner = ctx.state.lock();
+    inner.history.members.push(ctx.user_id);
+    let list = HistoryList {
+        records: inner.history.records(),
+        ..HistoryList::default()
+    };
+    drop(inner);
+    Ok(Reply::Message(
+        MessageType::SERVER_HISTORY_JOIN_REPLY,
+        list.encode()?,
+    ))
+}
+
+/// 182 Server History Leave.
+pub(super) fn leave_history(ctx: &Ctx<'_>) -> Reply {
+    let mut inner = ctx.state.lock();
+    let before = inner.history.members.len();
+    inner.history.members.retain(|&m| m != ctx.user_id);
+    let left = inner.history.members.len() != before;
+    drop(inner);
+    if left {
+        ctx.state
+            .record(ctx.user_id, MessageType::SERVER_HISTORY_LEAVE, &[]);
+    }
+    Reply::None
+}
