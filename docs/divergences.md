@@ -31,3 +31,8 @@ Replies to the client's own requests are not queued, so they do not count.
 When a newsgroup grows past its archive size, Server 1.620 writes the oldest
 messages to a file under News Archives. kdx-server gives them to the
 `NewsProvider`, and the default provider drops them.
+
+### File list order
+
+Server 1.620 sends the items of a folder in the order the file system gives
+them. kdx-server sorts them by name, so every platform gives the same order.

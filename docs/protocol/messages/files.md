@@ -9,6 +9,50 @@ and search.
 File requests address items with a file path. Each user is confined to a base
 folder.
 
+## Base folders
+<!-- [S `FUN_0804d454`, `FUN_080535b4`] -->
+
+The server keeps its base folders in a folder named `Bases`. A user's base
+folder is the first of these that applies:
+
+1. With See All Volumes (22), the list of volumes.
+2. With See All Bases (24), `Bases` itself.
+3. With Has Custom Base Folder (23), `Bases/<login>` if it exists, else the
+   folder that the user's class names.
+4. `Bases/Default`.
+
+If `Bases` does not exist at startup, the server makes `Bases/Default` with two
+folders in it: `Uploads [UL]` and `Admin Dropbox [DB]`. Their tags name the
+built-in folder access items `UL` and `DB`; see [1100 Create Folder
+Access](folder-access.md#m1100).
+
+A name in a path is 1 to 255 bytes, is not `.` or `..`, and holds no `/` and no
+0 byte. A path that names no folder gets 0x30068, and a path that names a file
+where a folder must be gets 0x3006b. <!-- [S `FUN_08094084`] --> Errors from the
+file system map to codes such as 0x30066 (missing item), 0x30073 (the name
+exists), 0x3006e (read-only), and 0x30076 (a bad name). <!-- [S `FUN_08091820`]
+-->
+
+Our server also refuses a path that leaves the base folder through a symbolic
+link. It shows a link whose target is outside the base folder as an unattached
+alias. <!-- [I] -->
+
+## Kinds
+<!-- [S `FUN_0806a1bc`, `FUN_08069b58`] -->
+
+The server makes each item's kind from its attributes and its name. An
+unattached alias is `alias/unattached`, an alias of a folder is `alias/folder`,
+and a folder is `folder`. For anything else, it reads the last 4 bytes of the
+name. If one of the last 2 to 4 bytes is a `.`, the 1 to 3 bytes after the
+last such `.` are the extension. The server makes ASCII letters lower case, and
+pads the extension with spaces to 3 bytes. A known extension, such as `txt`,
+gives a kind such as `text/plain`. An unknown one gives the 3 padded bytes after
+the prefix `exttype`, as in `exttype/bin`, or `exttype/xy ` for `a.xy`. A name
+with no such `.` is `data`, so `page.html` is `data`.
+
+Many kinds have a 1-byte code, such as 0x10 for `text/plain`, 3 for `folder`,
+and 1 for `data`. The code goes in byte 0x34 of a [401 File List](#m401) entry.
+
 ## File path requests
 
 A *name list* below has the same layout as a file path: a u16 count, then, for
@@ -16,8 +60,9 @@ each name, a u16 0, a u8 length, and the name. When a request holds paths back
 to back, each one carries its own length, and the root is written as a count of
 0 (`00 00`), not left empty (`captures/linux-files.pcapng` frames 206 and
 241). <!-- [O] --> `kdx_proto::msg::FilePath::decode_delimited` reads such a
-path. Each request also passes the folder access check with an access kind. If
-the check fails, the reply is [1 Status](status.md#m1) 0x10014. <!-- [S
+path. Each request also passes the [folder access
+check](folder-access.md#the-access-check) with an access kind. If the check
+fails, the reply is [1 Status](status.md#m1) 0x10014. <!-- [S
 `FUN_08057e5c`] --> `kdx_proto::msg::file` re-encodes each request below byte
 for byte (test `linux_files`).
 
@@ -46,8 +91,12 @@ Struct `GetFileList` (dynamic):<a id="sGetFileList"></a>
 The server replies with [401 File List](#m401).
 
 If the folder access check fails, or the server cannot read the folder, the
-server also replies with an empty [401 File List](#m401). It then writes a
-history record of kind [400 Get File List](#m400).
+server also replies with an empty [401 File List](#m401). In each case it writes
+a history record of kind [400 Get File List](#m400), with the path. The server
+checks See Folder Content (bit 1). <!-- [S] -->
+
+Server 1.620 lists the entries in the order that the file system gives them.
+Our server sorts them by name. <!-- [I] -->
 
 ### <a id="m401"></a>401 File List
 Initiator: Server. Reply to [400 Get File List](#m400).
@@ -69,27 +118,34 @@ Struct `FileListEntry` (dynamic):<a id="sFileListEntry"></a>
 | 0x00 | 8 | `u64` | `size` | 0x1000 for folders. |
 | 0x08 | 8 | `u64` | `created` | Time. |
 | 0x10 | 8 | `u64` | `modified` | Time. |
-| 0x18 | 8 | `u8[8]` | `ignored_18` |  |
-| 0x20 | 4 | `u32` | `attributes` | 1 for a file, and 0x01000002 for a folder. <!-- [O] --> The server clears bit 24 and tests 0x42. <!-- [S] --> |
+| 0x18 | 8 | `u8[8]` | `ignored_18` | Probably 0. <!-- [I] --> |
+| 0x20 | 4 | `u32` | `attributes` | See below. |
 | 0x24 | 10 | `u8[10]` | `ignored_24` |  |
 | 0x2e | 2 | `u16` | `ignored_2e` | 0xffff for folders, and 0 for a file. |
 | 0x30 | 2 | `u16` | `access_item` | The folder access entry's icon: 0x2c for Dropbox, 0x2b for Uploads, and 0 for a file; see [1100 Create Folder Access](folder-access.md#m1100). <!-- [S] --> |
 | 0x32 | 2 | `u8[2]` | `ignored_32` |  |
-| 0x34 | 1 | `u8` | `ignored_34` | 4 for `Admin Dropbox [DB]`, 5 for `Uploads [UL]`, and 0 for a file. |
+| 0x34 | 1 | `u8` | `kind_code` | The code of the kind; see [Kinds](#kinds). 0 if the kind has no code. |
 | 0x35 | 1 | `u8` | `name_len` |  |
 | 0x36 | 1 | `u8` | `kind_len` |  |
-| 0x37 | 1 | `u8` | `ignored_37` |  |
+| 0x37 | 1 | `u8` | `ignored_37` | The length of a third string, which is empty. <!-- [S] --> |
 | 0x38 | `name_len` | `str` | `name` |  |
-|  | `kind_len` | `str` | `kind` | Empty for folders, and for some files; see below. `exttype/bin` for a `.bin` file, as in [413 Download File (R)](#m413). |
+|  | `kind_len` | `str` | `kind` | Empty when `kind_code` gives the kind. `exttype/bin` for a `.bin` file. |
 |  | pad4 | `u8[]` | `padding` | Uninitialized. <!-- [O] --> |
 
-The kind can be empty for a file too. In `captures/linux-files.pcapng`, [401
-File List](#m401) gives no kind for `upload.txt`, or for `upload2.txt` after the
-rename, while [410 File/Folder Info](#m410) and [413 Download File (R)](#m413)
-give `text/plain`, the kind from its [415 Upload File](#m415). <!-- [O
-`captures/linux-files.pcapng` frames 45, 56, 68, 82, 87, 93] --> So the server
-probably keeps the kind with the file, but does not always put it in this field.
-<!-- [I] -->
+The attributes are 1 for a file, 2 for a folder, 4 for an alias, 0x10 for a
+device, 0x20 for an alias whose original is missing, and 0x40 for an alias of a
+folder, so an alias of a folder is 0x44. A folder that has a tag that names an
+item also gets 0x01000000, and its `access_item` is the item's icon. <!-- [S
+`FUN_08095830`, `FUN_0804d938`] -->
+
+When the kind has a code, the server sends the code and an empty kind string.
+Then an item whose icon is 0x2c gets code 4, and one whose icon is 0x2b gets
+code 5. <!-- [S `FUN_0804d938`] --> So `Admin Dropbox [DB]` has code 4, `Uploads
+[UL]` code 5, and `upload.txt` code 0x10 (`text/plain`) with no kind string,
+while [410 File/Folder Info](#m410) gives `text/plain` as text. <!-- [O
+`captures/linux-files.pcapng` frames 56, 87] --> Test `linux_files` of
+`kdx-server` replays the capture and gets the same entries, apart from times
+and folder sizes. <!-- [O] -->
 
 In `captures/kdx-cli.pcapng`, a 600000-byte `cli-big.bin` is listed with size
 0x927c0 and kind `exttype/bin`. <!-- [O] -->
@@ -116,8 +172,17 @@ The strings come in the order name, access, owner, but the access length comes
 first. <!-- [S `FUN_0804e0f8`] -->
 
 With a tag, the folder is named `name [tag]`, or `name [tag,owner]` with an
-owner login. A name that ends in a reserved suffix, such as `lnk`, gets 0x30076.
+owner login. Without a tag, the server ignores the owner. A name with the
+extension `lnk` in any case gets 0x30076, and so does a name that already ends
+in a ` [tag]`. If the full name is longer than 255 bytes, the server cuts it,
+and a cut name that no longer ends in `]` gets 0x30076. The parent needs
+Create/Upload Folders (bit 4). The new folder is private to the server's user.
+<!-- [S `FUN_0804e0f8`, `FUN_08093504`] --> A payload of less than 0x18 bytes
+gets 0x10002, and lengths that run past its end get 0x1000a. If the name is
+empty and the path's last name is also empty, the reply is 0x30076.
+
 If it succeeds, the reply is [1 Status](status.md#m1) 0x192 (frame 29). The
+history record holds the name and the parent's path. <!-- [S] --> The
 client's New Folder dialog has Name, a Folder Access menu, and Owner Login.
 Frame 26 is 51 bytes: the name `lab-folder` and the path `Uploads [UL]`, with no
 tag, no owner, and no padding (`CreateFolder`). <!-- [O] -->
@@ -130,6 +195,14 @@ The request is the destination folder path, the source folder path, then a name
 list of items in the source folder. Frame 95 holds `Uploads [UL]`, `Uploads
 [UL]`, and `upload2.txt`. If it succeeds, the reply is [1 Status](status.md#m1)
 0x193 (frame 98). It has the layout of [407 Move File/Folder](#m407).
+
+The source needs Alias Out (bit 8), and the destination Alias In (bit 7).
+Without Modify Folder Access (28), an item whose name has a tag gets 0x10014. If
+the name exists in the destination, the server tries once more with ` alias`
+after the stem, as in `upload2 alias.txt`. It cuts the stem so that the name
+stays within 255 bytes. If that name also exists, the reply is 0x30073. A
+payload of less than 6 bytes gets 0x10002, and a path that does not parse gets
+0x1000a. <!-- [S `FUN_0804e4ec`, `FUN_0806b060`] -->
 
 Struct `MoveItems` (dynamic):<a id="sMoveItems"></a>
 
@@ -160,8 +233,9 @@ Initiator: Client. Privilege: Delete (18).
 <!-- [S `FUN_0804e980`; O `captures/linux-files.pcapng` frames 241 to 244] -->
 
 The request is a folder path, then a name list. Frame 241 holds the root, then
-`lab-folder`. Each item gets a history record. If it succeeds, the reply is [1
-Status](status.md#m1) 0x195 (frame 244).
+`lab-folder`. Each item gets a history record with its name. If it succeeds,
+the reply is [1 Status](status.md#m1) 0x195 (frame 244). The folder needs Delete
+Items (bit 11). A payload of less than 4 bytes gets 0x10002. <!-- [S] -->
 
 Struct `MoveToTrash` (dynamic):<a id="sMoveToTrash"></a>
 
@@ -188,7 +262,10 @@ The request is the destination folder path, the source folder path, then a name
 list. Frame 76 moves `upload.txt` from `Uploads [UL]/lab-folder` to `Uploads
 [UL]`. Frame 127 moves `upload2.txt` back into `lab-folder`, and frame 206 moves
 `lab-folder` to the root. If it succeeds, the reply is [1 Status](status.md#m1)
-0x197 (frames 80, 131, and 210).
+0x197 (frames 80, 131, and 210). The source needs Move Out (bit 6), and the
+destination Move In (bit 5). An item that exists in the destination gets
+0x30073. The short payload checks are those of [403 Create Alias](#m403). <!--
+[S `FUN_0804ebd8`] -->
 
 Struct `MoveFileFolder` (dynamic):<a id="sMoveFileFolder"></a>
 
@@ -223,25 +300,31 @@ Volume Info](#m422) instead.
 ### <a id="m410"></a>410 File/Folder Info
 Initiator: Server. Reply to [409 Get File/Folder Info](#m409).
 
-The reply is 82 bytes for `Uploads [UL]`:
+The parent folder needs Read/Download Files (bit 2). An alias gives its
+original's size and times, unless the original is missing. A folder gives the
+number of items in it. Times are whole seconds; the server writes the last
+modification as `created`, and the last status change as `modified`. <!-- [S
+`FUN_0804ef00`, `FUN_08095104`] --> The reply is 82 bytes for `Uploads [UL]`:
 
 Struct `FileInfo` (dynamic):<a id="sFileInfo"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 4 | `u32` | `ignored_00` | 0x39 |
-| 0x04 | 4 | `u32` | `ignored_04` | 0xbf |
+| 0x00 | 4 | `u32` | `capabilities` | What the file system supports: 0x39 on Linux. <!-- [S] --> |
+| 0x04 | 4 | `u32` | `rights` | 0xbe with Set File/Folder Attributes (20), and 1 with Rename (17). <!-- [S] --> |
 | 0x08 | 8 | `u64` | `size` |  |
 | 0x10 | 8 | `u64` | `created` |  |
 | 0x18 | 8 | `u64` | `modified` |  |
-| 0x20 | 8 | `u8[8]` | `ignored_20` |  |
-| 0x28 | 4 | `u32` | `ignored_28` | 2 (frame 138 of `captures/probe.pcapng`). |
-| 0x2c | 17 | `u8[17]` | `ignored_2c` |  |
+| 0x20 | 8 | `u8[8]` | `ignored_20` | 0 <!-- [S] --> |
+| 0x28 | 4 | `u32` | `attributes` | As in [401 File List](#m401). 2 (frame 138 of `captures/probe.pcapng`). |
+| 0x2c | 10 | `u8[10]` | `ignored_2c` |  |
+| 0x36 | 2 | `u16` | `item_count` | The number of items in a folder. <!-- [S] --> |
+| 0x38 | 5 | `u8[5]` | `ignored_38` |  |
 | 0x3d | 1 | `u8` | `name_len` |  |
 | 0x3e | 1 | `u8` | `kind_len` |  |
-| 0x3f | 1 | `u8` | `ignored_3f` |  |
+| 0x3f | 1 | `u8` | `ignored_3f` | The length of a third string, which is empty. <!-- [S] --> |
 | 0x40 | `name_len` | `str` | `name` |  |
-|  | `kind_len` | `str` | `kind` | `folder` |
+|  | `kind_len` | `str` | `kind` | See [Kinds](#kinds), such as `folder`. |
 |  | rest | `u8[]` | `rest` | Any bytes after the kind. None in the capture. |
 
 ### <a id="m411"></a>411 Set File/Folder Info
@@ -261,9 +344,16 @@ Struct `SetFileInfo` (dynamic):<a id="sSetFileInfo"></a>
 | 0x34 | `path_len` | [`FilePath`](../encodings.md#sFilePath) | `path` | Frame 89 renames `Uploads [UL]/upload.txt` to `upload2.txt`. |
 |  | `name_len` | `str` | `name` |  |
 
-Without Modify Folder Access (28), a new name must keep the folder's ` [tag]`
-suffix. There is no reply, whether it succeeds or not: frame 89 gets no Status
-for its txid. Frame 89 is 93 bytes, with no padding. <!-- [O] -->
+Only the low byte of the flags counts. A rename needs Rename (bit 12) on the
+parent folder, and the root cannot be renamed. Without Modify Folder Access
+(28), the new name must keep the old name's bracket text, tag and owner, byte
+for byte. A name that exists gets 0x30073, and a bad name 0x30076. A payload
+shorter than 0x34 bytes plus the path and string lengths gets 0x10002. <!-- [S
+`FUN_0804f684`, `FUN_08057f2c`, `FUN_08093e58`] -->
+
+If it succeeds, there is no reply: frame 89 gets no Status for its txid. Frame
+89 is 93 bytes, with no padding. <!-- [O] --> If it fails, the reply is a [1
+Status](status.md#m1) error. <!-- [S] -->
 
 Downloads and uploads use their own connection; see
 [transfers.md](../transfers.md).
@@ -674,7 +764,7 @@ Struct `FileSearchEntry` (dynamic):<a id="sFileSearchEntry"></a>
 | 0x24 | 10 | `u8[10]` | `ignored_24` |  |
 | 0x2e | 2 | `u16` | `ignored_2e` | As in [401 File List](#m401). |
 | 0x30 | 4 | `u8[4]` | `ignored_30` |  |
-| 0x34 | 1 | `u8` | `ignored_34` | 0x10 for a file. <!-- [O] --> |
+| 0x34 | 1 | `u8` | `kind_code` | As in [401 File List](#m401). 0x10 for `a.txt`. <!-- [O] --> |
 | 0x35 | 1 | `u8` | `ignored_35` |  |
 | 0x36 | 1 | `u8` | `name_len` |  |
 | 0x37 | 1 | `u8` | `ignored_37` |  |

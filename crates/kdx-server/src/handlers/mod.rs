@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
-use kdx_proto::msg::{Privilege, Status};
+use kdx_proto::msg::{FilePath, Privilege, Status};
 use kdx_proto::MessageType;
 
 use crate::error::{code, Refusal};
@@ -12,6 +12,8 @@ use crate::state::{SharedState, User};
 mod accounts;
 mod admin;
 mod chat;
+mod files;
+mod folder_access;
 mod messages;
 mod news;
 mod user;
@@ -35,7 +37,15 @@ pub(crate) struct Ctx<'a> {
     pub user_id: u32,
     pub peer: SocketAddr,
     /// History records that wait for the reply to go out.
-    records: Mutex<Vec<(User, MessageType, Vec<u8>)>>,
+    records: Mutex<Vec<PendingRecord>>,
+}
+
+/// A history record that waits for the reply to go out.
+struct PendingRecord {
+    user: User,
+    kind: MessageType,
+    detail: Vec<u8>,
+    path: FilePath,
 }
 
 impl<'a> Ctx<'a> {
@@ -55,19 +65,41 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// Adds a history record about the session's user and the file path `path`, once the reply has gone out.
+    pub fn record_at(&self, kind: MessageType, detail: &[u8], path: &FilePath) {
+        if let Some(user) = self.user() {
+            self.push_record(user, kind, detail, path.clone());
+        }
+    }
+
     /// Adds a history record about `user`, as the user was then, once the reply has gone out.
     pub fn record_as(&self, user: User, kind: MessageType, detail: &[u8]) {
+        self.push_record(user, kind, detail, FilePath::default());
+    }
+
+    fn push_record(&self, user: User, kind: MessageType, detail: &[u8], path: FilePath) {
         self.records
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push((user, kind, detail.to_vec()));
+            .push(PendingRecord {
+                user,
+                kind,
+                detail: detail.to_vec(),
+                path,
+            });
     }
 
     /// Adds the history records that waited for the reply.
     pub fn flush_records(&self) {
         let records = std::mem::take(&mut *self.records.lock().unwrap_or_else(|e| e.into_inner()));
-        for (user, kind, detail) in records {
-            self.state.record_about(&user, kind, &detail);
+        for record in records {
+            let PendingRecord {
+                user,
+                kind,
+                detail,
+                path,
+            } = record;
+            self.state.record_about_at(&user, kind, &detail, path);
         }
     }
 
@@ -116,6 +148,15 @@ const fn allowed_by(kind: MessageType) -> &'static [Privilege] {
         }
         T::GET_NEWSGROUP_LIST | T::GET_NEWS_MESSAGES | T::GET_NEWS_MESSAGE => &[P::ViewNews],
         T::POST_NEWS_MESSAGE => &[P::PostNews],
+        T::CREATE_FOLDER => &[P::Upload],
+        T::CREATE_ALIAS => &[P::CreateAliases],
+        T::MOVE_TO_TRASH => &[P::Delete],
+        T::MOVE_FILE_FOLDER => &[P::Move],
+        T::EMPTY_TRASH => &[P::EmptyTrash],
+        T::CREATE_FOLDER_ACCESS | T::DELETE_FOLDER_ACCESS | T::SET_FOLDER_ACCESS => {
+            &[P::ModifyFolderAccess]
+        }
+        T::GET_FOLDER_ACCESS => &[P::ViewFolderAccess],
         _ => &[],
     }
 }
@@ -204,6 +245,20 @@ pub(crate) async fn dispatch(ctx: &Ctx<'_>, kind: MessageType, payload: &[u8]) -
         T::GET_NEWS_MESSAGE => news::message(ctx, payload),
         T::POST_NEWS_MESSAGE => news::post(ctx, payload).await,
         T::DELETE_NEWS_MESSAGE => news::delete_message(ctx, payload).await,
+        T::GET_FILE_LIST => files::list(ctx, payload).await,
+        T::CREATE_FOLDER => files::create_folder(ctx, payload).await,
+        T::CREATE_ALIAS => files::create_alias(ctx, payload).await,
+        T::MOVE_TO_TRASH => files::move_to_trash(ctx, payload).await,
+        T::MOVE_FILE_FOLDER => files::move_items(ctx, payload).await,
+        T::GET_FILE_FOLDER_INFO => files::info(ctx, payload).await,
+        T::SET_FILE_FOLDER_INFO => files::set_info(ctx, payload).await,
+        T::LAUNCH_FILE => Err(Refusal(code::ACCESS_DENIED)),
+        T::EMPTY_TRASH => files::empty_trash(ctx).await,
+        T::CREATE_FOLDER_ACCESS => folder_access::create(ctx, payload).await,
+        T::DELETE_FOLDER_ACCESS => folder_access::delete(ctx, payload).await,
+        T::GET_FOLDER_ACCESS => folder_access::get(ctx, payload),
+        T::SET_FOLDER_ACCESS => folder_access::set(ctx, payload).await,
+        T::GET_FOLDER_ACCESS_LIST => folder_access::list(ctx, payload),
         _ => {
             tracing::debug!("{}: ignored {kind}", ctx.peer);
             return None;

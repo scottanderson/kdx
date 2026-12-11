@@ -46,13 +46,13 @@ pub struct FileListEntry {
     pub access_item: u16,
     /// Bytes 0x32 and 0x33; meaning unknown.
     pub ignored_32: [u8; 2],
-    /// Meaning unknown; 4 or 5 in the lab.
-    pub ignored_34: u8,
+    /// The code of a well-known kind, which then leaves `kind` empty; 0 for any other kind.
+    pub kind_code: u8,
     /// Byte 0x37; meaning unknown.
     pub ignored_37: u8,
     /// Item name.
     pub name: Vec<u8>,
-    /// For files, probably a type derived from the extension, such as `exttype/bin`.
+    /// The kind, such as `exttype/bin`; empty when `kind_code` gives it.
     pub kind: Vec<u8>,
     /// Bytes after the kind up to the next multiple of 4, uninitialized on the wire; empty in a new entry.
     pub padding: Vec<u8>,
@@ -92,7 +92,7 @@ impl FileListEntry {
                 ignored_2e: u16::from_be_bytes([entry[0x2e], entry[0x2f]]),
                 access_item: u16::from_be_bytes([entry[0x30], entry[0x31]]),
                 ignored_32: entry[0x32..0x34].try_into().expect("2 bytes"),
-                ignored_34: entry[0x34],
+                kind_code: entry[0x34],
                 ignored_37: entry[0x37],
                 name,
                 kind,
@@ -121,7 +121,7 @@ impl FileListEntry {
             fixed[0x2e..0x30].copy_from_slice(&entry.ignored_2e.to_be_bytes());
             fixed[0x30..0x32].copy_from_slice(&entry.access_item.to_be_bytes());
             fixed[0x32..0x34].copy_from_slice(&entry.ignored_32);
-            fixed[0x34] = entry.ignored_34;
+            fixed[0x34] = entry.kind_code;
             fixed[0x35] = len_u8(&entry.name, "file name")?;
             fixed[0x36] = len_u8(&entry.kind, "kind")?;
             fixed[0x37] = entry.ignored_37;
@@ -138,10 +138,10 @@ impl FileListEntry {
 /// 410 File/Folder Info.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileInfo {
-    /// Meaning unknown; 0x39 in the lab.
-    pub ignored_00: u32,
-    /// Meaning unknown; 0xbf in the lab.
-    pub ignored_04: u32,
+    /// What the server's file system supports; 0x39 on Linux.
+    pub capabilities: u32,
+    /// What the user may change: 0xbe with Set File/Folder Attributes, and 1 with Rename.
+    pub rights: u32,
     /// Size in bytes.
     pub size: u64,
     /// Creation time in milliseconds.
@@ -150,10 +150,14 @@ pub struct FileInfo {
     pub modified: u64,
     /// Bytes 0x20 to 0x27; meaning unknown.
     pub ignored_20: [u8; 8],
-    /// Meaning unknown; 2 for a folder in the lab.
-    pub ignored_28: u32,
-    /// Bytes 0x2c to 0x3c; meaning unknown.
-    pub ignored_2c: [u8; 0x11],
+    /// Attributes, as in 401 File List: 1 for a file and 2 for a folder.
+    pub attributes: u32,
+    /// Bytes 0x2c to 0x35; meaning unknown.
+    pub ignored_2c: [u8; 0x0a],
+    /// The number of items in a folder.
+    pub item_count: u16,
+    /// Bytes 0x38 to 0x3c; meaning unknown.
+    pub ignored_38: [u8; 5],
     /// Byte 0x3f; meaning unknown.
     pub ignored_3f: u8,
     /// Item name.
@@ -174,14 +178,16 @@ impl FileInfo {
         let lens = [usize::from(buf[0x3d]), usize::from(buf[0x3e])];
         let ([name, kind], end) = strings(buf, Self::HEADER_LEN, lens)?;
         Ok(Self {
-            ignored_00: u32_at(buf, 0),
-            ignored_04: u32_at(buf, 4),
+            capabilities: u32_at(buf, 0),
+            rights: u32_at(buf, 4),
             size: u64_at(buf, 8),
             created: u64_at(buf, 0x10),
             modified: u64_at(buf, 0x18),
             ignored_20: buf[0x20..0x28].try_into().expect("8 bytes"),
-            ignored_28: u32_at(buf, 0x28),
-            ignored_2c: buf[0x2c..0x3d].try_into().expect("17 bytes"),
+            attributes: u32_at(buf, 0x28),
+            ignored_2c: buf[0x2c..0x36].try_into().expect("10 bytes"),
+            item_count: u16_at(buf, 0x36),
+            ignored_38: buf[0x38..0x3d].try_into().expect("5 bytes"),
             ignored_3f: buf[0x3f],
             name,
             kind,
@@ -192,14 +198,16 @@ impl FileInfo {
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.ignored_00.to_be_bytes());
-        out[4..8].copy_from_slice(&self.ignored_04.to_be_bytes());
+        out[0..4].copy_from_slice(&self.capabilities.to_be_bytes());
+        out[4..8].copy_from_slice(&self.rights.to_be_bytes());
         out[8..0x10].copy_from_slice(&self.size.to_be_bytes());
         out[0x10..0x18].copy_from_slice(&self.created.to_be_bytes());
         out[0x18..0x20].copy_from_slice(&self.modified.to_be_bytes());
         out[0x20..0x28].copy_from_slice(&self.ignored_20);
-        out[0x28..0x2c].copy_from_slice(&self.ignored_28.to_be_bytes());
-        out[0x2c..0x3d].copy_from_slice(&self.ignored_2c);
+        out[0x28..0x2c].copy_from_slice(&self.attributes.to_be_bytes());
+        out[0x2c..0x36].copy_from_slice(&self.ignored_2c);
+        out[0x36..0x38].copy_from_slice(&self.item_count.to_be_bytes());
+        out[0x38..0x3d].copy_from_slice(&self.ignored_38);
         out[0x3d] = len_u8(&self.name, "file name")?;
         out[0x3e] = len_u8(&self.kind, "kind")?;
         out[0x3f] = self.ignored_3f;
@@ -755,8 +763,8 @@ pub struct FileSearchEntry {
     pub ignored_2e: u16,
     /// Bytes 0x30 to 0x33; meaning unknown.
     pub ignored_30: [u8; 4],
-    /// Meaning unknown; 0x10 for a file in the lab.
-    pub ignored_34: u8,
+    /// The code of a well-known kind, as in 401 File List.
+    pub kind_code: u8,
     /// Byte 0x35; meaning unknown.
     pub ignored_35: u8,
     /// Byte 0x37; meaning unknown.
@@ -801,7 +809,7 @@ impl FileSearchEntry {
                 ignored_24: entry[0x24..0x2e].try_into().expect("10 bytes"),
                 ignored_2e: u16_at(entry, 0x2e),
                 ignored_30: entry[0x30..0x34].try_into().expect("4 bytes"),
-                ignored_34: entry[0x34],
+                kind_code: entry[0x34],
                 ignored_35: entry[0x35],
                 ignored_37: entry[0x37],
                 name,
@@ -834,7 +842,7 @@ impl FileSearchEntry {
             fixed[0x24..0x2e].copy_from_slice(&entry.ignored_24);
             fixed[0x2e..0x30].copy_from_slice(&entry.ignored_2e.to_be_bytes());
             fixed[0x30..0x34].copy_from_slice(&entry.ignored_30);
-            fixed[0x34] = entry.ignored_34;
+            fixed[0x34] = entry.kind_code;
             fixed[0x35] = entry.ignored_35;
             fixed[0x36] = len_u8(&entry.name, "file name")?;
             fixed[0x37] = entry.ignored_37;

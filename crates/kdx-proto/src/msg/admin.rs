@@ -1226,12 +1226,12 @@ pub struct FolderAccessItem {
     pub icon: u32,
     /// Bytes 0x08 to 0x0f; meaning unknown.
     pub ignored_08: [u8; 8],
-    /// Meaning unknown; 0 in the lab.
+    /// A copy of byte 0xac of the item's record; meaning unknown.
     pub ignored_10: u8,
     /// Item name.
     pub name: Vec<u8>,
-    /// A second string; empty in the lab.
-    pub second: Vec<u8>,
+    /// The item's owner login.
+    pub owner: Vec<u8>,
     /// Description.
     pub description: Vec<u8>,
     /// Bytes after the description up to the next multiple of 4, as received; empty in a new item.
@@ -1247,7 +1247,7 @@ impl FolderAccessItem {
         decode_counted(buf, 0, |entry| {
             need(entry, Self::HEADER_LEN)?;
             let lens = [0x11, 0x12, 0x13].map(|at| usize::from(entry[at]));
-            let ([name, second, description], end) = strings(entry, Self::HEADER_LEN, lens)?;
+            let ([name, owner, description], end) = strings(entry, Self::HEADER_LEN, lens)?;
             let (padding, padded) = padding(entry, end);
             let item = Self {
                 flags: u32_at(entry, 0),
@@ -1255,7 +1255,7 @@ impl FolderAccessItem {
                 ignored_08: entry[8..0x10].try_into().expect("8 bytes"),
                 ignored_10: entry[0x10],
                 name,
-                second,
+                owner,
                 description,
                 padding,
             };
@@ -1273,9 +1273,9 @@ impl FolderAccessItem {
             entry[8..0x10].copy_from_slice(&item.ignored_08);
             entry[0x10] = item.ignored_10;
             entry[0x11] = len_u8(&item.name, "item name")?;
-            entry[0x12] = len_u8(&item.second, "second string")?;
+            entry[0x12] = len_u8(&item.owner, "owner login")?;
             entry[0x13] = len_u8(&item.description, "description")?;
-            for s in [&item.name, &item.second, &item.description, &item.padding] {
+            for s in [&item.name, &item.owner, &item.description, &item.padding] {
                 entry.extend_from_slice(s);
             }
             Ok(entry)
@@ -1293,10 +1293,10 @@ pub struct FolderAccess {
     pub flags: u32,
     /// Icon, such as 0x2c for Dropbox.
     pub icon: u32,
-    /// Probably the owner's rule; permission bits in the top u16.
-    pub rule: u32,
-    /// One rule per account class: permission bits in the top u16, bit 0 first.
+    /// One rule per account class, by class index: permission bits in the top u16, bit 0 first.
     pub class_rules: [u32; 32],
+    /// The rule for a user whose login is the item's owner.
+    pub owner_rule: u32,
     /// Bytes 0x90 to 0xac; meaning unknown.
     pub ignored_90: [u8; 0x1d],
     /// Meaning unknown; 0 in the lab.
@@ -1332,8 +1332,8 @@ impl FolderAccess {
             ignored_00: u32_at(buf, 0),
             flags: u32_at(buf, 4),
             icon: u32_at(buf, 8),
-            rule: u32_at(buf, 0x0c),
-            class_rules: std::array::from_fn(|i| u32_at(buf, 0x10 + 4 * i)),
+            class_rules: std::array::from_fn(|i| u32_at(buf, 0x0c + 4 * i)),
+            owner_rule: u32_at(buf, 0x8c),
             ignored_90: buf[0x90..0xad].try_into().expect("29 bytes"),
             ignored_b0: buf[0xb0],
             ignored_b2: buf[0xb2..0xb8].try_into().expect("6 bytes"),
@@ -1351,10 +1351,10 @@ impl FolderAccess {
         out[0..4].copy_from_slice(&self.ignored_00.to_be_bytes());
         out[4..8].copy_from_slice(&self.flags.to_be_bytes());
         out[8..0x0c].copy_from_slice(&self.icon.to_be_bytes());
-        out[0x0c..0x10].copy_from_slice(&self.rule.to_be_bytes());
         for (i, rule) in self.class_rules.iter().enumerate() {
-            out[0x10 + 4 * i..0x14 + 4 * i].copy_from_slice(&rule.to_be_bytes());
+            out[0x0c + 4 * i..0x10 + 4 * i].copy_from_slice(&rule.to_be_bytes());
         }
+        out[0x8c..0x90].copy_from_slice(&self.owner_rule.to_be_bytes());
         out[0x90..0xad].copy_from_slice(&self.ignored_90);
         out[0xad] = len_u8(&self.name, "item name")?;
         out[0xae] = len_u8(&self.owner, "owner login")?;

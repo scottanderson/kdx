@@ -191,7 +191,7 @@ fn file_search() {
     assert_eq!(hit.size, 6);
     assert_eq!(hit.attributes, ATTR_FILE);
     assert_eq!(hit.created, hit.modified);
-    assert_eq!(hit.ignored_34, 0x10);
+    assert_eq!(hit.kind_code, 0x10);
     assert!(hit.name.is_empty());
     assert_eq!(hit.path, FilePath::new(["lab-files", "a.txt"]));
     assert_eq!(FileSearchEntry::encode_list(&hits).unwrap(), wire);

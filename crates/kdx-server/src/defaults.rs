@@ -1,6 +1,6 @@
 //! The records that a new KDX Server 1.620 starts with.
 
-use kdx_proto::msg::admin::{Account, AccountClass};
+use kdx_proto::msg::admin::{Account, AccountClass, FolderAccess};
 use kdx_proto::msg::chat::ChatRecord;
 use kdx_proto::msg::news::NewsMessage;
 use kdx_proto::msg::{Color, Privilege, Privileges};
@@ -148,4 +148,53 @@ fn privileges(bits: &[u8]) -> Privileges {
     let mut bytes = [0; Privileges::LEN];
     bytes[..bits.len()].copy_from_slice(bits);
     Privileges::decode(bytes)
+}
+
+/// The folder access items: `DB` for drop boxes, `UL` for uploads, and `[Default]`.
+///
+/// Class 0, Administrator, may do anything in each. Elsewhere the other
+/// classes may see and read files. In a drop box they may put items in but
+/// not see them, and its owner may do anything. In an upload folder they may
+/// also add items, but not delete, rename, or move them out.
+pub fn folder_access() -> Vec<FolderAccess> {
+    const ALL: u32 = 0xfffe_0000;
+    let item = |name: &[u8], flags, icon, rule, owner_rule, description: &[u8]| {
+        let mut class_rules = [rule; 32];
+        class_rules[0] = ALL;
+        FolderAccess {
+            flags,
+            icon,
+            class_rules,
+            owner_rule,
+            name: name.to_vec(),
+            description: description.to_vec(),
+            ..FolderAccess::default()
+        }
+    };
+    vec![
+        item(
+            crate::folder_access::DEFAULT_ITEM,
+            FolderAccess::BUILT_IN,
+            0,
+            0xe0a0_0000,
+            0,
+            b"The rules for every folder that no folder above it overrides.",
+        ),
+        item(
+            b"DB",
+            FolderAccess::OWNER_IN_NAME,
+            0x2c,
+            0x9d40_0000,
+            ALL,
+            b"A drop box: others can put items in, and only the owner can see them.",
+        ),
+        item(
+            b"UL",
+            0,
+            0x2b,
+            0xfde0_0000,
+            0,
+            b"A shared folder for uploads.",
+        ),
+    ]
 }
