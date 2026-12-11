@@ -10,7 +10,8 @@ use kdx_codec::{Frame, SessionCodec};
 use kdx_proto::handshake::{
     Hello, Status, CLIENT_SUB_VERSION, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX,
 };
-use kdx_proto::msg::admin::{Account, AccountClass};
+use kdx_proto::msg::admin::{Account, AccountClass, RcvBroadcast};
+use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::{Privilege, UserRecord};
 use kdx_proto::session::Header;
 use kdx_proto::{AccountKey, MessageType};
@@ -22,6 +23,7 @@ use tokio_util::codec::Framed;
 use crate::account::{account_color, effective_privileges};
 use crate::event::ServerEvent;
 use crate::handlers::{self, Ctx, Reply};
+use crate::limits::{self, FloodStep, RequestFlood};
 use crate::state::{Outgoing, SharedState, User};
 use crate::Acceptor;
 
@@ -33,14 +35,21 @@ pub(crate) async fn serve<S>(state: Arc<SharedState>, stream: S, peer: SocketAdd
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    let (user_id, rx) = state.connect(peer);
+    let (user_id, rx) = match state.connect(peer) {
+        Ok(connected) => connected,
+        Err(reason) => {
+            tracing::info!("{peer}: refused: {reason:?}");
+            return;
+        }
+    };
     let ctx = Ctx::new(&state, user_id, peer);
+    let flood = RequestFlood::new(state.seconds());
     let handshake_timeout = state.config().handshake_timeout;
     match timeout(handshake_timeout, login(&ctx, stream)).await {
         Err(_) => tracing::debug!("{peer}: handshake timed out"),
         Ok(None) => {}
         Ok(Some((framed, Login::Account))) => {
-            if let Err(err) = run(&ctx, framed, rx).await {
+            if let Err(err) = run(&ctx, framed, rx, flood).await {
                 tracing::debug!("{peer}: user {user_id}: {err}");
             }
             ctx.flush_records();
@@ -203,6 +212,9 @@ async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
         class_index: account.class_index,
         privileges,
         session_key,
+        flood_limit: class
+            .as_ref()
+            .map_or(limits::DEFAULT_FLOOD_LIMIT, |c| c.flood_protection),
         ..before
     });
     if !privileges.contains(Privilege::UseAnyName) && !account.name.is_empty() {
@@ -235,6 +247,7 @@ async fn run<S>(
     ctx: &Ctx<'_>,
     mut framed: Session<S>,
     mut rx: UnboundedReceiver<Outgoing>,
+    mut flood: RequestFlood,
 ) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -251,6 +264,23 @@ where
                     Err(kdx_codec::Error::Truncated) => return Ok(()),
                     Err(err) => return Err(err.to_string().into()),
                 };
+                let limit = ctx.user().map_or(limits::DEFAULT_FLOOD_LIMIT, |u| u.flood_limit);
+                let warning = match flood.count(limit, ctx.state.seconds()) {
+                    None => None,
+                    Some(FloodStep::Warning) => Some(ctx.state.providers().policy.flood_warning()),
+                    Some(FloodStep::FinalWarning) => Some(ctx.state.providers().policy.flood_final_warning()),
+                    Some(FloodStep::Ban) => {
+                        ban_flooder(ctx).await;
+                        return Ok(());
+                    }
+                };
+                if let Some(text) = warning {
+                    let notice = RcvBroadcast {
+                        text: text[..text.len().min(0xff)].to_vec(),
+                        ..RcvBroadcast::default()
+                    };
+                    send(&mut framed, txids.next(MessageType::RCV_BROADCAST_MESSAGE), notice.encode().into()).await?;
+                }
                 if header.is_reply() {
                     continue;
                 }
@@ -290,6 +320,27 @@ where
         }
     }
 }
+
+/// Bans the address of a user who went on flooding, for 2 hours.
+async fn ban_flooder(ctx: &Ctx<'_>) {
+    let Some(user) = ctx.user() else {
+        return;
+    };
+    tracing::info!("{}: user {} banned for flooding", ctx.peer, ctx.user_id);
+    let mut address = ctx.peer.ip().to_string().into_bytes();
+    address.truncate(0x7f);
+    let rule = AddressRule {
+        expires: crate::time::now() + FLOOD_BAN_MS,
+        address,
+        name: user.record.nick,
+        comments: ctx.state.providers().policy.flood_ban_comments().to_vec(),
+        ..AddressRule::default()
+    };
+    ctx.state.add_rule(rule).await;
+}
+
+/// How long a flood ban lasts: 2 hours, in milliseconds.
+const FLOOD_BAN_MS: u64 = 7_200_000;
 
 /// Serves a transfer connection, which no request type uses yet, until it or its user closes.
 async fn run_transfer<S>(mut framed: Session<S>, mut rx: UnboundedReceiver<Outgoing>) -> Result<()>

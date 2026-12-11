@@ -14,7 +14,9 @@ the
 [connection monitor](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/monitoring.md),
 and the
 [administration messages](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/administration.md),
-and it attaches transfer connections. The other areas are not done yet.
+and it attaches transfer connections. It applies the
+[flood limits and the ban list](https://github.com/scottanderson/kdx/blob/main/docs/protocol/sequences.md#flood-ban)
+of Server 1.620. The other areas are not done yet.
 
 The server leaves storage and some choices to providers, which an application
 can replace one at a time:
