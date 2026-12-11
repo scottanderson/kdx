@@ -184,7 +184,11 @@ The peer's hello decides the type of connection: <!-- [S `FUN_0804b824`,
   same IP address. This opens a file transfer connection; see
   [transfers.md](transfers.md). <!-- [S `FUN_0805270c`; O] -->
 - Any other name: an account login. The server checks the proof with the key
-  that it stores for the account.
+  that it stores for the account. The login fails if the account does not
+  exist, if its record is shorter than 0x80 bytes, or if it does not have Can
+  Login after the class and Override are applied; see
+  [privileges.md](privileges.md#at-login). <!-- [S `FUN_08054900`] --> A
+  successful login stores the time in the account's last login field.
 
 ## Challenge tables
 

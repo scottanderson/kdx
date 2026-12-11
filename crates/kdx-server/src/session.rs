@@ -1,0 +1,340 @@
+//! One client connection: the handshake, then requests until it closes.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use bytes::Bytes;
+use futures_util::{SinkExt, StreamExt};
+use kdx_codec::{Frame, SessionCodec};
+use kdx_proto::handshake::{
+    Hello, Status, CLIENT_SUB_VERSION, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX,
+};
+use kdx_proto::msg::admin::{Account, AccountClass};
+use kdx_proto::msg::{Privilege, UserRecord};
+use kdx_proto::session::Header;
+use kdx_proto::{AccountKey, MessageType};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::time::timeout;
+use tokio_util::codec::Framed;
+
+use crate::account::{account_color, effective_privileges};
+use crate::event::ServerEvent;
+use crate::handlers::{self, Ctx, Reply};
+use crate::state::{Outgoing, SharedState, User};
+use crate::Acceptor;
+
+/// The proof status Server 1.620 sends for a failed login.
+const LOGIN_FAILED: Status = Status::Other(1);
+
+/// Runs one connection to the end.
+pub(crate) async fn serve<S>(state: Arc<SharedState>, stream: S, peer: SocketAddr)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
+    let (user_id, rx) = state.connect(peer);
+    let ctx = Ctx {
+        state: &state,
+        user_id,
+        peer,
+    };
+    let handshake_timeout = state.config().handshake_timeout;
+    match timeout(handshake_timeout, login(&ctx, stream)).await {
+        Err(_) => tracing::debug!("{peer}: handshake timed out"),
+        Ok(None) => {}
+        Ok(Some((framed, Login::Account))) => {
+            if let Err(err) = run(&ctx, framed, rx).await {
+                tracing::debug!("{peer}: user {user_id}: {err}");
+            }
+            tracing::info!("{peer}: user {user_id} left");
+        }
+        Ok(Some((framed, Login::Transfer))) => {
+            if let Err(err) = run_transfer(framed, rx).await {
+                tracing::debug!("{peer}: transfer {user_id}: {err}");
+            }
+        }
+    }
+    state.remove(user_id);
+}
+
+type Session<S> = Framed<S, SessionCodec>;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// What a connection logged in as.
+enum Login {
+    /// An account: a user in the user list.
+    Account,
+    /// A transfer connection, attached to a user who is logged in.
+    Transfer,
+}
+
+/// What the login name asks for.
+enum Target {
+    Account(Box<(Account, Option<AccountClass>)>),
+    Transfer { parent: u32, key: AccountKey },
+}
+
+/// Runs the handshake, and logs the connection in.
+async fn login<S>(ctx: &Ctx<'_>, stream: S) -> Option<(Session<S>, Login)>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let (state, peer) = (ctx.state, ctx.peer);
+    let acceptor = Acceptor {
+        sub_protocol: SUB_PROTOCOL_KDX,
+        sub_version: SERVER_SUB_VERSION,
+        table: &state.table,
+        reject: Some(LOGIN_FAILED),
+    };
+    let pending = match acceptor.begin(stream).await {
+        Ok(pending) => pending,
+        Err(err) => {
+            tracing::debug!("{peer}: {err}");
+            return None;
+        }
+    };
+    let client = pending.client().clone();
+    let name = if client.name.is_empty() {
+        b"guest".to_vec()
+    } else {
+        client.name.clone()
+    };
+    let target = match refuse(&client) {
+        Some(status) => Err(status),
+        None => Ok(target(ctx, &name).await),
+    };
+    let key = match &target {
+        Ok(Some(Target::Account(found))) => Ok(Some(AccountKey(found.0.key))),
+        Ok(Some(Target::Transfer { key, .. })) => Ok(Some(key.clone())),
+        Ok(None) => Ok(None),
+        Err(status) => Err(*status),
+    };
+    let accepted = match pending.finish(key).await {
+        Ok(accepted) => accepted,
+        Err(err) => {
+            tracing::info!("{peer}: {err}");
+            state.emit(ServerEvent::LoginFailed {
+                login: name,
+                address: peer,
+            });
+            return None;
+        }
+    };
+    let key = accepted.key;
+    let framed = accepted.framed.map_codec(|_| SessionCodec::server(&key));
+    match target.ok().flatten()? {
+        Target::Account(found) => {
+            let (account, class) = *found;
+            log_in(ctx, account, class).await;
+            Some((framed, Login::Account))
+        }
+        Target::Transfer { parent, .. } => {
+            if !state.attach(ctx.user_id, parent) {
+                return None;
+            }
+            tracing::info!("{peer}: transfer {} for user {parent}", ctx.user_id);
+            Some((framed, Login::Transfer))
+        }
+    }
+}
+
+/// The proof status that refuses a client's hello.
+fn refuse(client: &Hello) -> Option<Status> {
+    if client.sub_protocol != SUB_PROTOCOL_KDX {
+        Some(Status::UnknownProtocol)
+    } else if client.sub_version < CLIENT_SUB_VERSION {
+        Some(Status::TooOld)
+    } else if client.sub_version > CLIENT_SUB_VERSION {
+        Some(Status::TooNew)
+    } else {
+        None
+    }
+}
+
+/// What a login name logs in to, or `None` if it may not log in.
+///
+/// A name of 0 and a user ID attaches a transfer connection to that user,
+/// who must have sent 100 Set Identity, from the same IP address. Any other
+/// name is an account, which must have Can Login.
+async fn target(ctx: &Ctx<'_>, name: &[u8]) -> Option<Target> {
+    if let [0, id @ ..] = name {
+        let user_id = <[u8; 4]>::try_from(id).map_or(0, u32::from_be_bytes);
+        let parent = ctx.state.user(user_id)?;
+        let same_host = parent.address.ip() == ctx.peer.ip();
+        return (parent.identified && same_host).then_some(Target::Transfer {
+            parent: user_id,
+            key: parent.session_key,
+        });
+    }
+    let accounts = &ctx.state.providers().accounts;
+    let account = accounts.account(name).await?;
+    let class = accounts.class(account.class_index).await;
+    effective_privileges(class.as_ref(), &account)
+        .contains(Privilege::CanLogin)
+        .then(|| Target::Account(Box::new((account, class))))
+}
+
+/// Records the login on the account, and puts the user in the user list.
+async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
+    let mut stamped = account.clone();
+    stamped.last_login = crate::time::now();
+    if let Err(err) = ctx
+        .state
+        .providers()
+        .accounts
+        .update(&account.login, stamped)
+        .await
+    {
+        tracing::warn!("{}: can't record the login time: {err}", ctx.peer);
+    }
+    let Some(before) = ctx.state.user(ctx.user_id) else {
+        return;
+    };
+    let privileges = effective_privileges(class.as_ref(), &account);
+    let mut session_key = AccountKey([0; AccountKey::LEN]);
+    getrandom::fill(&mut session_key.0).expect("system random source");
+    let record = UserRecord {
+        account_color: account_color(class.as_ref(), &account),
+        ..before.record
+    };
+    let login = account.login;
+    ctx.state.log_in(User {
+        record,
+        login: login.clone(),
+        privileges,
+        session_key,
+        ..before
+    });
+    if !privileges.contains(Privilege::UseAnyName) && !account.name.is_empty() {
+        ctx.state.set_nick(ctx.user_id, &account.name);
+    }
+    tracing::info!(
+        "{}: user {} logged in as \"{}\"",
+        ctx.peer,
+        ctx.user_id,
+        login.escape_ascii()
+    );
+    ctx.state.emit(ServerEvent::Connected {
+        user_id: ctx.user_id,
+        login,
+        address: ctx.peer,
+    });
+}
+
+/// Whether a request of this type counts as activity for the idle time.
+fn is_activity(kind: MessageType) -> bool {
+    ![
+        MessageType::PING,
+        MessageType::GET_CONNECTION_MONITOR_INFO,
+        MessageType::GET_NEWS_MESSAGE,
+    ]
+    .contains(&kind)
+}
+
+async fn run<S>(
+    ctx: &Ctx<'_>,
+    mut framed: Session<S>,
+    mut rx: UnboundedReceiver<Outgoing>,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut shutdown = ctx.state.shutdown_signal();
+    let mut txids = Txids::new();
+    loop {
+        tokio::select! {
+            frame = framed.next() => {
+                let Some(frame) = frame else { return Ok(()) };
+                let (header, payload) = match frame {
+                    Ok(Frame::Message(header, payload)) => (header, payload),
+                    Ok(_) => return Err("transfer data on a session".into()),
+                    Err(kdx_codec::Error::Truncated) => return Ok(()),
+                    Err(err) => return Err(err.to_string().into()),
+                };
+                if header.is_reply() {
+                    continue;
+                }
+                if is_activity(header.kind) {
+                    ctx.state.update_user(ctx.user_id, |u| u.active = SystemTime::now());
+                }
+                let reply = handlers::dispatch(ctx, header.kind, &payload).await;
+                while let Ok(out) = rx.try_recv() {
+                    match out {
+                        Outgoing::Message(kind, payload) => send(&mut framed, txids.next(kind), payload).await?,
+                        Outgoing::Close => return Ok(()),
+                    }
+                }
+                let (kind, payload) = match reply {
+                    None | Some(Ok(Reply::None)) => continue,
+                    Some(Ok(Reply::Message(kind, payload))) => (kind, payload),
+                    Some(Err(refusal)) => (MessageType::STATUS, handlers::error(refusal.0, header.kind)),
+                };
+                let reply = Header { txid: header.txid, kind, flags: Header::FLAG_REPLY, len: 0 };
+                send(&mut framed, reply, payload.into()).await?;
+            }
+            out = rx.recv() => match out {
+                Some(Outgoing::Message(kind, payload)) => send(&mut framed, txids.next(kind), payload).await?,
+                Some(Outgoing::Close) | None => return Ok(()),
+            },
+            _ = shutdown.changed() => {
+                while let Ok(Outgoing::Message(kind, payload)) = rx.try_recv() {
+                    send(&mut framed, txids.next(kind), payload).await?;
+                }
+                return Ok(());
+            }
+        }
+    }
+}
+
+/// Serves a transfer connection, which no request type uses yet, until it or its user closes.
+async fn run_transfer<S>(mut framed: Session<S>, mut rx: UnboundedReceiver<Outgoing>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    loop {
+        tokio::select! {
+            frame = framed.next() => match frame {
+                None | Some(Err(kdx_codec::Error::Truncated)) => return Ok(()),
+                Some(Err(err)) => return Err(err.to_string().into()),
+                Some(Ok(_)) => {}
+            },
+            out = rx.recv() => match out {
+                Some(Outgoing::Message(..)) => {}
+                Some(Outgoing::Close) | None => return Ok(()),
+            },
+        }
+    }
+}
+
+/// The txids of a session's notifications: one after another, from a random start.
+struct Txids(u32);
+
+impl Txids {
+    fn new() -> Self {
+        let mut start = [0; 4];
+        getrandom::fill(&mut start).expect("system random source");
+        Self(u32::from_be_bytes(start))
+    }
+
+    /// The header of the next notification.
+    fn next(&mut self, kind: MessageType) -> Header {
+        self.0 = self.0.wrapping_add(1).max(1);
+        Header {
+            txid: self.0,
+            kind,
+            flags: 0,
+            len: 0,
+        }
+    }
+}
+
+async fn send<S>(framed: &mut Session<S>, header: Header, payload: Bytes) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    framed
+        .send(Frame::Message(header, payload))
+        .await
+        .map_err(|err| err.to_string().into())
+}

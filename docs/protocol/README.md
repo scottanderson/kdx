@@ -251,7 +251,9 @@ sequenceDiagram
 - A **notification** is a message that the server sends on its own. It has its
   own txid, and the reply bit is clear. For example, when a user logs in, the
   server sends [103 User Joined](messages/session.md#m103) to all other
-  users. <!-- [O] -->
+  users. <!-- [O] --> The server counts the txids of its notifications up by 1
+  on each connection, from a start that differs for each connection. <!-- [O
+  `captures/linux-server-settings.pcapng` frames 27, 28, 46, 79, 80, 82] -->
 - The server handles only messages with a clear reply bit. It drops replies from
   a client. <!-- [S `FUN_080528c8`] -->
 - All messages reset the idle timer of the sender, except [108

@@ -20,13 +20,31 @@ Struct `SetIdentity` (dynamic):<a id="sSetIdentity"></a>
 |---|---|---|---|---|
 | 0x00 |  | [`UserRecord`](../encodings.md#sUserRecord) | `user` | `user_id` is 0. |
 
-- The nick takes effect only with the Use Any Name privilege. Without it, the
-  server uses the account name. The server logs changes as `Set Name: <…> (…)`.
-- There is no direct reply. After the first [100 Set Identity](#m100), the
-  server sends these messages, in this order:
+The server ignores the message, with no reply, if the payload is shorter than
+0x1c bytes, if the lengths in it run past its end, or if `icon_len` is 0x709 or
+more. Otherwise it takes these fields of the record: <!-- [S `FUN_0804b304`] -->
+
+- `text_color`, `background_color`, `status`, and `client_port`.
+- Bit 2 of `flags`. The server clears bit 1, and sets it again only for the
+  hidden marker; see [User record](../encodings.md#user-record). It keeps the
+  other bits as they were.
+- `icon`, but only if `icon_len` is not 0. Otherwise the user keeps the last
+  icon.
+- `nick`, but only if it is not empty and the user has Use Any Name. Otherwise
+  the user keeps the nick from the login. The server logs a change as `Set Name:
+  <…> (…)`. See [Nicks](#nicks).
+- `info`, [filtered](../encodings.md#filtered-text) and cut to 0x7f bytes.
+
+There is no direct reply:
+
+- After the first [100 Set Identity](#m100), the server sends these messages,
+  in this order: <!-- [S `FUN_0804b304`, `FUN_0804b044`, `FUN_0804b114`] -->
   1. [101 User List](#m101)
   2. [105 Server Info](#m105)
-  3. [107 Server Greeting](#m107), unless the account has Don't Show Greeting
+  3. [107 Server Greeting](#m107), if the server has a greeting, the greeting
+     is enabled, and the account does not have Don't Show Greeting <!-- [S
+     `FUN_0804b114`; O `captures/linux-server-settings.pcapng` frames 27, 28]
+     -->
   4. [106 Server Icon](#m106), if the server has one
   5. [213 Must Join Chat](chat.md#m213), if both Join Chat On Connect and Join
      Chat are set
@@ -38,13 +56,46 @@ Struct `SetIdentity` (dynamic):<a id="sSetIdentity"></a>
 - After a later [100 Set Identity](#m100), the server sends [102 User
   Changed](#m102) to all users, the sender too. <!-- [O
   `captures/linux-server-settings.pcapng` frames 196, 199, 201] -->
+- The record in [103 User Joined](#m103) and [102 User Changed](#m102) has the
+  icon only if this [100 Set Identity](#m100) had one, and is padded to a
+  multiple of 4. Frame 196 has no icon and is 37 bytes, so the [102 User
+  Changed](#m102) in frame 201 is 40 bytes. <!-- [S `FUN_0804b304`,
+  `FUN_0804af04`; O `captures/linux-server-settings.pcapng` frames 196, 201] -->
+
+### Nicks
+
+<!-- [S `FUN_0804adc0`, `FUN_08052ad0`, `FUN_08054900`] -->
+
+The server sets a nick in three places: "unnamed" when the connection opens,
+the account's name at login, and the nick of [100 Set Identity](#m100). At
+login, the account's name replaces "unnamed" only if the account does not have
+Use Any Name and the name is not empty. Each time, the server:
+
+1. Cuts the nick to 0x3f bytes and
+   [filters](../encodings.md#filtered-text) it. If nothing is left, the nick is
+   "unnamed".
+2. Compares it, byte for byte, with the nick of each other connection in the
+   user list. If one is the same, the server puts a number after the first 0x3d
+   bytes, starting with 2, and compares again. It stops at 99, even if 99 is
+   also taken.
+
+So two guests who both ask for `visitor` get `visitor` and `visitor2`.
+
+The server counts the 0x3d bytes in the nick as it was before the filter. If
+the filter made the nick shorter than that count, the number goes after bytes
+that are left over in the server's buffer. `kdx-server` puts it at the end of
+the filtered nick instead. A nick of only `\r\n` becomes "unnamed", or `un2`
+if "unnamed" is taken, because the count is 2.
 
 ## <a id="m101"></a>101 User List
 Initiator: Server. <!-- [S `FUN_0804af04`; O] --> Part of the [login
 sequence](../sequences.md#login).
 
-The payload is a series of user records, one for each user who is logged in.
-After a login, it holds all of them.
+The payload is a series of user records, one for each connection in the user
+list, with their icons. <!-- [S `FUN_0804b044`] --> The list holds each
+connection from the moment the server accepts it, so a connection that is still
+in its handshake shows as "unnamed"; see [server.md](../server.md#connecting).
+<!-- [S `FUN_08052ad0`] -->
 
 Struct `UserList` (dynamic):<a id="sUserList"></a>
 
@@ -81,6 +132,10 @@ Initiator: Server. <!-- [O `captures/kdx-cli.pcapng` frames 398, 429; O
 `captures/linux-chat-admin.pcapng` frames 59, 116] --> Part of the [logout
 sequence](../sequences.md#logout).
 
+The server sends it to all users when a connection in the user list closes,
+even one that never logged in. A transfer connection is not in the list, so its
+close sends nothing. <!-- [S `FUN_0804a930`] -->
+
 `kind` tells the client how to show the departure. With 9, the client removes
 the user and does nothing more. With any other value, it also writes a line
 with the user's name and the time in each chat that the user shared, and plays
@@ -108,7 +163,7 @@ Struct `ServerInfo` (dynamic):<a id="sServerInfo"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 32 | `u8[32]` | `session_key` | From the user object (+0x74). Probably a session ID for transfer connections. <!-- [I] --> |
+| 0x00 | 32 | `u8[32]` | `session_key` | The key that the user's transfer connections log in with; see [transfers.md](../transfers.md#connecting). <!-- [S `FUN_0805270c`] --> |
 | 0x20 | 4 | `u32` | `file_transfer_port` | The optional File Transfer port (settings +0x260), or 0. If not 0, the client opens transfer connections to it. <!-- [S client `FUN_08052cc0`] --> |
 | 0x24 | 4 | `u32` | `user_id` | 7 and 8 in two probes, one after the other. <!-- [O] --> |
 | 0x28 | 2 | `u16` | `version` | 0x0654 = 1620 |
@@ -163,10 +218,14 @@ Struct `ServerGreeting` (dynamic):<a id="sServerGreeting"></a>
 | 0x00 | 4 | `u8[4]` | `ignored` | 0 as sent. |
 | 0x04 | rest | `str` | `text` | To the end of the payload. |
 
-If the server has no greeting, it sends `(No greeting.)`. <!-- [O
+At login, the server sends the greeting only if it has one and it is enabled;
+see [100 Set Identity](#m100). [112 (unnamed)](#m112) asks for it at any time,
+and gets an answer in each case. <!-- [S `FUN_0804b114`, `FUN_0804b738`] --> If
+the server has no greeting, the text is `(No greeting.)`. <!-- [O
 `captures/probe.pcapng` frame 163] --> If it has a greeting that is not enabled,
-it sends `(Greeting disabled.)`. <!-- [O `captures/linux-server-settings.pcapng`
-frame 46] --> The enable option is bit 1 of byte 0x93 of the settings blob.
+the text is `(Greeting disabled.)`. <!-- [O
+`captures/linux-server-settings.pcapng` frame 46] --> The enable option is bit
+1 of byte 0x93 of the settings blob.
 `kdx_proto::msg::server_info::ServerGreeting` encodes frames 46, 62, and 82
 again byte for byte (test `linux_server_settings`).
 

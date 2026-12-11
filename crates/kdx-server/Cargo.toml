@@ -11,14 +11,20 @@ description = "A library for writing KDX servers"
 [dependencies]
 kdx-proto.workspace = true
 kdx-codec.workspace = true
+async-trait = "0.1.89"
+bytes = "1.12.1"
 futures-util = { version = "0.3.34", features = ["sink"] }
 getrandom = "0.3"
 thiserror = "2.0.21"
-tokio = { version = "1.53.2", features = ["io-util"] }
+tokio = { version = "1.53.2", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = { version = "0.7.20", features = ["codec"] }
+tracing = "0.1.44"
 
 [dev-dependencies]
-tokio = { version = "1.53.2", features = ["io-util", "macros", "rt"] }
+kdx-client.workspace = true
+kdx-test-tables.workspace = true
+anyhow = "1.0.104"
+tokio = { version = "1.53.2", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 
 [lints]
 workspace = true

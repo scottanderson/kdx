@@ -136,6 +136,22 @@ file names or news, can still hold bytes from before 1.2.
 No 1.6 build has a Mac OS Roman table. No capture has non-ASCII text from an
 older peer yet.
 
+### Filtered text
+
+<!-- [S `FUN_08081ffc`, `FUN_08081f60`] -->
+
+Server 1.620 cleans some of the text that a client sends before it keeps it:
+nicks, the info text of [100 Set Identity](messages/session.md#m100), class
+names, and account names. It removes each `\r`, `\n`, and `\t`, and stops at a
+maximum length. Then it drops a UTF-8 sequence that the end cuts off:
+
+- A lead byte (0xc0 or more) at the end goes.
+- Continuation bytes (0x80 to 0xbf) at the end go, with their lead byte, unless
+  that lead byte starts a sequence of exactly that length. The server looks
+  back at most 4 bytes, and does not check the bytes before them.
+
+So `caf\xc3` becomes `caf`, but `caf\xc3\xa9` stays as it is.
+
 ## Times
 
 A time is a u64 count of milliseconds since 1900-01-01 00:00 UTC. The server
@@ -234,11 +250,13 @@ Struct `UserRecord` (dynamic):<a id="sUserRecord"></a>
   admin. <!-- [O] -->
 - The icon is a bitmap with 2 bits per pixel, about 0x200 bytes in the
   capture. <!-- [O] -->
-- The server removes `\r`, `\n`, and `\t` from the info text.
-- If the info text ends with 0xac, the server hashes its last 0x17 bytes (FNV,
-  seed 0x496c). If the result is 0x9652a79d, the bytes are a hidden marker: the
-  server removes them and sets flag bit 1. The marker probably identifies the
-  client. <!-- [S `FUN_0804b304`; I] -->
+- The server [filters](#filtered-text) the info text.
+- If the filtered info text ends with 0xac, the server hashes its last 0x17
+  bytes (FNV, seed 0x496c). If the result is 0x9652a79d, the bytes are a hidden
+  marker: the server removes them and sets flag bit 1. The marker probably
+  identifies the client. <!-- [S `FUN_0804b304`; I] --> The filter runs first,
+  so the marker must end with a whole UTF-8 sequence, such as `e2 82 ac` (€).
+  <!-- [S `FUN_08081f60`] -->
 
 ## Chat record
 
