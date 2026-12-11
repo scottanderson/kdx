@@ -1,0 +1,79 @@
+//! The data folder keeps every change across a restart.
+
+use kdx_proto::msg::admin::Account;
+use kdx_proto::msg::news::NewsMessage;
+use kdx_proto::msg::server_info::AddressRule;
+use kdx_server::ServerConfig;
+
+#[tokio::test]
+async fn changes_survive_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let new = ServerConfig {
+        name: b"Lab".to_vec(),
+        ..ServerConfig::default()
+    };
+    assert!(
+        kdx_daemon::open(dir.path(), None, new.clone()).is_err(),
+        "the first run needs a password"
+    );
+
+    let (providers, config) = kdx_daemon::open(dir.path(), Some(b"pw"), new.clone()).unwrap();
+    assert_eq!(config, new);
+    assert!(dir.path().join("files/Default/Uploads [UL]").is_dir());
+    let alice = Account {
+        class_index: 1,
+        login: b"alice".to_vec(),
+        name: b"Alice".to_vec(),
+        ..Account::default()
+    };
+    providers.accounts.create(alice).await.unwrap();
+    let mut groups = providers.news.groups();
+    groups[0].messages.push(NewsMessage {
+        message_id: 7,
+        subject: b"Hi".to_vec(),
+        ..NewsMessage::default()
+    });
+    groups[0].last_message_id = 7;
+    providers.news.save(groups.clone()).await.unwrap();
+    let mut chats = providers.chats.chats();
+    chats.remove(1);
+    providers.chats.save(chats.clone()).await.unwrap();
+    let mut items = providers.folder_access.items();
+    items.pop();
+    providers.folder_access.save(items.clone()).await.unwrap();
+    let changed = ServerConfig {
+        greeting: b"Welcome".to_vec(),
+        greeting_enabled: true,
+        speed_limit: 0x5000,
+        address_rules: vec![AddressRule {
+            expires: 4_000_000_000_000,
+            address: b"192.0.2.1".to_vec(),
+            comments: b"flood".to_vec(),
+            ..AddressRule::default()
+        }],
+        ..new.clone()
+    };
+    providers.settings.save(&changed).await.unwrap();
+    drop(providers);
+
+    let (providers, config) = kdx_daemon::open(dir.path(), None, new).unwrap();
+    let logins: Vec<Vec<u8>> = providers
+        .accounts
+        .accounts()
+        .await
+        .into_iter()
+        .map(|a| a.login)
+        .collect();
+    assert_eq!(
+        logins,
+        [b"admin".to_vec(), b"alice".to_vec(), b"guest".to_vec()]
+    );
+    assert_eq!(providers.news.groups(), groups);
+    assert_eq!(providers.chats.chats(), chats);
+    assert_eq!(providers.folder_access.items(), items);
+    assert_eq!(config.greeting, changed.greeting);
+    assert_eq!(config.speed_limit, changed.speed_limit);
+    assert_eq!(config.address_rules.len(), 1);
+    assert_eq!(config.address_rules[0].address, b"192.0.2.1");
+    assert_eq!(config.address_rules[0].expires, 4_000_000_000_000);
+}

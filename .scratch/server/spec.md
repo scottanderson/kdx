@@ -17,7 +17,7 @@ direction of the differential test.
   issue 06, the administration of issue 07, and the limits of issue 08.
 - `kdx-client`'s tests run against `kdx-server` for each of those areas, as
   issue 09 asks.
-- `kdx-daemon` is a placeholder.
+- `kdx-daemon` runs the server with its records in files of its own format.
 - `kdx-tracker` is the model: one session task for each connection, shared
   state behind a lock, and replies checked against a capture of the original.
 - Two pieces of work that this effort needs are written but not merged yet:
