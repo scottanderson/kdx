@@ -41,12 +41,12 @@ const RESERVED_EXTENSION: &[u8] = b"lnk";
 const ICON_KIND_CODES: [(u32, u8); 2] = [(0x2c, 4), (0x2b, 5)];
 
 /// The session's user; every handler here runs for a logged-in user.
-fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
+pub(super) fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
     ctx.user().ok_or(Refusal(code::ACCESS_DENIED))
 }
 
 /// The file store, or a refusal for a server without files.
-fn store(ctx: &Ctx<'_>) -> Result<Arc<FileStore>, Refusal> {
+pub(super) fn store(ctx: &Ctx<'_>) -> Result<Arc<FileStore>, Refusal> {
     ctx.state
         .providers()
         .files
@@ -55,7 +55,7 @@ fn store(ctx: &Ctx<'_>) -> Result<Arc<FileStore>, Refusal> {
 }
 
 /// The base folder of `user`.
-async fn base(ctx: &Ctx<'_>, store: &FileStore, user: &User) -> Result<Base, Refusal> {
+pub(super) async fn base(ctx: &Ctx<'_>, store: &FileStore, user: &User) -> Result<Base, Refusal> {
     let class = ctx
         .state
         .providers()
@@ -68,7 +68,7 @@ async fn base(ctx: &Ctx<'_>, store: &FileStore, user: &User) -> Result<Base, Ref
 }
 
 /// Runs file system work off the async threads.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
     tokio::task::spawn_blocking(work)
@@ -82,7 +82,12 @@ fn items(ctx: &Ctx<'_>) -> Vec<FolderAccess> {
 }
 
 /// Refuses unless `user` may do `access` in the folder at `path`.
-fn check(ctx: &Ctx<'_>, user: &User, path: &[Vec<u8>], access: Access) -> Result<(), Refusal> {
+pub(super) fn check(
+    ctx: &Ctx<'_>,
+    user: &User,
+    path: &[Vec<u8>],
+    access: Access,
+) -> Result<(), Refusal> {
     if folder_access::allows(&items(ctx), user, path, access) {
         Ok(())
     } else {
@@ -91,7 +96,7 @@ fn check(ctx: &Ctx<'_>, user: &User, path: &[Vec<u8>], access: Access) -> Result
 }
 
 /// The folder that holds the item at `path`.
-fn parent(path: &[Vec<u8>]) -> &[Vec<u8>] {
+pub(super) fn parent(path: &[Vec<u8>]) -> &[Vec<u8>] {
     path.split_last().map_or(&[], |(_, parent)| parent)
 }
 

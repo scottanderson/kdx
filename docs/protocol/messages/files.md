@@ -53,6 +53,12 @@ with no such `.` is `data`, so `page.html` is `data`.
 Many kinds have a 1-byte code, such as 0x10 for `text/plain`, 3 for `folder`,
 and 1 for `data`. The code goes in byte 0x34 of a [401 File List](#m401) entry.
 
+Each of the 54 kinds that the server knows also has one extension, which [415
+Upload File](#m415) gives to a name that has none. Most are the extension that
+gives the kind, such as `txt` for `text/plain`. `text/source` also has `txt`,
+the aliases have `lnk`, and kinds with no extension of their own, such as
+`folder`, have `dat`. <!-- [S `FUN_0806a10c`, `FUN_0806b130`] -->
+
 ## File path requests
 
 A *name list* below has the same layout as a file path: a u16 count, then, for
@@ -373,13 +379,27 @@ Struct `DownloadFile` (dynamic):<a id="sDownloadFile"></a>
 | 0x17 | 1 | `u8` | `options` | Bit 0: plain (unencrypted) transfer. |
 | 0x18 |  | [`FilePath`](../encodings.md#sFilePath) | `path` |  |
 
-The payload must be at least 0x1a bytes. The server rounds each offset down to a
-multiple of 0x1000. An offset at or past the end still gets its [414 Download
-File (D)](#m414), with length 0. An offset of 5000 resumed at 4096, and the
-65904 bytes that came back match the full download from 0x1000. An offset of
-70000 on the 70000-byte file got an empty [414 Download File (D)](#m414)
-(`captures/probe.pcapng` frames 271 to 281, 383 to 389, and 348 to 351; test
-`downloads`). <!-- [O] -->
+The server checks the request in this order, and refuses it with [1
+Status](status.md#m1) and the code given: <!-- [S `FUN_08050984`] -->
+
+1. The user needs Download (10): 0x10014.
+2. The payload must be at least 0x1a bytes: 0x10002.
+3. No transfer may run on the connection: 0x10003.
+4. The user needs Read/Download Files access in the folder that holds the file;
+   see [the access check](folder-access.md#the-access-check): 0x10014.
+5. Plain mode needs privilege bit 65: 0x10014.
+6. The file must exist under the user's base folder: 0x30067. <!-- [S
+   `FUN_08092db8`] -->
+7. A file over 0x40000 bytes must be the user's only running download; see
+   below: 0x640003.
+
+The server rounds each offset down to a multiple of 0x1000. An offset at or
+past the end of its fork becomes the fork's size, and still gets its [414
+Download File (D)](#m414), with length 0. An offset of 5000 resumed at 4096,
+and the 65904 bytes that came back match the full download from 0x1000. An
+offset of 70000 on the 70000-byte file got an empty [414 Download File
+(D)](#m414) (`captures/probe.pcapng` frames 271 to 281, 383 to 389, and 348
+to 351; test `downloads`). <!-- [O] -->
 
 Offsets and sizes are 64-bit everywhere. The server rounds the offset down
 within its 64-bit value, seeks to it with `lseek64`, and sends the remaining
@@ -393,8 +413,9 @@ data fork size minus the [414 Download File (D)](#m414) length, not as the
 rounded offset. <!-- [I] -->
 
 The server refuses a file over 0x40000 bytes with code 0x640003 while the same
-user already has a download running, unless the user has privilege bit 25. That
-bit is probably Allow Simultaneous Downloads. <!-- [I] -->
+user already has a download running on another transfer connection, unless the
+user has privilege bit 25. <!-- [S `FUN_08050984`] --> That bit is probably
+Allow Simultaneous Downloads. <!-- [I] -->
 
 The server replies with [413 Download File (R)](#m413). Then it streams:
 
@@ -404,8 +425,15 @@ The server replies with [413 Download File (R)](#m413). Then it streams:
    bit clear. The length is the number of resource fork bytes that remain (0
    here). The data follows.
 
-At the end, the server writes a [188 Finished File
-Download](administration.md#m188) history record.
+After the first [414 Download File (D)](#m414) header, the server writes a
+[412 Download File](#m412) history record with the path, and logs `Download`
+and the name in quotes. Then it sets the speed limits; see [Speed
+limits](../transfers.md#speed-limits). <!-- [S `FUN_08050984`] --> At the end,
+it writes a [188 Finished File Download](administration.md#m188) history
+record with the path. If the connection closes before the end, the record is
+[186 Abort File Download](administration.md#m186). <!-- [S `FUN_080512b4`,
+`FUN_0804a930`] --> If the file cannot be read to its end, the transfer fails
+with 0x30074. <!-- [S `FUN_080512b4`] -->
 
 ### <a id="m413"></a>413 Download File (R)
 Initiator: Server. Reply to [412 Download File](#m412). Part of the [download
@@ -422,9 +450,13 @@ Struct `FileStrings` (dynamic):<a id="sFileStrings"></a>
 | 0x04 | `name_len` | `str` | `name` | `probe-dl.bin`. <!-- [O] --> |
 |  | `second_len` | `str` | `second` | `exttype/bin`. <!-- [O] --> Probably a type that the server makes from the file extension, because Linux files have no type code. <!-- [I] --> |
 |  | `third_len` | `str` | `third` | Empty. <!-- [O] --> |
-|  | `fourth_len` | `str` | `fourth` | Empty. <!-- [O] --> |
+|  | `fourth_len` | `str` | `fourth` | Empty. <!-- [O] --> Probably the comment, which Server 1.620 for Linux never has. <!-- [S `FUN_0809553c`; I] --> |
 
-The reply is 99 bytes for a plain Linux file:
+The server takes the times and attributes from the item's info, which describes
+the original of an alias. The name is the last name of the request's path. If
+the reply would be longer than 0x800 bytes, the server refuses the request with
+0x10001. <!-- [S `FUN_08050984`] --> The reply is 99 bytes for a plain Linux
+file:
 
 Struct `DownloadInfo` (dynamic):<a id="sDownloadInfo"></a>
 
@@ -436,7 +468,7 @@ Struct `DownloadInfo` (dynamic):<a id="sDownloadInfo"></a>
 | 0x18 | 8 | `u64` | `created` |  |
 | 0x20 | 8 | `u64` | `modified` |  |
 | 0x28 | 8 | `u8[8]` | `ignored_28` | 0 |
-| 0x30 | 4 | `u32` | `ignored_30` | 1 |
+| 0x30 | 4 | `u32` | `ignored_30` | 1. Probably the item's attributes, as in [401 File List](#m401). <!-- [S `FUN_08050984`, `FUN_08095104`; I] --> |
 | 0x34 | 20 | `u8[20]` | `ignored_34` | 0 as sent. |
 | 0x48 |  | [`FileStrings`](#sFileStrings) | `strings` | The name and its three strings. |
 
@@ -481,11 +513,38 @@ Struct `UploadFile` (dynamic):<a id="sUploadFile"></a>
 |  | `folder_len` | [`FilePath`](../encodings.md#sFilePath) | `folder` | The destination folder. |
 |  | rest | `u8[]` | `rest` | Any bytes after the folder path. |
 
-The server writes to a temporary name until the upload is complete. If the name
-already exists, the upload fails with 0x30073. The server resumes an earlier
-partial upload of the same name. At the end, it applies the second to fourth
-strings to the file. They probably hold type and comment information. <!-- [I]
--->
+The server checks the request in this order, and refuses it with [1
+Status](status.md#m1) and the code given: <!-- [S `FUN_08051750`] -->
+
+1. The user needs Upload (11): 0x10014.
+2. No transfer may run on the connection: 0x10003.
+3. The payload must hold the fixed part, the four strings, and the folder path:
+   0x10002.
+4. The name must not be empty: 0x10002.
+5. The user needs Create/Upload Files access in the folder itself: 0x10014.
+6. Plain mode needs privilege bit 65: 0x10014.
+7. No item in the folder may have the name: 0x30073.
+
+Before step 5, the server cleans up the name: <!-- [S `FUN_0804a36c`] -->
+
+- The names `.` and `..` become `-`, and `/` and NUL become `-` in other names.
+- A `.lnk` extension, in any case, goes.
+- A name with no extension gets the extension of the kind in the second string.
+  For a kind such as `exttype/bin`, that is the 3 bytes after the prefix. For a
+  known kind, see [Kinds](#kinds). A `.` at the end of the name goes first.
+  <!-- [S `FUN_0806a10c`, `FUN_0806afcc`] -->
+
+It writes to the partial
+file `<name>.prt`, which it opens or creates. If the partial file is shorter
+than `data_size`, the upload resumes at its size rounded down to a multiple of
+0x1000. Else it resumes at `data_size`, and the client has nothing left to
+send. Resource forks never resume. <!-- [S `FUN_08051750`] --> At the end, the
+server applies the second to fourth strings to the file. They probably hold
+type and comment information. <!-- [I] -->
+
+After [416 Upload File (R)](#m416), the server writes a [415 Upload
+File](#m415) history record with the folder path and the name joined, and logs
+`Upload` and the name in quotes. <!-- [S `FUN_08051750`] -->
 
 The server replies with [416 Upload File (R)](#m416). The client then sends:
 
@@ -496,8 +555,11 @@ The server replies with [416 Upload File (R)](#m416). The client then sends:
    data. This build expects length 0 here. <!-- [S] -->
 
 When both forks are complete, the server renames the file into place, writes a
-[189 Finished File Upload](administration.md#m189) history record, and sends
-[418 Upload File (C)](#m418).
+[189 Finished File Upload](administration.md#m189) history record with the
+path, and sends [418 Upload File (C)](#m418). If the connection closes before
+the end, the record is [187 Abort File Upload](administration.md#m187), and the
+partial file stays for a later upload to resume. <!-- [S `FUN_08051dec`,
+`FUN_0804a930`] -->
 
 ### <a id="m416"></a>416 Upload File (R)
 Initiator: Server. Reply to [415 Upload File](#m415). Part of the [upload
@@ -548,11 +610,14 @@ Struct `NotifySpeedLimit` (4 bytes):<a id="sNotifySpeedLimit"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `bytes_per_second` |  |
 
-It came on the session, not on the transfer connection, when a download started
-under the total outgoing speed limit. It held `00 00 50 00`, the 20480 bytes per
-second set in the server settings, and came right after the [413 Download File
-(R)](#m413) (`captures/linux-server-settings.pcapng` frames 106 and
-110). <!-- [O] --> `kdx_proto::msg::transfer::NotifySpeedLimit` re-encodes it.
+The server sends it on the session, not on the transfer connection, when the
+speed limit of the user's downloads changes; see [Speed
+limits](../transfers.md#speed-limits). <!-- [S `FUN_08052440`] --> It came
+when a download started under the total outgoing speed limit. It held `00 00
+50 00`, the 20480 bytes per second set in the server settings, and came right
+after the [413 Download File (R)](#m413)
+(`captures/linux-server-settings.pcapng` frames 106 and 110). <!-- [O] -->
+`kdx_proto::msg::transfer::NotifySpeedLimit` re-encodes it.
 
 ## 420 to 429: Launch, trash and volumes
 

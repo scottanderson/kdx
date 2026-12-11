@@ -16,6 +16,7 @@ mod files;
 mod folder_access;
 mod messages;
 mod news;
+pub(crate) mod transfers;
 mod user;
 
 /// A handler's answer.
