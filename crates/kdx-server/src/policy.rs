@@ -20,6 +20,21 @@ pub trait ServerPolicy: Send + Sync {
         b"(Greeting disabled.)"
     }
 
+    /// The 155 Rcv Broadcast Message a user gets when the flood count reaches the class's limit.
+    fn flood_warning(&self) -> &[u8] {
+        b"WARNING:  The server has detected that you are flooding it.  If you continue to flood the server, you will be banned."
+    }
+
+    /// The 155 Rcv Broadcast Message a user gets 4 requests past the limit.
+    fn flood_final_warning(&self) -> &[u8] {
+        b"Final warning:  If you continue to flood the server, you will be banned."
+    }
+
+    /// The comments of the rule that bans a user who goes on flooding.
+    fn flood_ban_comments(&self) -> &[u8] {
+        b"Auto-banned this bastard for flooding."
+    }
+
     /// The name of a private chat, from the server's count of them, which runs from 1 to 999.
     fn private_chat_name(&self, number: u16) -> Vec<u8> {
         format!("Private {number}").into_bytes()

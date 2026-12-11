@@ -61,12 +61,35 @@ While the address is blocked, each new connection from it closes at once. The
 limits, 30 connections and 300 seconds, are defaults that nothing changes. This
 block list, unlike the server's own ban list, also blocks 127.0.0.1.
 
+The first connection from an address starts its window at a count of 1. The
+first connection more than 300 seconds after the window started starts a new
+window at a count of 0, so that window takes 31 connections before the block.
+<!-- [S `FUN_08071c90`] -->
+
 Two more limits apply when the server accepts a connection. <!-- [S
 `FUN_08052ad0`] --> If an address already has 6 open connections, the server
-closes the new one and says nothing. If the address is on the server's ban list,
-the server rejects the connection and logs it. Bans come from [150 Disconnect
+closes the new one and says nothing. The count includes the connections that
+have not logged in and each user's transfer connections. <!-- [S `FUN_0804ad2c`]
+--> If the address is on the server's ban list, the server rejects the
+connection and logs it. Bans come from [150 Disconnect
 User](messages/administration.md#m150) and from the flood bans below. The ban
 list never matches 127.0.0.1. <!-- [S `FUN_08061398`] -->
+
+The ban list is the [`AddressRule`](messages/administration.md#sAddressRule)
+list of the settings. The server drops the rules that have expired, then takes
+the first rule whose `address` pattern matches the IP address. A deny rule bans
+the address, and an allow rule lets it in. With no match, the address is not
+banned. <!-- [S `FUN_08061398`] --> In a pattern: <!-- [S `FUN_08082814`,
+`FUN_08083894`] -->
+
+- `*` matches any run of bytes. If the text is used up, a `*` matches only at
+  the end of the pattern.
+- `?` matches any one byte.
+- `[...]` matches one byte of a set. The set can hold ranges such as `0-9`,
+  in either order. An empty set matches nothing.
+- `\` makes the next byte literal.
+- Any other byte matches itself, with case.
+- A pattern with more than 32 `*` matches nothing.
 
 The server also counts the requests on each connection. <!-- [S `FUN_0804fc40`]
 --> The limit L is the account class's flood protection byte, at offset 0x25 of
@@ -102,6 +125,15 @@ does these things:
 - Above L + 8, it bans the address for 2 hours (7200000 ms) with the reason
   "Auto-banned this bastard for flooding.", and closes the connection with
   0x640004. <!-- [S `FUN_0804a8c0`] -->
+
+Both warnings have two spaces after the colon and after each full stop.
+<!-- [O `captures/linux-accounts-folder-access.pcapng` frames 147, 161] --> The
+ban is a deny rule at the end of the ban list, with the IP address of the
+connection, and the user's nick as its name. <!-- [S `FUN_0804fc40`] --> The
+count is one byte, and every message adds to it, replies too. The window
+starts when the server accepts the connection. A user who logs in gets the
+flood protection of the account's class, or 40 if the class does not exist.
+<!-- [S `FUN_0804fc40`, `FUN_080528c8`, `FUN_08052ad0`, `FUN_08054900`] -->
 
 The observed case, with [115 Get My Address](messages/session.md#m115) as the
 repeated request:

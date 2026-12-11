@@ -13,7 +13,7 @@ direction of the differential test.
   tracker and `kdx-probe` use, the core of issue 01 (the login, the user
   list, and the session messages), the accounts and classes of issue 02, and
   the chats, private messages, and broadcasts of issue 03, the news of
-  issue 04, and the administration of issue 07.
+  issue 04, the administration of issue 07, and the limits of issue 08.
 - `kdx-daemon` is a placeholder.
 - `kdx-tracker` is the model: one session task for each connection, shared
   state behind a lock, and replies checked against a capture of the original.
