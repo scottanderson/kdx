@@ -233,14 +233,7 @@ fn nonzero_gaps_round_trip() {
     gaps(
         "153",
         wire,
-        &[
-            4..8,
-            0x20..0x3b,
-            0x3c..0x3d,
-            0x3e..0x3f,
-            0x42..0x44,
-            0x45..0x48,
-        ],
+        &[4..8, 0x20..0x3b, 0x42..0x44, 0x45..0x48],
         |p| UserInfo::decode(p).unwrap().encode().unwrap(),
     );
     let wire = PrivateMessage {
@@ -324,7 +317,8 @@ fn nonzero_gaps_round_trip() {
         kind: MessageType(184),
         user_id: 0,
         ignored_10: [0; 0x32],
-        ignored_44: [0; 2],
+        ignored_44: 0,
+        class_index: 0,
         ignored_4a: [0; 2],
         address: a(),
         nick: Vec::new(),

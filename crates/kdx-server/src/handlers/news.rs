@@ -105,18 +105,20 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         inner.newsgroups.push(group);
     }
     save(ctx).await?;
+    ctx.record(MessageType::CREATE_NEWSGROUP, &cut(&sent.name, MAX_NAME));
     Ok(Reply::Success(MessageType::CREATE_NEWSGROUP.0))
 }
 
 /// 601 Delete Newsgroup.
 pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let NewsgroupId(group_id) = NewsgroupId::decode(payload).map_err(invalid)?;
-    {
+    let group = {
         let mut inner = ctx.state.lock();
         let at = find(&inner.newsgroups, group_id).ok_or(Refusal(code::NOT_FOUND))?;
-        inner.newsgroups.remove(at);
-    }
+        inner.newsgroups.remove(at)
+    };
     save(ctx).await?;
+    ctx.record(MessageType::DELETE_NEWSGROUP, &group.name);
     Ok(Reply::Success(MessageType::DELETE_NEWSGROUP.0))
 }
 
@@ -138,6 +140,9 @@ pub(super) fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         description: group.description.clone(),
         ..NewsgroupInfo::default()
     };
+    let name = group.name.clone();
+    drop(inner);
+    ctx.record(MessageType::GET_NEWSGROUP, &name);
     Ok(Reply::Message(MessageType::NEWSGROUP_INFO, info.encode()?))
 }
 
@@ -150,6 +155,7 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         apply(&mut inner.newsgroups[at], &sent);
     }
     save(ctx).await?;
+    ctx.record(MessageType::SET_NEWSGROUP, &cut(&sent.name, MAX_NAME));
     Ok(Reply::Success(MessageType::SET_NEWSGROUP.0))
 }
 
@@ -175,6 +181,7 @@ pub(super) fn list(ctx: &Ctx<'_>) -> Handled {
             ..NewsgroupEntry::default()
         })
         .collect();
+    ctx.record(MessageType::GET_NEWSGROUP_LIST, &[]);
     Ok(Reply::Message(
         MessageType::NEWSGROUP_LIST,
         NewsgroupEntry::encode_list(&entries)?,
@@ -229,6 +236,9 @@ pub(super) fn messages(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     } else {
         return Err(Refusal(code::ACCESS_DENIED));
     };
+    let name = group.name.clone();
+    drop(inner);
+    ctx.record(MessageType::GET_NEWS_MESSAGES, &name);
     Ok(Reply::Message(MessageType::NEWS_MESSAGES, reply.encode()?))
 }
 
@@ -281,7 +291,7 @@ pub(super) async fn post(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     let sent = PostNewsMessage::decode(payload).map_err(invalid)?;
     let now = time::now();
-    let (change, read_classes, archived) = {
+    let (change, name, read_classes, archived) = {
         let mut inner = ctx.state.lock();
         let at = find(&inner.newsgroups, sent.group_id).ok_or(Refusal(code::NOT_FOUND))?;
         let group = &mut inner.newsgroups[at];
@@ -307,7 +317,7 @@ pub(super) async fn post(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         };
         let archived = take_archive(group);
         let archived = (!archived.is_empty()).then(|| (group.clone(), archived));
-        (change, group.read_classes, archived)
+        (change, group.name.clone(), group.read_classes, archived)
     };
     ctx.state
         .send_where(MessageType::NEWS_MESSAGE_POSTED, &change.encode(), |u| {
@@ -317,6 +327,7 @@ pub(super) async fn post(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         ctx.state.providers().news.archive(&group, messages).await?;
     }
     save(ctx).await?;
+    ctx.record(MessageType::POST_NEWS_MESSAGE, &name);
     Ok(Reply::None)
 }
 
@@ -326,7 +337,7 @@ pub(super) async fn post(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 pub(super) async fn delete_message(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     let id = NewsMessageId::decode(payload).map_err(invalid)?;
-    let change = {
+    let (name, change) = {
         let mut inner = ctx.state.lock();
         let Some(at) = find(&inner.newsgroups, id.group_id) else {
             return Ok(Reply::None);
@@ -335,11 +346,12 @@ pub(super) async fn delete_message(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         if !user.allowed_by_classes(group.read_classes) {
             return Err(Refusal(code::ACCESS_DENIED));
         }
+        let name = group.name.clone();
         let found = group
             .messages
             .iter()
             .position(|m| m.message_id == id.message_id);
-        match found {
+        let change = match found {
             Some(at) => {
                 let own_last = at + 1 == group.messages.len()
                     && !user.login.eq_ignore_ascii_case(GUEST)
@@ -355,12 +367,14 @@ pub(super) async fn delete_message(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
                 })
             }
             None => None,
-        }
+        };
+        (name, change)
     };
     if let Some(change) = change {
         ctx.state
             .send_all(MessageType::NEWS_MESSAGE_DELETED, &change.encode(), None);
     }
     save(ctx).await?;
+    ctx.record(MessageType::DELETE_NEWS_MESSAGE, &name);
     Ok(Reply::None)
 }

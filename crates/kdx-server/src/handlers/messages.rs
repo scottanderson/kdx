@@ -42,5 +42,6 @@ pub(super) fn broadcast(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     };
     ctx.state
         .send_all(MessageType::RCV_BROADCAST_MESSAGE, &notice.encode(), None);
+    ctx.record(MessageType::SEND_BROADCAST_MESSAGE, &[]);
     Ok(Reply::None)
 }

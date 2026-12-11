@@ -52,7 +52,7 @@ Chat](messages/chat.md#m213) in the step after login. <!-- [S `FUN_0804b114`]
 | 35 | Set Chat Topic | [209 Set Chat Topic](messages/chat.md#m209) |
 | 36 | Join Chat On Connect | [213 Must Join Chat](messages/chat.md#m213) |
 | 37 | Create/Modify Chats | [201 Delete Chat](messages/chat.md#m201)<br>[217 Create Chat](messages/chat.md#m217)<br>[218 Get Chat](messages/chat.md#m218)<br>[220 Set Chat](messages/chat.md#m220)<br>[505 Get Account Class List](messages/accounts.md#m505) |
-| 40 | Get User Info | [140 Open Connection Monitor](messages/monitoring.md#m140)<br>[141 Close Connection Monitor](messages/monitoring.md#m141)<br>[142 Get Connection Monitor Info](messages/monitoring.md#m142)<br>[152 Get User Info](messages/administration.md#m152) |
+| 40 | Get User Info | [140 Open Connection Monitor](messages/monitoring.md#m140)<br>[142 Get Connection Monitor Info](messages/monitoring.md#m142)<br>[152 Get User Info](messages/administration.md#m152) |
 | 41 | Disconnect Users | [150 Disconnect User](messages/administration.md#m150) |
 | 42 | Cannot Be Disconnected | [150 Disconnect User](messages/administration.md#m150) (target) |
 | 43 | Ban Users | [150 Disconnect User](messages/administration.md#m150) |
