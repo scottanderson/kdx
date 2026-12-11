@@ -8,7 +8,7 @@ use kdx_proto::msg::admin::{
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, MessageType};
 
-use super::{Ctx, Handled, Reply};
+use super::{invalid, Ctx, Handled, Reply};
 use crate::account::{account_color, effective_privileges, merged_privileges};
 use crate::error::{code, Refusal};
 use crate::state::User;
@@ -25,11 +25,6 @@ const MAX_EDITOR: usize = 0x40;
 
 /// The smallest 504 Set Account Class: the class record up to its strings.
 const MIN_CLASS_LEN: usize = 0x38;
-
-/// Refuses a malformed request with 0x10002, as the account handlers do.
-fn invalid<E>(_: E) -> Refusal {
-    Refusal(code::INVALID_VALUE)
-}
 
 /// Refuses privileges that the requester lacks and would give away.
 ///

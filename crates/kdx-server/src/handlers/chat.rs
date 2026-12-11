@@ -1,0 +1,471 @@
+//! Chats: the chat list, private chats, members, text, topics, and invitations.
+//!
+//! The dispatcher checks each request's privilege before these handlers run.
+
+use kdx_proto::msg::chat::{
+    ChatDeleted, ChatId, ChatInvitation, ChatInvite, ChatListEntry, ChatRecord, ChatText,
+    ChatTopicChanged, ChatUserChange, ChatWindowInfo, DccAddress, JoinChat, SetChatTopic,
+    PUBLIC_CHAT,
+};
+use kdx_proto::msg::Privilege;
+use kdx_proto::MessageType;
+
+use super::{invalid, Ctx, Handled, Reply};
+use crate::error::{code, Refusal};
+use crate::state::{Room, User};
+use crate::time;
+
+/// A user may make a private chat while a member of at most this many.
+const MAX_PRIVATE_CHATS: usize = 10;
+
+/// The longest 207 Send Chat Text the server forwards; it cuts longer ones.
+const MAX_TEXT_PAYLOAD: usize = 0x1000;
+
+/// The longest topic the server keeps.
+const MAX_TOPIC: usize = 0x7f;
+
+/// The longest topic setter's nick the server keeps.
+const MAX_SETTER: usize = 0x3f;
+
+/// The longest chat name and IRC channel the server keeps.
+const MAX_NAME: usize = 0x3f;
+
+/// The longest description and IRC server the server keeps.
+const MAX_DESCRIPTION: usize = 0x7f;
+
+/// Flag bit 1 of a chat: voice.
+const VOICE: u16 = 2;
+
+/// The session's user; every handler here runs for a logged-in user.
+fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
+    ctx.user().ok_or(Refusal(code::ACCESS_DENIED))
+}
+
+/// A random chat ID of at least 2 that no chat has, or the next free one after it.
+fn new_chat_id(rooms: &[Room]) -> u32 {
+    let mut id = random_u32().max(2);
+    while rooms.iter().any(|r| r.record.chat_id == id) {
+        id = id.wrapping_add(1).max(2);
+    }
+    id
+}
+
+fn random_u32() -> u32 {
+    let mut bytes = [0; 4];
+    getrandom::fill(&mut bytes).expect("system random source");
+    u32::from_be_bytes(bytes)
+}
+
+/// `text` cut to `max` bytes.
+fn cut(text: &[u8], max: usize) -> Vec<u8> {
+    text[..text.len().min(max)].to_vec()
+}
+
+/// Whether an IRC server or channel holds white space or a no-break space.
+fn has_space(text: &[u8]) -> bool {
+    text.iter()
+        .any(|b| matches!(b, b'\t' | b'\n' | 0x0b | b'\r' | b' '))
+        || text.windows(2).any(|w| w == b"\xc2\xa0")
+}
+
+/// Gives the provider the chats of the chat list after a change.
+async fn save(ctx: &Ctx<'_>) -> Result<(), Refusal> {
+    let chats = ctx.state.lock().listed_chats();
+    ctx.state.providers().chats.save(chats).await?;
+    Ok(())
+}
+
+/// 200 Create Private Chat.
+pub(super) fn create_private(ctx: &Ctx<'_>) -> Handled {
+    let policy = &ctx.state.providers().policy;
+    let mut inner = ctx.state.lock();
+    let joined = inner
+        .rooms
+        .iter()
+        .filter(|r| r.is_private() && r.members.contains(&ctx.user_id))
+        .count();
+    if joined > MAX_PRIVATE_CHATS {
+        return Err(Refusal(code::LIMIT));
+    }
+    let chat_id = new_chat_id(&inner.rooms);
+    let key = random_u32();
+    inner.private_chat_number = match inner.private_chat_number {
+        999.. => 1,
+        n => n + 1,
+    };
+    let name = policy.private_chat_name(inner.private_chat_number);
+    inner.rooms.push(Room {
+        record: ChatRecord {
+            chat_id,
+            key,
+            join_classes: u32::MAX,
+            send_classes: u32::MAX,
+            topic_classes: u32::MAX,
+            flags: Room::PRIVATE,
+            name: name.clone(),
+            ..ChatRecord::default()
+        },
+        members: vec![ctx.user_id],
+        ..Room::default()
+    });
+    drop(inner);
+    let info = ChatWindowInfo {
+        chat_id,
+        key,
+        members: vec![ctx.user_id],
+        name,
+        ..ChatWindowInfo::default()
+    };
+    Ok(Reply::Message(
+        MessageType::CREATE_PRIVATE_CHAT_REPLY,
+        info.encode()?,
+    ))
+}
+
+/// 201 Delete Chat.
+pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let ChatId(chat_id) = ChatId::decode(payload).map_err(invalid)?;
+    let room = {
+        let mut inner = ctx.state.lock();
+        let at = inner
+            .rooms
+            .iter()
+            .position(|r| r.record.chat_id == chat_id)
+            .ok_or(Refusal(code::NOT_FOUND))?;
+        if chat_id == PUBLIC_CHAT {
+            return Err(Refusal(code::ACCESS_DENIED));
+        }
+        inner.rooms.remove(at)
+    };
+    let notice = ChatDeleted {
+        chat_id,
+        user_id: ctx.user_id,
+    };
+    ctx.state
+        .send_each(&room.members, MessageType::CHAT_DELETED, &notice.encode());
+    save(ctx).await?;
+    Ok(Reply::Success(MessageType::DELETE_CHAT.0))
+}
+
+/// 202 Join Chat.
+pub(super) fn join(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let user = requester(ctx)?;
+    let request = JoinChat::decode(payload).map_err(invalid)?;
+    let room = {
+        let mut inner = ctx.state.lock();
+        let room = inner
+            .room_mut(request.chat_id)
+            .ok_or(Refusal(code::NOT_FOUND))?;
+        let admitted = request.key == room.record.key && user.in_classes(room.record.join_classes);
+        if !user.can(Privilege::Override) && !admitted {
+            return Err(Refusal(code::ACCESS_DENIED));
+        }
+        if room.members.contains(&ctx.user_id) {
+            return Err(Refusal(code::EXISTS));
+        }
+        room.members.push(ctx.user_id);
+        room.clone()
+    };
+    let others: Vec<u32> = room
+        .members
+        .iter()
+        .copied()
+        .filter(|&m| m != ctx.user_id)
+        .collect();
+    let notice = ChatUserChange {
+        chat_id: request.chat_id,
+        user_id: ctx.user_id,
+        ..ChatUserChange::default()
+    };
+    ctx.state
+        .send_each(&others, MessageType::CHAT_USER_JOINED, &notice.encode());
+    let info = ChatWindowInfo {
+        time: room.time,
+        chat_id: room.record.chat_id,
+        key: room.record.key,
+        flags: room.record.flags,
+        members: room.members,
+        name: room.record.name,
+        topic: room.topic,
+        topic_setter: room.topic_setter,
+        irc_server: room.record.irc_server,
+        irc_channel: room.record.irc_channel,
+        ..ChatWindowInfo::default()
+    };
+    Ok(Reply::Message(
+        MessageType::CHAT_WINDOW_INFO,
+        info.encode()?,
+    ))
+}
+
+/// 204 Leave Chat; a request the server cannot act on gets no answer.
+pub(super) fn leave(ctx: &Ctx<'_>, payload: &[u8]) -> Reply {
+    let Ok(ChatId(chat_id)) = ChatId::decode(payload) else {
+        return Reply::None;
+    };
+    let others = {
+        let mut inner = ctx.state.lock();
+        let Some(room) = inner.room_mut(chat_id) else {
+            return Reply::None;
+        };
+        let Some(at) = room.members.iter().position(|&m| m == ctx.user_id) else {
+            return Reply::None;
+        };
+        room.members.remove(at);
+        let others = room.members.clone();
+        if others.is_empty() && room.is_private() {
+            inner.rooms.retain(|r| r.record.chat_id != chat_id);
+        }
+        others
+    };
+    let notice = ChatUserChange {
+        chat_id,
+        user_id: ctx.user_id,
+        ignored_08: 1,
+        ..ChatUserChange::default()
+    };
+    ctx.state
+        .send_each(&others, MessageType::CHAT_USER_DEPARTED, &notice.encode());
+    Reply::None
+}
+
+/// 207 Send Chat Text.
+///
+/// Text for an unknown chat, or from a user outside the chat, goes nowhere.
+pub(super) fn send_text(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let user = requester(ctx)?;
+    if payload.len() <= ChatText::HEADER_LEN {
+        return Ok(Reply::None);
+    }
+    let mut text = ChatText::decode(&payload[..payload.len().min(MAX_TEXT_PAYLOAD)])?;
+    let members = {
+        let inner = ctx.state.lock();
+        let Some(room) = inner.room(text.chat_id) else {
+            return Ok(Reply::None);
+        };
+        if !user.allowed_by_classes(room.record.send_classes) {
+            return Err(Refusal(code::ACCESS_DENIED));
+        }
+        if !room.members.contains(&ctx.user_id) {
+            return Ok(Reply::None);
+        }
+        room.members.clone()
+    };
+    text.user_id = ctx.user_id;
+    ctx.state
+        .send_each(&members, MessageType::RECEIVE_CHAT_TEXT, &text.encode()?);
+    Ok(Reply::None)
+}
+
+/// 209 Set Chat Topic.
+///
+/// A malformed request, an unknown chat, or a user outside the chat changes nothing.
+pub(super) fn set_topic(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let user = requester(ctx)?;
+    let Ok(request) = SetChatTopic::decode(payload) else {
+        return Ok(Reply::None);
+    };
+    let now = time::now();
+    let (members, notice) = {
+        let mut inner = ctx.state.lock();
+        let Some(room) = inner.room_mut(request.chat_id) else {
+            return Ok(Reply::None);
+        };
+        if !user.allowed_by_classes(room.record.topic_classes) {
+            return Err(Refusal(code::ACCESS_DENIED));
+        }
+        if !room.members.contains(&ctx.user_id) {
+            return Ok(Reply::None);
+        }
+        room.topic = cut(&request.topic, MAX_TOPIC);
+        room.topic_setter = cut(user.nick(), MAX_SETTER);
+        room.time = now;
+        let notice = ChatTopicChanged {
+            time: now,
+            chat_id: request.chat_id,
+            user_id: ctx.user_id,
+            topic: room.topic.clone(),
+            nick: room.topic_setter.clone(),
+            ..ChatTopicChanged::default()
+        };
+        (room.members.clone(), notice)
+    };
+    ctx.state
+        .send_each(&members, MessageType::CHAT_TOPIC_CHANGED, &notice.encode()?);
+    Ok(Reply::None)
+}
+
+/// 211 Chat Invite.
+pub(super) fn invite(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let request = ChatInvite::decode(payload).map_err(invalid)?;
+    let (room, invitees) = {
+        let inner = ctx.state.lock();
+        let room = inner
+            .room(request.chat_id)
+            .ok_or(Refusal(code::NOT_FOUND))?;
+        if !room.members.contains(&ctx.user_id) {
+            return Err(Refusal(code::ACCESS_DENIED));
+        }
+        let invitees: Vec<u32> = request
+            .user_ids
+            .iter()
+            .take(ChatInvite::MAX_INVITEES)
+            .copied()
+            .filter(|id| !room.members.contains(id))
+            .collect();
+        (room.clone(), invitees)
+    };
+    let invitation = ChatInvitation {
+        chat_id: room.record.chat_id,
+        key: room.record.key,
+        user_id: ctx.user_id,
+        invitee_count: u16::try_from(request.user_ids.len()).unwrap_or(u16::MAX),
+        member_count: u16::try_from(room.members.len()).unwrap_or(u16::MAX),
+        message: request.message,
+        name: room.record.name,
+        topic: room.topic,
+        ..ChatInvitation::default()
+    };
+    ctx.state.send_each(
+        &invitees,
+        MessageType::CHAT_INVITATION,
+        &invitation.encode()?,
+    );
+    Ok(Reply::None)
+}
+
+/// 214 Get Chat List.
+///
+/// A user with Create/Modify Chats sees every chat, private ones too; the
+/// others see the chats of the list that their class may join.
+pub(super) fn list(ctx: &Ctx<'_>) -> Handled {
+    let user = requester(ctx)?;
+    let sees_all = user.can(Privilege::CreateModifyChats);
+    let entries: Vec<ChatListEntry> = ctx
+        .state
+        .lock()
+        .rooms
+        .iter()
+        .filter(|r| sees_all || (!r.is_private() && user.in_classes(r.record.join_classes)))
+        .map(|r| ChatListEntry {
+            chat_id: r.record.chat_id,
+            key: r.record.key,
+            flags: r.record.flags,
+            member_count: u16::try_from(r.members.len()).unwrap_or(u16::MAX),
+            name: r.record.name.clone(),
+            description: r.record.description.clone(),
+            ..ChatListEntry::default()
+        })
+        .collect();
+    Ok(Reply::Message(
+        MessageType::CHAT_LIST,
+        ChatListEntry::encode_list(&entries)?,
+    ))
+}
+
+/// The record that 217 Create Chat or 220 Set Chat sends, as the server keeps it.
+///
+/// The server keeps the key, the class bitmaps, the flags, and the strings,
+/// each cut to its longest.
+fn sent_record(payload: &[u8]) -> Result<ChatRecord, Refusal> {
+    let sent = ChatRecord::decode(payload).map_err(invalid)?;
+    if sent.name.is_empty() {
+        return Err(Refusal(code::INVALID_VALUE));
+    }
+    Ok(ChatRecord {
+        chat_id: sent.chat_id,
+        key: sent.key,
+        join_classes: sent.join_classes,
+        send_classes: sent.send_classes,
+        topic_classes: sent.topic_classes,
+        flags: sent.flags,
+        name: cut(&sent.name, MAX_NAME),
+        description: cut(&sent.description, MAX_DESCRIPTION),
+        irc_server: cut(&sent.irc_server, MAX_DESCRIPTION),
+        irc_channel: cut(&sent.irc_channel, MAX_NAME),
+        ..ChatRecord::default()
+    })
+}
+
+/// 217 Create Chat.
+pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let mut record = sent_record(payload)?;
+    if has_space(&record.irc_server) || has_space(&record.irc_channel) {
+        return Err(Refusal(code::INVALID_VALUE));
+    }
+    {
+        let mut inner = ctx.state.lock();
+        record.chat_id = new_chat_id(&inner.rooms);
+        inner.rooms.push(Room {
+            record,
+            ..Room::default()
+        });
+    }
+    save(ctx).await?;
+    Ok(Reply::Success(MessageType::CREATE_CHAT.0))
+}
+
+/// 218 Get Chat.
+pub(super) fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let ChatId(chat_id) = ChatId::decode(payload).map_err(invalid)?;
+    let record = ctx
+        .state
+        .lock()
+        .room(chat_id)
+        .map(|r| r.record.clone())
+        .ok_or(Refusal(code::NOT_FOUND))?;
+    Ok(Reply::Message(MessageType::CHAT_INFO, record.encode()?))
+}
+
+/// 220 Set Chat.
+///
+/// An IRC server or channel with white space becomes empty.
+pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let mut record = sent_record(payload)?;
+    for irc in [&mut record.irc_server, &mut record.irc_channel] {
+        if has_space(irc) {
+            irc.clear();
+        }
+    }
+    {
+        let mut inner = ctx.state.lock();
+        let room = inner
+            .room_mut(record.chat_id)
+            .ok_or(Refusal(code::NOT_FOUND))?;
+        if room.is_private() {
+            return Err(Refusal(code::PROTOCOL_BREACH));
+        }
+        room.record = record;
+    }
+    save(ctx).await?;
+    Ok(Reply::Success(MessageType::SET_CHAT.0))
+}
+
+/// 222 Get Chat DCC Addresses.
+pub(super) fn dcc_addresses(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
+    let ChatId(chat_id) = ChatId::decode(payload).map_err(invalid)?;
+    let members = {
+        let inner = ctx.state.lock();
+        let room = inner.room(chat_id).ok_or(Refusal(code::NOT_FOUND))?;
+        if room.record.flags & VOICE == 0 || !room.members.contains(&ctx.user_id) {
+            return Err(Refusal(code::ACCESS_DENIED));
+        }
+        room.members.clone()
+    };
+    let addresses: Vec<DccAddress> = members
+        .into_iter()
+        .filter(|&m| m != ctx.user_id)
+        .filter_map(|m| ctx.state.user(m))
+        .filter(|u| u.record.client_port != 0)
+        .map(|u| DccAddress {
+            user_id: u.user_id,
+            address: format!("{}:{}", u.address.ip().to_canonical(), u.record.client_port)
+                .into_bytes(),
+            ..DccAddress::default()
+        })
+        .collect();
+    Ok(Reply::Message(
+        MessageType::CHAT_DCC_ADDRESSES,
+        DccAddress::encode_list(&addresses)?,
+    ))
+}

@@ -20,6 +20,11 @@ pub trait ServerPolicy: Send + Sync {
         b"(Greeting disabled.)"
     }
 
+    /// The name of a private chat, from the server's count of them, which runs from 1 to 999.
+    fn private_chat_name(&self, number: u16) -> Vec<u8> {
+        format!("Private {number}").into_bytes()
+    }
+
     /// The fields of 114 Extra Server Info that name the system: kind, version, and name.
     ///
     /// The name is the system's name, release, and version, as `uname` gives them.

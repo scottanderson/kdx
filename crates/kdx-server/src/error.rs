@@ -8,6 +8,8 @@ pub mod code {
     pub const UNKNOWN: u32 = 0x1_0001;
     /// Invalid value.
     pub const INVALID_VALUE: u32 = 0x1_0002;
+    /// Protocol breach, such as a change that a private chat does not allow.
+    pub const PROTOCOL_BREACH: u32 = 0x1_0003;
     /// Corrupt data, such as a payload that is too short.
     pub const CORRUPT: u32 = 0x1_000a;
     /// Item does not exist.

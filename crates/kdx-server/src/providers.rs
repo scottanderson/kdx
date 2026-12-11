@@ -5,6 +5,7 @@ use std::sync::Arc;
 use kdx_proto::AccountKey;
 
 use crate::account::{AccountProvider, InMemoryAccountProvider};
+use crate::chat::{ChatProvider, InMemoryChatProvider};
 use crate::policy::{KdxPolicy, ServerPolicy};
 use crate::{defaults, time};
 
@@ -13,6 +14,8 @@ use crate::{defaults, time};
 pub struct Providers {
     /// See [`AccountProvider`].
     pub accounts: Arc<dyn AccountProvider>,
+    /// See [`ChatProvider`].
+    pub chats: Arc<dyn ChatProvider>,
     /// See [`ServerPolicy`].
     pub policy: Arc<dyn ServerPolicy>,
 }
@@ -28,6 +31,7 @@ impl Providers {
                 vec![admin, defaults::guest(now)],
                 defaults::classes(now),
             )),
+            chats: Arc::new(InMemoryChatProvider::new(defaults::chats())),
             policy: Arc::new(KdxPolicy),
         }
     }
