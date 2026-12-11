@@ -28,15 +28,16 @@ sequenceDiagram
    `captures/first-connect.pcapng` frames 23, 24] -->
    - [101 User List](messages/session.md#m101) and [105 Server
      Info](messages/session.md#m105)
-   - [107 Server Greeting](messages/session.md#m107), unless the account has
-     Don't Show Greeting
+   - [107 Server Greeting](messages/session.md#m107), if the server has an
+     enabled greeting and the account does not have Don't Show Greeting
    - [106 Server Icon](messages/session.md#m106), if the server has one
    - [213 Must Join Chat](messages/chat.md#m213), if the account joins chat when
      it connects; see [100 Set Identity](messages/session.md#m100)
 
-   All other users get [103 User Joined](messages/session.md#m103). 4. Then the
-   client asks for the data it shows. In `captures/first-connect.pcapng`, the
-   server sends only [101 User List](messages/session.md#m101) and [105 Server
+   All other users get [103 User Joined](messages/session.md#m103).
+4. Then the client asks for the data it shows. In
+   `captures/first-connect.pcapng`, the server sends only [101 User
+   List](messages/session.md#m101) and [105 Server
    Info](messages/session.md#m105), in frames 23 and 24. The user's later
    actions bring [300 Send Private Message](messages/private-messages.md#m300)
    twice, [605 Get Newsgroup List](messages/news.md#m605), and [607 Get News

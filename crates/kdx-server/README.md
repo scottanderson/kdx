@@ -1,8 +1,41 @@
 # kdx-server
 
-A library for writing Haxial KDX servers. So far it holds `Acceptor`, the
-server's side of the handshake, which runs on any async stream. The tracker
-and the GConsole listener of `kdx-probe` use it.
+A library for writing Haxial KDX servers. `Server` runs a server that aims to
+behave like KDX Server 1.620. So far it does the login, the user list, and the
+[session
+messages](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/session.md),
+and it attaches transfer connections. The other areas are not done yet.
+
+The server leaves storage and some choices to providers, which an application
+can replace one at a time:
+
+- `AccountProvider` keeps the accounts and classes.
+  `InMemoryAccountProvider` keeps them in memory.
+- `ServerPolicy` sets the version and the default texts. `KdxPolicy` uses the
+  original's values.
+
+`Providers::kdx` puts these together, in memory, with the accounts and classes
+of a new KDX Server.
+
+An application, such as a GUI, watches and controls a running server through
+`Server::state`. It lists the users, follows `ServerEvent`s, changes the
+`ServerConfig`, and shuts the server down.
+
+```rust
+use kdx_server::{Providers, Server, ServerConfig};
+
+let server = Server::new(ServerConfig::default(), Providers::kdx(b"secret"), table);
+let mut events = server.state().subscribe();
+tokio::spawn(async move {
+    while let Ok(event) = events.recv().await {
+        println!("{event:?}");
+    }
+});
+server.run("0.0.0.0:10700").await?;
+```
+
+`Acceptor` runs the server's side of the handshake on any async stream. The
+tracker and the GConsole listener of `kdx-probe` use it.
 
 The server side of the protocol is described in the [client to server
 page](https://github.com/scottanderson/kdx/blob/main/docs/protocol/server.md),

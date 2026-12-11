@@ -89,6 +89,30 @@ Can Login on the `guest` account and sets it in that account's mask. <!-- [S
 user flag bit 1 (see [User record](encodings.md#user-record)), so the program
 that sends it is not Client 1.620 beta 5. <!-- [S client `FUN_0804d654`] -->
 
+## At login
+
+<!-- [S `FUN_08054900`] -->
+
+At login, the server works out the user's privileges from the account and its
+class:
+
+1. If the class exists and its record is at least 0x38 bytes, the user gets the
+   class's bits outside the account's mask, and the account's bits inside it:
+   `(class & ~mask) | (account & mask)`. The class also gives the flood
+   protection value. With no class, the user gets the account's own bits, and
+   the flood protection value is 0x28.
+2. If the result has Override (bit 0), the user gets every bit, except that bit
+   2 is cleared. Seven bits keep the value from step 1: Color Overrides Class
+   (3), See All Volumes (22), Has Custom Base Folder (23), See All Bases (24),
+   Ignore Speed Limits (26), Join Chat On Connect (36), and Don't Show Greeting
+   (62).
+3. The account must have Can Login (bit 4) in the result, or the login fails.
+
+The account color in the user list is the class's color, or the account's own
+color if the result has Color Overrides Class. With no class, it is 0.
+
+## The client's editor
+
 The client's account editor lists 50 privileges in this order, from the
 resources of KDXClient.exe: <!-- [S] -->
 

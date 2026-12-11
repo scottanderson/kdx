@@ -75,7 +75,18 @@ pub enum AcceptError {
     },
 }
 
-impl Acceptor<'_> {
+/// A handshake waiting for the account's key, after the server's hello.
+///
+/// [`Acceptor::begin`] returns it, so the key can come from an async lookup.
+#[derive(Debug)]
+pub struct Pending<'a, S> {
+    acceptor: Acceptor<'a>,
+    framed: Framed<S, HandshakeCodec>,
+    client: Hello,
+    ours: Hello,
+}
+
+impl<'a> Acceptor<'a> {
     /// Runs the handshake.
     ///
     /// After the server's hello, `key_for` sees the client's hello. It
@@ -85,6 +96,16 @@ impl Acceptor<'_> {
     where
         S: AsyncRead + AsyncWrite + Unpin,
         F: FnOnce(&Hello) -> Result<Option<AccountKey>, Status>,
+    {
+        let pending = self.begin(stream).await?;
+        let key = key_for(pending.client());
+        pending.finish(key).await
+    }
+
+    /// Reads the client's hello and sends the server's.
+    pub async fn begin<S>(&self, stream: S) -> Result<Pending<'a, S>, AcceptError>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
     {
         let mut framed = Framed::new(stream, HandshakeCodec::new());
         let Handshake::Hello { hello: client, .. } = next(&mut framed).await? else {
@@ -105,7 +126,39 @@ impl Acceptor<'_> {
                 key,
             })
             .await?;
-        let key = match key_for(&client) {
+        Ok(Pending {
+            acceptor: *self,
+            framed,
+            client,
+            ours,
+        })
+    }
+}
+
+impl<S> Pending<'_, S>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    /// The client's hello.
+    pub const fn client(&self) -> &Hello {
+        &self.client
+    }
+
+    /// Checks the client's proof against `key` and answers it.
+    ///
+    /// `key` is the account's key, `Ok(None)` for an unknown login, or a
+    /// status that refuses the hello before the client's proof.
+    pub async fn finish(
+        self,
+        key: Result<Option<AccountKey>, Status>,
+    ) -> Result<Accepted<S>, AcceptError> {
+        let Self {
+            acceptor,
+            mut framed,
+            client,
+            ours,
+        } = self;
+        let key = match key {
             Ok(key) => key,
             Err(status) => {
                 framed
@@ -118,15 +171,15 @@ impl Acceptor<'_> {
         let Handshake::Proof(proof) = next(&mut framed).await? else {
             unreachable!("the codec reads a proof after the hello");
         };
-        let expected = self
+        let expected = acceptor
             .table
             .response(ours.challenge)
             .expect("challenge in range");
         let key = key
             .filter(|key| proof.verify(key, &ours.nonce, &expected).is_ok())
             .filter(|_| client.nonce != ours.nonce);
-        let (Some(key), Some(response)) = (key, self.table.response(client.challenge)) else {
-            if let Some(status) = self.reject {
+        let (Some(key), Some(response)) = (key, acceptor.table.response(client.challenge)) else {
+            if let Some(status) = acceptor.reject {
                 framed
                     .send(Handshake::Proof(Proof::new_error(&client.nonce, status)))
                     .await?;
