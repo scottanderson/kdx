@@ -207,7 +207,7 @@ it does async I/O.
 | `kdx-codec` | library | tokio codecs for the handshake and session |
 | `kdx-client` | library | for writing KDX clients (`Connection`, `Client`) |
 | `kdx-cli` | programs | `kdx`, the command-line client, and `kdx-probe` |
-| `kdx-server` | library | for writing KDX servers; so far, login, the user list, accounts, and chat |
+| `kdx-server` | library | for writing KDX servers; so far, login, the user list, accounts, chat, and news |
 | `kdx-daemon` | program | the server built on `kdx-server` (placeholder) |
 | `kdx-tracker` | library, with its own program | the tracker; the program is small, so it stays in the library's crate |
 | `kdx-dissect` | program | pcap to text |

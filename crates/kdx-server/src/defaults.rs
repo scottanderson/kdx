@@ -2,8 +2,11 @@
 
 use kdx_proto::msg::admin::{Account, AccountClass};
 use kdx_proto::msg::chat::ChatRecord;
+use kdx_proto::msg::news::NewsMessage;
 use kdx_proto::msg::{Color, Privilege, Privileges};
 use kdx_proto::AccountKey;
+
+use crate::news::Newsgroup;
 
 /// The 12 classes: Administrator, User, Guest, and Custom Class 1 to 9, made at `time`.
 pub fn classes(time: u64) -> Vec<AccountClass> {
@@ -106,6 +109,39 @@ pub fn chats() -> Vec<ChatRecord> {
             0,
         ),
     ]
+}
+
+/// The body of the first news message; lines end in CR.
+const WELCOME: &[u8] =
+    b"Welcome to this KDX server.\r\rThis is the first message of General News. \
+An administrator can delete it, and can make other newsgroups.";
+
+/// General News (1), which every class may read and post to, with one message from `KDX`.
+///
+/// Its archive size is 50 KiB, and `time` is the time of the group and of the message.
+pub fn newsgroups(time: u64) -> Vec<Newsgroup> {
+    let welcome = NewsMessage {
+        time,
+        group_id: 1,
+        message_id: 1,
+        poster: b"KDX".to_vec(),
+        login: b"KDX".to_vec(),
+        subject: b"Welcome".to_vec(),
+        body: WELCOME.to_vec(),
+        ..NewsMessage::default()
+    };
+    vec![Newsgroup {
+        group_id: 1,
+        time,
+        read_classes: u32::MAX,
+        post_classes: u32::MAX,
+        classes_20: [1, 0, 0, 0],
+        size_limit_kib: 50,
+        name: b"General News".to_vec(),
+        messages: vec![welcome],
+        last_message_id: 1,
+        ..Newsgroup::default()
+    }]
 }
 
 fn privileges(bits: &[u8]) -> Privileges {

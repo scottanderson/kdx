@@ -13,13 +13,13 @@ pub struct NewsgroupEntry {
     pub group_id: u32,
     /// Bytes 0x0c to 0x0f; meaning unknown.
     pub ignored_0c: [u8; 4],
-    /// Probably the message count.
+    /// Message count.
     pub message_count: u16,
     /// Bytes 0x12 to 0x15; meaning unknown.
     pub ignored_12: [u8; 4],
     /// Newsgroup name.
     pub name: Vec<u8>,
-    /// Probably the description; empty in the lab.
+    /// Description.
     pub description: Vec<u8>,
     /// Bytes after the description up to the next multiple of 4, as received; empty in a new entry.
     pub padding: Vec<u8>,
@@ -96,7 +96,7 @@ pub struct NewsgroupInfo {
     pub ignored_24: [u8; 0x0c],
     /// Message count.
     pub message_count: u16,
-    /// Probably the size limit in KiB; 50 in the lab.
+    /// The archive size in KiB; the server clamps it to 4 to 1024.
     pub size_limit_kib: u16,
     /// Bytes 0x34 to 0x3b; meaning unknown.
     pub ignored_34: [u8; 8],

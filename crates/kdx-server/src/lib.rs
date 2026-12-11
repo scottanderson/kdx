@@ -1,8 +1,8 @@
 //! A library for writing KDX servers.
 //!
 //! [`Server`] runs a KDX server that behaves like KDX Server 1.620. It
-//! leaves storage and some choices to [`Providers`]: accounts, chats, and
-//! a [`ServerPolicy`]. [`Providers::kdx`] holds everything in memory and
+//! leaves storage and some choices to [`Providers`]: accounts, chats,
+//! news, and a [`ServerPolicy`]. [`Providers::kdx`] holds everything in memory and
 //! starts as a new KDX Server does. An application such as a GUI watches
 //! and controls a running server through [`Server::state`]: it lists users,
 //! follows [`ServerEvent`]s, and changes the [`ServerConfig`].
@@ -17,6 +17,7 @@ pub mod defaults;
 pub mod error;
 mod event;
 mod handlers;
+pub mod news;
 pub mod policy;
 mod providers;
 mod server;
