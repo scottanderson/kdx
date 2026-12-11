@@ -37,7 +37,8 @@ pub(super) fn set_identity(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let Some(before) = ctx.user() else {
         return Ok(Reply::None);
     };
-    if !sent.nick.is_empty() && before.can(Privilege::UseAnyName) {
+    let renamed = !sent.nick.is_empty() && before.can(Privilege::UseAnyName);
+    if renamed {
         ctx.state.set_nick(ctx.user_id, &sent.nick);
     }
     let (info, marked) = strip_marker(text::filter(&sent.info, MAX_INFO));
@@ -69,6 +70,8 @@ pub(super) fn set_identity(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     }
     let encoded = UserRecord::encode_list(&[record.clone()])?;
     if before.identified {
+        let detail = if renamed { user.nick() } else { &[] };
+        ctx.record_as(before.clone(), MessageType::SET_IDENTITY, detail);
         ctx.state
             .send_all(MessageType::USER_CHANGED, &encoded, None);
         ctx.state.emit(ServerEvent::UserChanged {
@@ -78,6 +81,7 @@ pub(super) fn set_identity(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     } else {
         ctx.state
             .send_all(MessageType::USER_JOINED, &encoded, Some(ctx.user_id));
+        ctx.record(MessageType::HISTORY_LOGIN, &[]);
         ctx.state.emit(ServerEvent::UserJoined {
             user_id: ctx.user_id,
             nick: record.nick,

@@ -493,8 +493,10 @@ pub struct HistoryRecord {
     pub user_id: u32,
     /// Bytes 0x10 to 0x41; meaning unknown.
     pub ignored_10: [u8; 0x32],
-    /// Bytes 0x44 and 0x45; meaning unknown.
-    pub ignored_44: [u8; 2],
+    /// Byte 0x44; meaning unknown.
+    pub ignored_44: u8,
+    /// The user's class index.
+    pub class_index: u8,
     /// Bytes 0x4a and 0x4b; meaning unknown.
     pub ignored_4a: [u8; 2],
     /// The user's address as `ip:port`.
@@ -534,7 +536,8 @@ impl HistoryRecord {
             kind: MessageType(u32_at(buf, 8)),
             user_id: u32_at(buf, 0x0c),
             ignored_10: buf[0x10..0x42].try_into().expect("50 bytes"),
-            ignored_44: buf[0x44..0x46].try_into().expect("2 bytes"),
+            ignored_44: buf[0x44],
+            class_index: buf[0x45],
             ignored_4a: buf[0x4a..0x4c].try_into().expect("2 bytes"),
             address,
             nick,
@@ -562,7 +565,8 @@ impl HistoryRecord {
         out[0x0c..0x10].copy_from_slice(&self.user_id.to_be_bytes());
         out[0x10..0x42].copy_from_slice(&self.ignored_10);
         out[0x42..0x44].copy_from_slice(&path_len.to_be_bytes());
-        out[0x44..0x46].copy_from_slice(&self.ignored_44);
+        out[0x44] = self.ignored_44;
+        out[0x45] = self.class_index;
         out[0x4a..0x4c].copy_from_slice(&self.ignored_4a);
         let parts = [&self.address, &self.nick, &self.login, &self.detail];
         for (i, s) in parts.iter().enumerate() {

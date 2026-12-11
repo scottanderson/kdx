@@ -131,6 +131,7 @@ async fn the_login_sequence_comes_in_order() {
     providers.accounts.set_class(class).await.unwrap();
     let config = ServerConfig {
         greeting: b"hi".to_vec(),
+        greeting_enabled: true,
         icon: vec![1, 2, 3, 4],
         ..ServerConfig::default()
     };
@@ -329,6 +330,7 @@ async fn message_112_sends_the_greeting_or_why_there_is_none() {
     assert_eq!(greeting(&mut boss).await, b"(Greeting disabled.)");
     server.state().set_config(ServerConfig {
         greeting: b"hi".to_vec(),
+        greeting_enabled: true,
         ..ServerConfig::default()
     });
     assert_eq!(greeting(&mut boss).await, b"hi");

@@ -1,10 +1,11 @@
-//! What every session shares: the user list, the chats, the news, and the providers.
+//! What every session shares: the user list, the chats, the news, the history, and the providers.
 
 use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, RwLock};
 use std::time::SystemTime;
 
 use bytes::Bytes;
+use kdx_proto::msg::admin::HistoryRecord;
 use kdx_proto::msg::chat::{ChatRecord, PUBLIC_CHAT};
 use kdx_proto::msg::user::UserDeparted;
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
@@ -13,6 +14,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::config::ServerConfig;
 use crate::event::ServerEvent;
+use crate::history::History;
 use crate::news::Newsgroup;
 use crate::providers::Providers;
 
@@ -32,7 +34,7 @@ pub struct User {
     pub identified: bool,
     /// The account's login.
     pub login: Vec<u8>,
-    /// The account's class index.
+    /// The account's class index, or 0xff before the login.
     pub class_index: u8,
     /// The account's privileges.
     pub privileges: Privileges,
@@ -67,7 +69,7 @@ impl User {
             logged_in: false,
             identified: false,
             login: Vec::new(),
-            class_index: 0,
+            class_index: 0xff,
             privileges: Privileges::NONE,
             address,
             connected: now,
@@ -115,6 +117,10 @@ struct Entry {
     tx: mpsc::UnboundedSender<Outgoing>,
     /// The transfer connections attached to this user.
     transfers: Vec<Transfer>,
+    /// Whether the user opened the connection monitor with 140 Open Connection Monitor.
+    monitoring: bool,
+    /// Whether the connection failed its handshake.
+    login_failed: bool,
 }
 
 #[derive(Debug)]
@@ -159,6 +165,8 @@ pub(crate) struct Inner {
     pub private_chat_number: u16,
     /// The newsgroups, in list order.
     pub newsgroups: Vec<Newsgroup>,
+    /// The server history.
+    pub history: History,
 }
 
 impl Inner {
@@ -244,6 +252,7 @@ pub struct SharedState {
     inner: Mutex<Inner>,
     events: broadcast::Sender<ServerEvent>,
     started: SystemTime,
+    closing: watch::Sender<bool>,
     shutdown: watch::Sender<bool>,
 }
 
@@ -274,7 +283,7 @@ impl SharedState {
                 ..Room::default()
             })
             .collect();
-        Self {
+        let state = Self {
             config: RwLock::new(config),
             providers,
             table,
@@ -285,8 +294,16 @@ impl SharedState {
             }),
             events: broadcast::channel(256).0,
             started,
+            closing: watch::channel(false).0,
             shutdown: watch::channel(false).0,
-        }
+        };
+        let server = User {
+            record: UserRecord::default(),
+            class_index: 0,
+            ..User::new(0, SocketAddr::from(([0, 0, 0, 0], 0)))
+        };
+        state.record_about(&server, MessageType::HISTORY_SERVER_STARTED, &[]);
+        state
     }
 
     /// The current settings.
@@ -300,6 +317,13 @@ impl SharedState {
     /// Replaces the settings; new logins see them at once.
     pub fn set_config(&self, config: ServerConfig) {
         *self.config.write().unwrap_or_else(|e| e.into_inner()) = config;
+    }
+
+    /// Changes the settings in place, and returns them as changed.
+    pub(crate) fn update_config(&self, change: impl FnOnce(&mut ServerConfig)) -> ServerConfig {
+        let mut config = self.config.write().unwrap_or_else(|e| e.into_inner());
+        change(&mut config);
+        config.clone()
     }
 
     /// The providers.
@@ -333,7 +357,13 @@ impl SharedState {
         for id in ids {
             self.close(id);
         }
+        self.closing.send_replace(true);
         self.shutdown.send_replace(true);
+    }
+
+    /// Stops taking new connections; the server goes on serving the users it has.
+    pub fn stop_listening(&self) {
+        self.closing.send_replace(true);
     }
 
     /// Whether [`Self::shutdown`] ran.
@@ -343,6 +373,10 @@ impl SharedState {
 
     pub(crate) fn shutdown_signal(&self) -> watch::Receiver<bool> {
         self.shutdown.subscribe()
+    }
+
+    pub(crate) fn closing_signal(&self) -> watch::Receiver<bool> {
+        self.closing.subscribe()
     }
 
     pub(crate) fn emit(&self, event: ServerEvent) {
@@ -372,6 +406,8 @@ impl SharedState {
             user,
             tx,
             transfers: Vec::new(),
+            monitoring: false,
+            login_failed: false,
         });
         (user_id, rx)
     }
@@ -409,14 +445,23 @@ impl SharedState {
     /// Removes a connection when it closes.
     ///
     /// A connection in the user list leaves its chats without 206 Chat User
-    /// Departed, takes its transfer connections with it, and the others get
-    /// 104 User Departed.
+    /// Departed and leaves the history. The history records 185 Disconnected,
+    /// or 191 Login Failed after a failed handshake. The connection takes its
+    /// transfer connections with it, and the others get 104 User Departed.
     pub(crate) fn remove(&self, user_id: u32) {
         let mut inner = self.lock();
         if let Some(at) = inner.users.iter().position(|e| e.user.user_id == user_id) {
             let entry = inner.users.remove(at);
             inner.leave_all(user_id);
+            inner.history.members.retain(|&m| m != user_id);
             drop(inner);
+            let kind = if entry.login_failed {
+                MessageType::HISTORY_LOGIN_FAILED
+            } else {
+                MessageType::HISTORY_DISCONNECTED
+            };
+            let address = entry.user.address.to_string().into_bytes();
+            self.record_about(&entry.user, kind, &address);
             for transfer in entry.transfers {
                 let _ = transfer.tx.send(Outgoing::Close);
             }
@@ -432,6 +477,77 @@ impl SharedState {
         for entry in &mut inner.users {
             entry.transfers.retain(|t| t.user_id != user_id);
         }
+    }
+
+    /// Marks a connection whose handshake failed, for the history.
+    pub(crate) fn mark_login_failed(&self, user_id: u32) {
+        if let Some(entry) = self.lock().entry_mut(user_id) {
+            entry.login_failed = true;
+        }
+    }
+
+    /// Opens or closes a user's connection monitor; returns whether that changed it.
+    pub(crate) fn set_monitoring(&self, user_id: u32, open: bool) -> bool {
+        let mut inner = self.lock();
+        match inner.entry_mut(user_id) {
+            Some(entry) if entry.monitoring != open => {
+                entry.monitoring = open;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a user has the connection monitor open.
+    pub(crate) fn is_monitoring(&self, user_id: u32) -> bool {
+        self.lock().entry(user_id).is_some_and(|e| e.monitoring)
+    }
+
+    /// Adds a history record about `user_id`, with `detail`; see [`Self::record_about`].
+    pub(crate) fn record(&self, user_id: u32, kind: MessageType, detail: &[u8]) {
+        if let Some(user) = self.user(user_id) {
+            self.record_about(&user, kind, detail);
+        }
+    }
+
+    /// Adds a history record about `user`, and sends it to the users who joined the history.
+    ///
+    /// The detail is cut to 0xff bytes. User 0 is the server, with no address.
+    pub(crate) fn record_about(&self, user: &User, kind: MessageType, detail: &[u8]) {
+        let record = HistoryRecord {
+            time: crate::time::now(),
+            kind,
+            user_id: user.user_id,
+            ignored_10: [0; 0x32],
+            ignored_44: 0,
+            class_index: user.class_index,
+            ignored_4a: [0; 2],
+            address: if user.user_id == 0 {
+                Vec::new()
+            } else {
+                user.address.to_string().into_bytes()
+            },
+            nick: user.record.nick.clone(),
+            login: user.login.clone(),
+            detail: detail[..detail.len().min(0xff)].to_vec(),
+            path: kdx_proto::msg::FilePath::default(),
+            padding: Vec::new(),
+        };
+        let mut inner = self.lock();
+        inner.history.push(record.clone());
+        if let Ok(payload) = record.encode_added() {
+            let payload = Bytes::from(payload);
+            for &member in &inner.history.members {
+                if let Some(entry) = inner.entry(member) {
+                    let _ = entry.tx.send(Outgoing::Message(
+                        MessageType::SERVER_HISTORY_ADDED,
+                        payload.clone(),
+                    ));
+                }
+            }
+        }
+        drop(inner);
+        self.emit(ServerEvent::Recorded { record });
     }
 
     /// Gives a user the nick `wanted`, made unique; see [`Inner::unique_nick`].
@@ -521,6 +637,8 @@ mod tests {
                 user,
                 tx: mpsc::unbounded_channel().0,
                 transfers: Vec::new(),
+                monitoring: false,
+                login_failed: false,
             });
         }
         inner
