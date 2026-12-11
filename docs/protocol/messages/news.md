@@ -37,9 +37,9 @@ Struct `NewsgroupInfo` (dynamic):<a id="sNewsgroupInfo"></a>
 | 0x10 | 8 | `u64` | `time` | [611 Post News Message](#m611) sets it. |
 | 0x18 | 4 | `u32` | `read_classes` | A class bitmap, with class 0 in the top bit. `ffffffff`. |
 | 0x1c | 4 | `u32` | `post_classes` | The same. `ffffffff`. |
-| 0x20 | 4 | `u8[4]` | `ignored_20` | A third class bitmap. `01 00 00 00`. The client sends 0. <!-- [S] --> |
+| 0x20 | 4 | `u8[4]` | `ignored_20` | Probably a third class bitmap. `01 00 00 00`. The client sends 0. <!-- [S] --> |
 | 0x24 | 12 | `u8[12]` | `ignored_24` | 0 as sent. |
-| 0x30 | 2 | `u16` | `message_count` | 1 |
+| 0x30 | 2 | `u16` | `message_count` | The group's messages. |
 | 0x32 | 2 | `u16` | `size_limit_kib` | In KiB, clamped to 4 to 1024. 0x32 (50 KiB) by default. <!-- [S `FUN_0805c8f8`] --> |
 | 0x34 | 8 | `u8[8]` | `ignored_34` | 0 as sent. |
 | 0x3c | 1 | `u8` | `name_len` |  |
@@ -49,9 +49,22 @@ Struct `NewsgroupInfo` (dynamic):<a id="sNewsgroupInfo"></a>
 |  | `description_len` | `str` | `description` | At most 0x7f bytes. 0 in the lab. |
 
 The request is a [603 Newsgroup Info](#m603) record, which this section defines
-as `NewsgroupInfo`. The server ignores the ID at 0x00, and picks one. The name
-must be 1 to 0x3f bytes, and the description at most 0x7f. If it succeeds, the
-reply is [1 Status](status.md#m1) 0x258, and the server writes a history record.
+as `NewsgroupInfo`. The server ignores the ID at 0x00, and picks one. If it
+succeeds, the reply is [1 Status](status.md#m1) 0x258, and the server writes a
+history record.
+
+The server checks the request in this order: <!-- [S `FUN_0805c8f8`] -->
+
+1. A payload shorter than 0x40 bytes, or than 0x40 bytes and its strings, gets
+   0x10002.
+2. An empty name gets 0x10002.
+
+The server counts up from a stored value until it finds an unused group ID. On
+a new server, the first new group gets ID 2. <!-- [S `FUN_0805c8f8`] [O frame 63] -->
+It keeps the three bitmaps at 0x18, 0x1c, and 0x20, and the archive size,
+clamped to 4 to 1024 KiB. It cuts the name to 0x3f bytes and the description to
+0x7f bytes. The new group has no messages and time 0. Then the server saves
+the newsgroups. <!-- [S `FUN_0805c8f8`] -->
 The client's editor has Name, Description, Archive Size, and the class access
 list. It sends [600 Create Newsgroup](#m600) or [604 Set Newsgroup](#m604), and
 then [605 Get Newsgroup List](#m605).
@@ -65,7 +78,15 @@ Newsgroup](#m604) again byte for byte (test `linux_accounts_news`).
 
 When the stored messages of a group reach 1.5 times the archive size, the server
 moves the oldest ones into a file under `News Archives`, named for the
-group. <!-- [S `FUN_0805ed88`] -->
+group. <!-- [S `FUN_0805ed88`] --> It takes messages from the oldest until the
+ones it took fill the archive size, so the last one it takes can pass the
+size. The size of a message is its record, padded to a multiple of 4. The
+server checks after each [611 Post News Message](#m611). <!-- [S `FUN_0805ed88`] -->
+
+A new server starts with one group: General News (1), with the read and post
+bitmaps `ffffffff`, `01 00 00 00` at 0x20, and an archive size of 50 KiB. It
+holds one message, ID 1, from the poster and login `KDX` with the subject
+`Welcome`, and the group's next post gets ID 2. <!-- [S `FUN_080535b4`] -->
 
 ## <a id="m601"></a>601 Delete Newsgroup
 Initiator: Client. Privilege: Create/Modify Newsgroups (73).
@@ -89,9 +110,11 @@ Struct `DeleteNewsgroup` (4 bytes):<a id="sDeleteNewsgroup"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `group_id` | As `NewsgroupId` encodes it. <!-- [O frame 81] --> |
 
-An unknown group gets 0x1000c. If it succeeds, the reply is [1
+A payload shorter than 4 bytes gets [1 Status](status.md#m1) 0x10002, and an
+unknown group gets 0x1000c. If it succeeds, the reply is [1
 Status](status.md#m1) 0x259 (frame 84), and the server writes history record
-0x25a.
+0x25a. The group's messages go with it, and no user gets a notice. Then the
+server saves the newsgroups. <!-- [S `FUN_0805caf4`] -->
 
 ## <a id="m602"></a>602 Get Newsgroup
 Initiator: Client. Privilege: Create/Modify Newsgroups (73). 76 bytes as
@@ -115,14 +138,18 @@ Struct `GetNewsgroup` (4 bytes):<a id="sGetNewsgroup"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `group_id` | No padding. `NewsgroupId` encodes it. <!-- [O `captures/linux-accounts-news.pcapng` frame 68; O `captures/linux-first-connect.pcapng` frame 130] --> |
 
-An unknown group gets [1 Status](status.md#m1) 0x1000c.
+A payload shorter than 4 bytes gets [1 Status](status.md#m1) 0x10002, and an
+unknown group gets 0x1000c. <!-- [S `FUN_0805cc24`] -->
 
 ## <a id="m603"></a>603 Newsgroup Info
 Initiator: Server. Reply to [602 Get Newsgroup](#m602).
 
 The reply is the `NewsgroupInfo` record of [600 Create Newsgroup](#m600), with
 no padding. Frame 69 of `captures/linux-accounts-news.pcapng` is 82 bytes, for
-the 14-byte name `test newsgroup` and the description `desc`. <!-- [O] -->
+the 14-byte name `test newsgroup` and the description `desc`. <!-- [O] --> The
+server fills in the group ID, the time of the last post, the three bitmaps, the
+message count, the archive size, the name, and the description. The other bytes
+are 0. <!-- [S `FUN_0805cc24`] -->
 
 Struct `NewsgroupInfoReply` (dynamic):<a id="sNewsgroupInfoReply"></a>
 
@@ -150,6 +177,11 @@ If it succeeds, the reply is [1 Status](status.md#m1) 0x25c (frame 74). Frame 71
 renames group 2 to `Lab Group`, with the description `edited description` and
 archive size 0x32. It is 91 bytes, with no padding. <!-- [O] -->
 
+The server checks the record as [600 Create Newsgroup](#m600) does. Then an
+unknown group gets 0x1000c. The server changes the three bitmaps, the archive
+size, the name, and the description, with the same clamp and cuts, and keeps the
+messages and the time. Then it saves the newsgroups. <!-- [S `FUN_0805ce60`] -->
+
 ## <a id="m605"></a>605 Get Newsgroup List
 Initiator: Client. Privilege: View News (70).
 <!-- [S `FUN_0805d038`; O `captures/linux-accounts-news.pcapng` frame 55] -->
@@ -166,6 +198,9 @@ sequenceDiagram
 ```
 
 No payload.
+
+The list holds each group that the user's class may read or post to. A user
+with Create/Modify Newsgroups (73) sees every group. <!-- [S `FUN_0805d038`] -->
 
 ## <a id="m606"></a>606 Newsgroup List
 Initiator: Server. Reply to [605 Get Newsgroup List](#m605).
@@ -187,12 +222,12 @@ Struct `NewsgroupEntry` (dynamic):<a id="sNewsgroupEntry"></a>
 | 0x00 | 8 | `u64` | `time` |  |
 | 0x08 | 4 | `u32` | `group_id` |  |
 | 0x0c | 4 | `u8[4]` | `ignored_0c` |  |
-| 0x10 | 2 | `u16` | `message_count` | 1, probably. <!-- [I] --> |
+| 0x10 | 2 | `u16` | `message_count` | <!-- [S `FUN_0805d038`] --> |
 | 0x12 | 4 | `u8[4]` | `ignored_12` |  |
 | 0x16 | 1 | `u8` | `name_len` |  |
 | 0x17 | 1 | `u8` | `description_len` |  |
 | 0x18 | `name_len` | `str` | `name` | `General News` |
-|  | `description_len` | `str` | `description` | 0 bytes in the lab, so `description_len` is probably the description's length. <!-- [I] --> |
+|  | `description_len` | `str` | `description` | <!-- [S `FUN_0805d038`] --> |
 |  | pad4 | `u8[]` | `padding` | Padding to a multiple of 4. |
 
 ## <a id="m607"></a>607 Get News Messages
@@ -256,6 +291,23 @@ class bitmaps. <!-- [S `FUN_0805d2e8`; O `captures/kdx-news.pcapng` frames 77,
 204] --> If the user can post but not read, the reply is only the 16-byte
 header, with permissions 1 and count 0. <!-- [S] -->
 
+The server checks the request in this order: <!-- [S `FUN_0805d2e8`] -->
+
+1. A payload shorter than 4 bytes gets [1 Status](status.md#m1) 0x10002.
+2. An unknown group gets 0x1000c.
+3. A user whose class is in neither the read nor the post bitmap gets 0x10014.
+   Override (0) counts as the read class.
+
+A user with Override gets permissions 7. For another user who may read, the
+permissions are 4, with 1 added if the user has Post News (71) and the class
+may post, and 2 if the user has Delete News Messages (72). <!-- [S `FUN_0805d2e8`] -->
+
+The messages are the group's stored records, oldest first. Unless the user has
+See Logins In News (74), the server leaves out each login and sets its length
+to 0. <!-- [S `FUN_0805f09c`] --> The padding after each message is not always
+0: in `captures/linux-accounts-news.pcapng`, it holds bytes left over from
+earlier text. <!-- [O] -->
+
 ## <a id="m609"></a>609 Get News Message
 Initiator: Client. <!-- [S `FUN_0805d54c`; O] -->
 
@@ -282,6 +334,17 @@ Struct `GetNewsMessage` (8 bytes):<a id="sGetNewsMessage"></a>
 | 0x04 | 4 | `u32` | `message_id` |  |
 
 [609 Get News Message](#m609) does not reset the idle timer.
+
+The server checks the request in this order: <!-- [S `FUN_0805d54c`] -->
+
+1. A payload shorter than 8 bytes gets [1 Status](status.md#m1) 0x10002.
+2. An unknown group gets 0x1000c.
+3. A user whose class may not read gets 0x10014, unless the user has Override
+   (0).
+4. An unknown message gets 0x1000c.
+
+As in [608 News Messages](#m608), the login is left out unless the user has See
+Logins In News (74). <!-- [S `FUN_0805d54c`] -->
 
 ## <a id="m610"></a>610 News Message
 Initiator: Server. Reply to [609 Get News Message](#m609).
@@ -345,6 +408,20 @@ group's next message ID. Then it sends [613 News Message Posted](#m613) to each
 user whose class can read the group, the poster too. An unknown group gets
 0x1000c (frame 160), and a guest gets 0x10014 (frame 182). <!-- [O] -->
 
+The server checks the request in this order: <!-- [S `FUN_0805d758`] -->
+
+1. A payload shorter than 0x10 bytes, or than 0x10 bytes and its strings, gets
+   0x10002.
+2. An unknown group gets 0x1000c.
+3. A user whose class may not post gets 0x10014, unless the user has Override
+   (0).
+
+The message ID is one more than the group's last, and never 0. IDs are not
+used again after a delete. The message and the group both get the current time.
+The login is at most 0x40 bytes. [613 News Message Posted](#m613) also goes to
+users with Override. Then the server archives old messages if it must, and
+saves the newsgroups. <!-- [S `FUN_0805d758`] [S `FUN_0805c87c`] -->
+
 ## <a id="m612"></a>612 Delete News Message
 Initiator: Client. <!-- [S `FUN_0805db44`; O] -->
 
@@ -377,6 +454,10 @@ classes. Without Delete News Messages (72), a user can delete only the group's
 last message, and only if they posted it: the login at 0x1d must match. If not,
 the reply is [1 Status](status.md#m1) 0x10014. <!-- [O
 `captures/kdx-news.pcapng` frame 226] a guest -->
+
+The request needs no privilege. A payload shorter than 8 bytes gets 0x10002. A
+user logged in as `guest` cannot delete a message as its poster, even when the
+logins match; the comparison probably ignores case. <!-- [S `FUN_0805db44`] -->
 
 If the delete succeeds, there is no reply. The server sends [614 News Message
 Deleted](#m614) to all users (frames 409 to 411). An unknown group or message

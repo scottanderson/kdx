@@ -8,8 +8,9 @@ the
 [accounts and classes](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/accounts.md),
 the
 [chats](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/chat.md),
-private messages, and broadcasts, and it attaches transfer connections. The
-other areas are not done yet.
+private messages, broadcasts, and
+[news](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/news.md),
+and it attaches transfer connections. The other areas are not done yet.
 
 The server leaves storage and some choices to providers, which an application
 can replace one at a time:
@@ -18,11 +19,14 @@ can replace one at a time:
   `InMemoryAccountProvider` keeps them in memory.
 - `ChatProvider` keeps the chats of the chat list. `InMemoryChatProvider`
   keeps them in memory.
+- `NewsProvider` keeps the newsgroups and their messages, and takes the
+  messages that the archive removes. `InMemoryNewsProvider` keeps them in
+  memory.
 - `ServerPolicy` sets the version and the default texts. `KdxPolicy` uses the
   original's values.
 
 `Providers::kdx` puts these together, in memory, with the accounts, classes,
-and chats of a new KDX Server.
+chats, and newsgroups of a new KDX Server.
 
 An application, such as a GUI, watches and controls a running server through
 `Server::state`. It lists the users, follows `ServerEvent`s, changes the

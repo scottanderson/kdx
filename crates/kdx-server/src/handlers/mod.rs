@@ -12,6 +12,7 @@ use crate::state::{SharedState, User};
 mod accounts;
 mod chat;
 mod messages;
+mod news;
 mod user;
 
 /// A handler's answer.
@@ -68,6 +69,11 @@ const fn allowed_by(kind: MessageType) -> &'static [Privilege] {
         T::SET_CHAT_TOPIC => &[P::SetChatTopic],
         T::SEND_PRIVATE_MESSAGE => &[P::SendMessages],
         T::SEND_BROADCAST_MESSAGE => &[P::Broadcast],
+        T::CREATE_NEWSGROUP | T::DELETE_NEWSGROUP | T::GET_NEWSGROUP | T::SET_NEWSGROUP => {
+            &[P::CreateModifyNewsgroups]
+        }
+        T::GET_NEWSGROUP_LIST | T::GET_NEWS_MESSAGES | T::GET_NEWS_MESSAGE => &[P::ViewNews],
+        T::POST_NEWS_MESSAGE => &[P::PostNews],
         _ => &[],
     }
 }
@@ -121,6 +127,15 @@ pub(crate) async fn dispatch(ctx: &Ctx<'_>, kind: MessageType, payload: &[u8]) -
         T::GET_CHAT_DCC_ADDRESSES => chat::dcc_addresses(ctx, payload),
         T::SEND_PRIVATE_MESSAGE => messages::send_private(ctx, payload),
         T::SEND_BROADCAST_MESSAGE => messages::broadcast(ctx, payload),
+        T::CREATE_NEWSGROUP => news::create(ctx, payload).await,
+        T::DELETE_NEWSGROUP => news::delete(ctx, payload).await,
+        T::GET_NEWSGROUP => news::get(ctx, payload),
+        T::SET_NEWSGROUP => news::set(ctx, payload).await,
+        T::GET_NEWSGROUP_LIST => news::list(ctx),
+        T::GET_NEWS_MESSAGES => news::messages(ctx, payload),
+        T::GET_NEWS_MESSAGE => news::message(ctx, payload),
+        T::POST_NEWS_MESSAGE => news::post(ctx, payload).await,
+        T::DELETE_NEWS_MESSAGE => news::delete_message(ctx, payload).await,
         _ => {
             tracing::debug!("{}: ignored {kind}", ctx.peer);
             return None;

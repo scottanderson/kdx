@@ -36,7 +36,7 @@ for each claim.
 | `kdx-tracker` | The tracker library, with its program | [crates/kdx-tracker/README.md](crates/kdx-tracker/README.md) |
 | `kdx-dissect` | The capture dissector | [crates/kdx-dissect/README.md](crates/kdx-dissect/README.md) |
 | `kdx-test-tables` | Gives the tests the challenge tables | [crates/kdx-test-tables/README.md](crates/kdx-test-tables/README.md) |
-| `kdx-server` | The server library; so far, login, the user list, accounts, and chat | [crates/kdx-server/README.md](crates/kdx-server/README.md) |
+| `kdx-server` | The server library; so far, login, the user list, accounts, chat, and news | [crates/kdx-server/README.md](crates/kdx-server/README.md) |
 | `kdx-daemon` | Empty placeholder for the server program | [crates/kdx-daemon/README.md](crates/kdx-daemon/README.md) |
 
 The libraries are the main product: any Rust program can speak KDX with a
