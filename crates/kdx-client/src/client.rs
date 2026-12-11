@@ -260,7 +260,7 @@ impl Client {
         Ok(AccountListEntry::decode_list(&reply)?)
     }
 
-    /// 509 Get Account.
+    /// 509 Get Account; byte 0 of the key says whether the account has a password.
     pub async fn account(&mut self, login: &[u8]) -> Result<Account> {
         let reply = self.request(MessageType::GET_ACCOUNT, login).await?;
         Ok(Account::decode(&reply)?)
@@ -273,7 +273,7 @@ impl Client {
         Ok(())
     }
 
-    /// 511 Set Account; `account.editor` names the account to change.
+    /// 511 Set Account; `account.editor` names the account to change, and a key of all zeros keeps its password.
     pub async fn set_account(&mut self, account: &Account) -> Result<()> {
         self.request(MessageType::SET_ACCOUNT, &account.encode()?)
             .await?;
