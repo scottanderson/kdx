@@ -284,7 +284,7 @@ async fn upload() {
             (LEN as u64, &b"f"[..])
         );
         let reply = UploadReply {
-            data_offset: 0x2000,
+            data_offset: 0x2345,
             rsrc_offset: u64::MAX,
             ..UploadReply::default()
         };

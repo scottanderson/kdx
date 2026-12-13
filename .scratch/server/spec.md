@@ -13,8 +13,8 @@ direction of the differential test.
   tracker and `kdx-probe` use, the core of issue 01 (the login, the user
   list, and the session messages), the accounts and classes of issue 02, and
   the chats, private messages, and broadcasts of issue 03, the news of
-  issue 04, the files and folder access of issue 05, the administration of
-  issue 07, and the limits of issue 08.
+  issue 04, the files and folder access of issue 05, the transfers of
+  issue 06, the administration of issue 07, and the limits of issue 08.
 - `kdx-client`'s tests run against `kdx-server` for each of those areas, as
   issue 09 asks.
 - `kdx-daemon` is a placeholder.

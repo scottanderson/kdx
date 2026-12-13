@@ -213,6 +213,9 @@ Message types the protocol reference does not cover yet are listed in
 | `0x08052194` / `0x0805234c` | transfer connection: dispatcher / read loop that switches to streaming. The dispatcher handles:<br>[400 Get File List](../docs/protocol/messages/files.md#m400)<br>[402 Create Folder](../docs/protocol/messages/files.md#m402)<br>[412 Download File](../docs/protocol/messages/files.md#m412)<br>[415 Upload File](../docs/protocol/messages/files.md#m415)<br>[900 Open View Display](../docs/protocol/messages/view-display.md#m900)<br>[904 View Display Mouse](../docs/protocol/messages/view-display.md#m904)<br>[905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) |
 | `0x08050984` / `0x080512b4` | [412 Download File](../docs/protocol/messages/files.md#m412): request / data stream |
 | `0x08051750` / `0x08051dec` | [415 Upload File](../docs/protocol/messages/files.md#m415): request / data stream |
+| `0x0804a930` | close a connection: history record [185 Disconnected](../docs/protocol/messages/administration.md#m185), or [186 to 187](../docs/protocol/messages/administration.md#m186) for a transfer cut short |
+| `0x0804a36c` / `0x0806a10c` / `0x0806b130` | clean up an upload's name / extension of a kind / kind table lookup (54 kinds at `0x080b2580`) |
+| `0x0809553c` | an item's comment: always empty on Linux |
 | `0x08094558` / `0x080945e0` | file: 64-bit fork size (`stat64`) / read a chunk at a 64-bit offset (`lseek64`) |
 | `0x080551b0` | account privilege check for [507 Create Account](../docs/protocol/messages/accounts.md#m507) and [511 Set Account](../docs/protocol/messages/accounts.md#m511): effective bits vs the requester's (0x640005) |
 | `0x08054900` | account lookup at login: effective privileges, flood limit, speed limit, and color from the class or account |
