@@ -23,6 +23,7 @@ mod limits;
 pub mod news;
 pub mod policy;
 mod providers;
+mod queue;
 mod server;
 mod session;
 mod state;

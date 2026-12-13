@@ -16,7 +16,6 @@ use kdx_proto::msg::{Privilege, UserRecord};
 use kdx_proto::session::{Header, Incoming, Txids};
 use kdx_proto::{AccountKey, MessageType};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
 use tokio_util::codec::Framed;
 
@@ -24,7 +23,8 @@ use crate::account::{account_color, effective_privileges};
 use crate::event::ServerEvent;
 use crate::handlers::{self, Ctx, Reply};
 use crate::limits::{self, FloodStep, RequestFlood};
-use crate::state::{Outgoing, SharedState, User};
+use crate::queue::{self, Outgoing};
+use crate::state::{SharedState, User};
 use crate::Acceptor;
 
 /// The proof status Server 1.620 sends for a failed login.
@@ -35,7 +35,7 @@ pub(crate) async fn serve<S>(state: Arc<SharedState>, stream: S, peer: SocketAdd
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    let (user_id, rx) = match state.connect(peer) {
+    let (user_id, rx, full) = match state.connect(peer) {
         Ok(connected) => connected,
         Err(reason) => {
             tracing::info!("{peer}: refused: {reason:?}");
@@ -49,8 +49,13 @@ where
         Err(_) => tracing::debug!("{peer}: handshake timed out"),
         Ok(None) => {}
         Ok(Some((framed, Login::Account))) => {
-            if let Err(err) = run(&ctx, framed, rx, flood).await {
-                tracing::debug!("{peer}: user {user_id}: {err}");
+            tokio::select! {
+                result = run(&ctx, framed, rx, flood) => {
+                    if let Err(err) = result {
+                        tracing::debug!("{peer}: user {user_id}: {err}");
+                    }
+                }
+                () = full.wait() => tracing::info!("{peer}: user {user_id}: send queue full"),
             }
             ctx.flush_records();
             tracing::info!("{peer}: user {user_id} left");
@@ -246,7 +251,7 @@ fn is_activity(kind: MessageType) -> bool {
 async fn run<S>(
     ctx: &Ctx<'_>,
     mut framed: Session<S>,
-    mut rx: UnboundedReceiver<Outgoing>,
+    mut rx: queue::Receiver,
     mut flood: RequestFlood,
 ) -> Result<()>
 where
@@ -342,7 +347,7 @@ async fn ban_flooder(ctx: &Ctx<'_>) {
 const FLOOD_BAN_MS: u64 = 7_200_000;
 
 /// Serves a transfer connection, which no request type uses yet, until it or its user closes.
-async fn run_transfer<S>(mut framed: Session<S>, mut rx: UnboundedReceiver<Outgoing>) -> Result<()>
+async fn run_transfer<S>(mut framed: Session<S>, mut rx: queue::Receiver) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {

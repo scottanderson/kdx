@@ -11,7 +11,7 @@ use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::user::UserDeparted;
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{broadcast, watch};
 
 use crate::config::ServerConfig;
 use crate::event::ServerEvent;
@@ -19,6 +19,7 @@ use crate::history::History;
 use crate::limits::{self, ConnectionFlood, Rejection};
 use crate::news::Newsgroup;
 use crate::providers::Providers;
+use crate::queue::{self, Outgoing};
 
 /// A connection in the user list, as the server sees it.
 ///
@@ -107,19 +108,10 @@ impl User {
     }
 }
 
-/// What a session gets from the rest of the server.
-#[derive(Debug)]
-pub(crate) enum Outgoing {
-    /// A notification.
-    Message(MessageType, Bytes),
-    /// Close the connection after what is queued.
-    Close,
-}
-
 #[derive(Debug)]
 struct Entry {
     user: User,
-    tx: mpsc::UnboundedSender<Outgoing>,
+    tx: queue::Sender,
     /// The transfer connections attached to this user.
     transfers: Vec<Transfer>,
     /// Whether the user opened the connection monitor with 140 Open Connection Monitor.
@@ -131,7 +123,7 @@ struct Entry {
 #[derive(Debug)]
 struct Transfer {
     user_id: u32,
-    tx: mpsc::UnboundedSender<Outgoing>,
+    tx: queue::Sender,
 }
 
 /// A chat, from the chat list or private, with what lasts only while the server runs.
@@ -417,7 +409,7 @@ impl SharedState {
     pub(crate) fn connect(
         &self,
         address: SocketAddr,
-    ) -> Result<(u32, mpsc::UnboundedReceiver<Outgoing>), Rejection> {
+    ) -> Result<(u32, queue::Receiver, queue::Full), Rejection> {
         let mut inner = self.lock();
         let ip = address.ip();
         let refused = if !inner.flood.admit(ip, self.seconds()) {
@@ -442,7 +434,7 @@ impl SharedState {
             self.emit(ServerEvent::Rejected { address, reason });
             return Err(reason);
         }
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx, full) = queue::channel();
         let user_id = loop {
             inner.next_user_id = inner.next_user_id.wrapping_add(1).max(1);
             let id = u32::from(inner.next_user_id);
@@ -459,7 +451,7 @@ impl SharedState {
             monitoring: false,
             login_failed: false,
         });
-        Ok((user_id, rx))
+        Ok((user_id, rx, full))
     }
 
     /// Seconds since the server started, for the flood limits.
@@ -527,7 +519,7 @@ impl SharedState {
             let address = entry.user.address.to_string().into_bytes();
             self.record_about(&entry.user, kind, &address);
             for transfer in entry.transfers {
-                let _ = transfer.tx.send(Outgoing::Close);
+                transfer.tx.send(Outgoing::Close);
             }
             let departed = UserDeparted {
                 user_id,
@@ -603,7 +595,7 @@ impl SharedState {
             let payload = Bytes::from(payload);
             for &member in &inner.history.members {
                 if let Some(entry) = inner.entry(member) {
-                    let _ = entry.tx.send(Outgoing::Message(
+                    entry.tx.send(Outgoing::Message(
                         MessageType::SERVER_HISTORY_ADDED,
                         payload.clone(),
                     ));
@@ -633,7 +625,7 @@ impl SharedState {
     /// Sends a notification to one user.
     pub(crate) fn send_to(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
         if let Some(entry) = self.lock().entry(user_id) {
-            let _ = entry.tx.send(Outgoing::Message(kind, payload.into()));
+            entry.tx.send(Outgoing::Message(kind, payload.into()));
         }
     }
 
@@ -643,7 +635,7 @@ impl SharedState {
         let inner = self.lock();
         for &user_id in user_ids {
             if let Some(entry) = inner.entry(user_id) {
-                let _ = entry.tx.send(Outgoing::Message(kind, payload.clone()));
+                entry.tx.send(Outgoing::Message(kind, payload.clone()));
             }
         }
     }
@@ -664,7 +656,7 @@ impl SharedState {
         let inner = self.lock();
         for entry in &inner.users {
             if entry.user.logged_in && filter(&entry.user) {
-                let _ = entry.tx.send(Outgoing::Message(kind, payload.clone()));
+                entry.tx.send(Outgoing::Message(kind, payload.clone()));
             }
         }
     }
@@ -673,7 +665,7 @@ impl SharedState {
     pub(crate) fn close(&self, user_id: u32) {
         let inner = self.lock();
         if let Some(entry) = inner.entry(user_id) {
-            let _ = entry.tx.send(Outgoing::Close);
+            entry.tx.send(Outgoing::Close);
         }
     }
 
@@ -699,7 +691,7 @@ mod tests {
             user.record.nick = nick.to_vec();
             inner.users.push(Entry {
                 user,
-                tx: mpsc::unbounded_channel().0,
+                tx: queue::channel().0,
                 transfers: Vec::new(),
                 monitoring: false,
                 login_failed: false,

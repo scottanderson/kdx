@@ -56,6 +56,8 @@ them on the crates in their own projects.
   and [GConsole](docs/protocol/gconsole.md): one page for each kind of
   connection.
 - [Plan](docs/PLAN.md): the phases and what is open.
+- [Divergences](docs/divergences.md): where our programs differ from the
+  originals on purpose.
 - [Contributing](CONTRIBUTING.md): the checks, doc conventions, commits, and
   legal rules.
 - [Lab](lab/README.md): run the original programs in a sandbox and capture their
