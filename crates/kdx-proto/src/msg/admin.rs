@@ -926,18 +926,16 @@ pub struct AccountListEntry {
     pub created: u64,
     /// Last login time in milliseconds; 0 if never.
     pub last_login: u64,
-    /// Bytes 0x10 to 0x1a; meaning unknown.
-    pub ignored_10: [u8; 0x0b],
-    /// Meaning unknown; 1 for admin and 0 for guest in the lab.
-    pub ignored_1b: u8,
-    /// Bytes 0x1c to 0x1f; meaning unknown.
+    /// Bytes 0x10 to 0x17; 0 as sent.
+    pub ignored_10: [u8; 8],
+    /// Bit 0 if the account turns on a privilege of its class, and bit 1 if it turns one off.
+    pub overrides: u32,
+    /// Bytes 0x1c to 0x1f; 0 as sent.
     pub ignored_1c: [u8; 4],
     /// Class index.
     pub class_index: u8,
-    /// Meaning unknown; 0xff for admin, as in the class.
-    pub ignored_21: u8,
-    /// Bytes 0x22 and 0x23; meaning unknown.
-    pub ignored_22: [u8; 2],
+    /// The color of the account's users: the class's, or the account's with Color Overrides Class.
+    pub color: Color,
     /// Bytes 0x26 and 0x27; meaning unknown.
     pub ignored_26: [u8; 2],
     /// Login.
@@ -962,12 +960,11 @@ impl AccountListEntry {
             let account = Self {
                 created: u64_at(entry, 0),
                 last_login: u64_at(entry, 8),
-                ignored_10: entry[0x10..0x1b].try_into().expect("11 bytes"),
-                ignored_1b: entry[0x1b],
+                ignored_10: entry[0x10..0x18].try_into().expect("8 bytes"),
+                overrides: u32_at(entry, 0x18),
                 ignored_1c: entry[0x1c..0x20].try_into().expect("4 bytes"),
                 class_index: entry[0x20],
-                ignored_21: entry[0x21],
-                ignored_22: entry[0x22..0x24].try_into().expect("2 bytes"),
+                color: Color::decode_at(entry, 0x21),
                 ignored_26: entry[0x26..0x28].try_into().expect("2 bytes"),
                 login,
                 name,
@@ -984,12 +981,11 @@ impl AccountListEntry {
             let mut entry = vec![0; Self::HEADER_LEN];
             entry[0..8].copy_from_slice(&account.created.to_be_bytes());
             entry[8..0x10].copy_from_slice(&account.last_login.to_be_bytes());
-            entry[0x10..0x1b].copy_from_slice(&account.ignored_10);
-            entry[0x1b] = account.ignored_1b;
+            entry[0x10..0x18].copy_from_slice(&account.ignored_10);
+            entry[0x18..0x1c].copy_from_slice(&account.overrides.to_be_bytes());
             entry[0x1c..0x20].copy_from_slice(&account.ignored_1c);
             entry[0x20] = account.class_index;
-            entry[0x21] = account.ignored_21;
-            entry[0x22..0x24].copy_from_slice(&account.ignored_22);
+            entry[0x21..0x24].copy_from_slice(&account.color.encode());
             entry[0x24] = len_u8(&account.login, "login")?;
             entry[0x25] = len_u8(&account.name, "account name")?;
             entry[0x26..0x28].copy_from_slice(&account.ignored_26);

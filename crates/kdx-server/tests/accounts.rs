@@ -1,0 +1,301 @@
+//! Account and class requests, against a server on loopback.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use kdx_client::{Client, Login, ServerError};
+use kdx_proto::msg::admin::{Account, AccountClass};
+use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
+use kdx_proto::session::MessageType;
+use kdx_proto::{AccountKey, Story};
+use kdx_server::{Providers, Server, ServerConfig};
+use tokio::net::TcpListener;
+use tokio::time::timeout;
+
+const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
+const ACCESS_DENIED: u32 = 0x1_0014;
+const INVALID_VALUE: u32 = 0x1_0002;
+const NOT_FOUND: u32 = 0x1_000c;
+const EXISTS: u32 = 0x1_000d;
+const PRIVILEGE_NOT_HELD: u32 = 0x64_0005;
+const USER_CLASS: u8 = 1;
+
+async fn start() -> SocketAddr {
+    let table = kdx_test_tables::table(Story::Kdx);
+    let server = Server::new(
+        ServerConfig::default(),
+        Providers::kdx(ADMIN_PASSWORD),
+        table,
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { server.run_on(listener).await });
+    addr
+}
+
+async fn login(addr: SocketAddr, name: &[u8], password: &[u8]) -> anyhow::Result<Client> {
+    let login = Login {
+        name: name.to_vec(),
+        password: password.to_vec(),
+    };
+    let me = UserRecord {
+        nick: b"chosen".to_vec(),
+        ..UserRecord::default()
+    };
+    Client::login(addr, &login, &me, kdx_test_tables::table(Story::Kdx)).await
+}
+
+async fn admin(addr: SocketAddr) -> Client {
+    login(addr, b"admin", ADMIN_PASSWORD).await.unwrap()
+}
+
+fn code(err: &anyhow::Error) -> u32 {
+    err.downcast_ref::<ServerError>()
+        .expect("a 1 Status error")
+        .code
+}
+
+/// The next event of type `kind`, skipping others.
+async fn event(client: &mut Client, kind: MessageType) -> Vec<u8> {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let (header, payload) = client.next_event().await.unwrap();
+            if header.kind == kind {
+                return payload;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no {kind}"))
+}
+
+/// An account in the User class with `password`, which sets `own` itself.
+fn member(login: &[u8], password: &[u8], own: &[Privilege]) -> Account {
+    Account {
+        key: AccountKey::from_password(password).0,
+        privileges: Privileges::of(own),
+        privilege_mask: Privileges::of(own),
+        class_index: USER_CLASS,
+        login: login.to_vec(),
+        name: login.to_ascii_uppercase(),
+        ..Account::default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn accounts_can_be_made_changed_and_deleted() {
+    let addr = start().await;
+    let mut boss = admin(addr).await;
+    let account = Account {
+        privilege_mask: Privileges::of(&[Privilege::UseAnyName]),
+        name: b"Ali\tce".to_vec(),
+        ..member(b"alice", b"pw", &[])
+    };
+    boss.create_account(&account).await.unwrap();
+    let err = boss.create_account(&account).await.unwrap_err();
+    assert_eq!(code(&err), EXISTS);
+
+    let stored = boss.account(b"alice").await.unwrap();
+    assert_eq!(stored.key[0], 1, "the key is a has-password flag");
+    assert_eq!(stored.key[1..], [0; 31]);
+    assert_eq!(stored.editor, b"admin");
+    assert_eq!(stored.name, b"Alice", "the name is filtered");
+    assert_eq!(stored.created, stored.modified);
+    assert_eq!(stored.last_login, 0);
+
+    let mut alice = login(addr, b"alice", b"pw").await.unwrap();
+    let me = alice
+        .users
+        .iter()
+        .find(|u| u.user_id == alice.info.user_id)
+        .unwrap();
+    assert_eq!(me.nick, b"Alice", "the mask takes Use Any Name away");
+    let err = alice.accounts().await.unwrap_err();
+    assert_eq!(code(&err), ACCESS_DENIED);
+    alice.change_password(b"new").await.unwrap();
+    assert!(login(addr, b"alice", b"pw").await.is_err());
+    login(addr, b"alice", b"new").await.unwrap();
+
+    let renamed = Account {
+        login: b"alicia".to_vec(),
+        editor: b"alice".to_vec(),
+        key: [0; 32],
+        ..account.clone()
+    };
+    boss.set_account(&renamed).await.unwrap();
+    let logins: Vec<Vec<u8>> = boss
+        .accounts()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|a| a.login)
+        .collect();
+    assert_eq!(logins, [&b"admin"[..], b"alicia", b"guest"], "byte order");
+    login(addr, b"alicia", b"new")
+        .await
+        .expect("a zero key keeps the password");
+
+    let err = boss.delete_account(b"admin").await.unwrap_err();
+    assert_eq!(code(&err), ACCESS_DENIED, "admin has Override");
+    boss.delete_account(b"alicia").await.unwrap();
+    let deleted = event(&mut boss, MessageType::ACCOUNT_DELETED).await;
+    assert_eq!(deleted, b"alicia");
+    let err = boss.delete_account(b"alicia").await.unwrap_err();
+    assert_eq!(code(&err), NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_requests_get_their_errors() {
+    let addr = start().await;
+    let mut boss = admin(addr).await;
+    for bad in [&b""[..], b" lead", b"trail ", b"tab\there"] {
+        let err = boss
+            .create_account(&member(bad, b"pw", &[]))
+            .await
+            .unwrap_err();
+        assert_eq!(code(&err), INVALID_VALUE, "{}", bad.escape_ascii());
+    }
+    let no_class = Account {
+        class_index: 99,
+        ..member(b"lost", b"pw", &[])
+    };
+    let err = boss.create_account(&no_class).await.unwrap_err();
+    assert_eq!(code(&err), INVALID_VALUE);
+    let err = boss.account(b"nobody").await.unwrap_err();
+    assert_eq!(code(&err), NOT_FOUND);
+    let unknown = Account {
+        editor: b"nobody".to_vec(),
+        ..member(b"nobody", b"pw", &[])
+    };
+    let err = boss.set_account(&unknown).await.unwrap_err();
+    assert_eq!(code(&err), NOT_FOUND);
+    let taken = Account {
+        editor: b"guest".to_vec(),
+        ..member(b"admin", b"", &[])
+    };
+    let err = boss.set_account(&taken).await.unwrap_err();
+    assert_eq!(code(&err), EXISTS);
+    let err = boss
+        .request(MessageType::GET_ACCOUNT_CLASS, &[])
+        .await
+        .unwrap_err();
+    assert_eq!(code(&err), INVALID_VALUE);
+    let err = boss
+        .request(MessageType::GET_ACCOUNT_CLASS, &[99])
+        .await
+        .unwrap_err();
+    assert_eq!(code(&err), NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_requester_cannot_give_privileges_it_lacks() {
+    let addr = start().await;
+    let mut boss = admin(addr).await;
+    let keeper = member(
+        b"keeper",
+        b"pw",
+        &[Privilege::CreateAccounts, Privilege::ModifyAccounts],
+    );
+    boss.create_account(&keeper).await.unwrap();
+    let mut keeper = login(addr, b"keeper", b"pw").await.unwrap();
+
+    let greedy = member(b"greedy", b"pw", &[Privilege::Override]);
+    let err = keeper.create_account(&greedy).await.unwrap_err();
+    assert_eq!(code(&err), PRIVILEGE_NOT_HELD);
+    let colored = member(
+        b"colored",
+        b"pw",
+        &[Privilege::ColorOverridesClass, Privilege::JoinChatOnConnect],
+    );
+    keeper
+        .create_account(&colored)
+        .await
+        .expect("bits 3 and 36 do not count");
+
+    let classes = boss.account_classes().await.unwrap();
+    let mut user = boss_class(&mut boss, USER_CLASS).await;
+    user.privileges |= Privileges::of(&[Privilege::ShutdownServer]);
+    let err = keeper
+        .request(MessageType::SET_ACCOUNT_CLASS, &user.encode_set().unwrap())
+        .await
+        .unwrap_err();
+    assert_eq!(code(&err), PRIVILEGE_NOT_HELD);
+    assert_eq!(boss.account_classes().await.unwrap(), classes);
+
+    let err = keeper.delete_account(b"admin").await.unwrap_err();
+    assert_eq!(code(&err), ACCESS_DENIED);
+}
+
+async fn boss_class(boss: &mut Client, index: u8) -> AccountClass {
+    let reply = boss
+        .request(MessageType::GET_ACCOUNT_CLASS, &[index])
+        .await
+        .unwrap();
+    AccountClass::decode_info(&reply).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_class_change_reaches_its_users_at_once() {
+    let addr = start().await;
+    let mut boss = admin(addr).await;
+    boss.create_account(&member(b"peer", b"pw", &[]))
+        .await
+        .unwrap();
+    let mut peer = login(addr, b"peer", b"pw").await.unwrap();
+    let peer_id = peer.info.user_id;
+    assert!(peer.accounts().await.is_err());
+
+    let mut user = boss_class(&mut boss, USER_CLASS).await;
+    assert_eq!(user.editor, b"");
+    user.privileges |= Privileges::of(&[Privilege::ViewAccounts]);
+    user.color = Color {
+        r: 0,
+        g: 0x80,
+        b: 0,
+    };
+    user.name = b"Members\r\n".to_vec();
+    boss.request(MessageType::SET_ACCOUNT_CLASS, &user.encode_set().unwrap())
+        .await
+        .unwrap();
+
+    let changed = event(&mut boss, MessageType::USER_CHANGED).await;
+    let record = UserRecord::decode_list(&changed).unwrap().remove(0);
+    assert_eq!(record.user_id, peer_id);
+    assert_eq!(record.account_color, user.color);
+    peer.accounts()
+        .await
+        .expect("the new privilege applies at once");
+
+    let stored = boss_class(&mut boss, USER_CLASS).await;
+    assert_eq!(stored.name, b"Members");
+    assert_eq!(stored.editor, b"admin");
+    assert!(stored.time > 0);
+
+    let listed = boss.accounts().await.unwrap();
+    let entry = listed.iter().find(|a| a.login == b"peer").unwrap();
+    assert_eq!(entry.color, user.color);
+    assert_eq!(entry.overrides, 0);
+    let admin = listed.iter().find(|a| a.login == b"admin").unwrap();
+    assert_eq!(admin.overrides, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renamed_account_keeps_its_users() {
+    let addr = start().await;
+    let mut boss = admin(addr).await;
+    boss.create_account(&member(b"peer", b"pw", &[]))
+        .await
+        .unwrap();
+    let mut peer = login(addr, b"peer", b"pw").await.unwrap();
+    let renamed = Account {
+        login: b"pal".to_vec(),
+        editor: b"peer".to_vec(),
+        key: [0; 32],
+        ..member(b"peer", b"", &[Privilege::ChangeOwnPassword])
+    };
+    boss.set_account(&renamed).await.unwrap();
+    peer.change_password(b"next")
+        .await
+        .expect("the user follows the new login");
+    login(addr, b"pal", b"next").await.unwrap();
+}
