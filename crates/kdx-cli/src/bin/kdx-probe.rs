@@ -16,7 +16,7 @@ use futures_util::{SinkExt, StreamExt};
 use kdx_client::{table, Connection, Login};
 use kdx_codec::{Frame, SessionCodec};
 use kdx_proto::handshake::{Status, GCONSOLE_SUB_VERSION, SUB_PROTOCOL_GCONSOLE};
-use kdx_proto::session::{Header, MessageType, Scramble};
+use kdx_proto::session::{Header, MessageType, Scramble, Txids};
 use kdx_proto::{AccountKey, ChallengeTable, Story};
 use kdx_server::Acceptor;
 use tokio::net::{TcpListener, TcpStream};
@@ -142,20 +142,13 @@ async fn listen(addr: &str, args: &Args) -> Result<()> {
     println!("connection from {peer}");
     let mut framed = handshake(stream, &key, &table).await?;
 
-    let mut next_txid = random_u32().max(1);
+    let mut txids = Txids::new(random_u32());
     for (kind, payload) in requests {
-        let txid = next_txid;
-        next_txid = next_txid.wrapping_add(1).max(1);
-        let header = Header {
-            txid,
-            kind,
-            flags: 0,
-            len: 0,
-        };
+        let header = txids.next(kind);
         framed
             .send(Frame::Message(header, Bytes::from(payload.clone())))
             .await?;
-        print_sent(txid, kind, &payload);
+        print_sent(header.txid, kind, &payload);
         let wait = Duration::from_millis(args.wait);
         while let Ok(frame) = tokio::time::timeout(wait, framed.next()).await {
             let Some(frame) = frame else {

@@ -10,7 +10,7 @@ use kdx_codec::{Frame, SessionCodec};
 use kdx_proto::handshake::{
     Hello, Status, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX, TRACKER_SUB_VERSION,
 };
-use kdx_proto::session::{Header, MessageType};
+use kdx_proto::session::{Incoming, MessageType, Txids};
 use kdx_proto::AccountKey;
 use kdx_server::Acceptor;
 use tokio::net::TcpStream;
@@ -56,12 +56,7 @@ pub(crate) async fn serve(tracker: &Tracker, stream: TcpStream, peer: SocketAddr
         .map_codec(|_| SessionCodec::new(&key, MAX_PAYLOAD_LEN));
     let greeting = tracker.state().settings.greeting_text().map(<[u8]>::to_vec);
     if let Some(greeting) = greeting {
-        let header = Header {
-            txid: random_u32().max(1),
-            kind: MessageType::SERVER_GREETING,
-            flags: 0,
-            len: 0,
-        };
+        let header = Txids::new(random_u32()).next(MessageType::SERVER_GREETING);
         framed.send(Frame::Message(header, greeting.into())).await?;
     }
 
@@ -74,22 +69,16 @@ pub(crate) async fn serve(tracker: &Tracker, stream: TcpStream, peer: SocketAddr
         let Frame::Message(header, payload) = frame else {
             bail!("transfer data on a tracker connection");
         };
-        if header.is_reply() {
+        let Incoming::Request(request) = header.classify() else {
             continue;
-        }
-        let (kind, payload) = match tracker.handle(header.kind, &payload, admin, peer) {
+        };
+        let (kind, payload) = match tracker.handle(request.kind(), &payload, admin, peer) {
             Reply::None => continue,
             Reply::Message(kind, payload) => (kind, payload),
-            Reply::Error(code) => (MessageType::STATUS, status(code, header.kind)),
-        };
-        let reply = Header {
-            txid: header.txid,
-            kind,
-            flags: Header::FLAG_REPLY,
-            len: 0,
+            Reply::Error(code) => (MessageType::STATUS, status(code, request.kind())),
         };
         framed
-            .send(Frame::Message(reply, Bytes::from(payload)))
+            .send(Frame::Message(request.reply(kind), Bytes::from(payload)))
             .await?;
     }
 }

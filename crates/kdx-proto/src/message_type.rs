@@ -1,7 +1,9 @@
 //! Message type numbers and their titles.
 
 /// A message type number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+///
+/// `Debug` and `Display` both show the number and the title, as `412 Download File`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MessageType(pub u32);
 
 macro_rules! message_types {
@@ -216,6 +218,12 @@ impl std::fmt::Display for MessageType {
     }
 }
 
+impl std::fmt::Debug for MessageType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,5 +236,6 @@ mod tests {
         assert_eq!(MessageType::REQUEST_GREETING.title(), None);
         assert_eq!(MessageType::STATUS.to_string(), "1 Status");
         assert_eq!(MessageType(9999).to_string(), "9999");
+        assert_eq!(format!("{:?}", MessageType(412)), "412 Download File");
     }
 }

@@ -12,7 +12,7 @@ use kdx_codec::{Frame, Handshake, HandshakeCodec, SessionCodec};
 use kdx_proto::handshake::{
     Hello, Proof, CLIENT_SUB_VERSION, NONCE_LEN, SUB_PROTOCOL_KDX, VERSION,
 };
-use kdx_proto::session::{Header, MessageType};
+use kdx_proto::session::{Header, MessageType, Txids};
 use kdx_proto::{AccountKey, ChallengeTable};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, ToSocketAddrs};
@@ -40,7 +40,7 @@ pub struct Login {
 #[derive(Debug)]
 pub struct Connection {
     framed: Framed<TcpStream, SessionCodec>,
-    next_txid: u32,
+    txids: Txids,
     /// The server's hello.
     pub server_hello: Hello,
 }
@@ -138,23 +138,17 @@ impl Connection {
 
         Ok(Self {
             framed: framed.map_codec(|_| SessionCodec::client(&key)),
-            next_txid: random_u32()?.max(1),
+            txids: Txids::new(random_u32()?),
             server_hello,
         })
     }
 
     /// Sends a request and returns its transaction ID.
     pub async fn send(&mut self, kind: MessageType, payload: &[u8]) -> Result<u32> {
-        let txid = self.next_txid();
-        let header = Header {
-            txid,
-            kind,
-            flags: 0,
-            len: 0,
-        };
+        let header = self.txids.next(kind);
         let payload = Bytes::copy_from_slice(payload);
         self.framed.send(Frame::Message(header, payload)).await?;
-        Ok(txid)
+        Ok(header.txid)
     }
 
     /// Receives the next message.
@@ -212,12 +206,9 @@ impl Connection {
         len: u64,
         source: &mut (impl AsyncRead + Unpin),
     ) -> Result<u32> {
-        let txid = self.next_txid();
         let header = Header {
-            txid,
-            kind,
-            flags: 0,
             len,
+            ..self.txids.next(kind)
         };
         self.framed.feed(Frame::DataHeader(header)).await?;
         let mut left = len;
@@ -234,17 +225,11 @@ impl Connection {
             left -= n as u64;
         }
         self.framed.flush().await?;
-        Ok(txid)
+        Ok(header.txid)
     }
 
     async fn next_frame(&mut self) -> Result<Frame> {
         Ok(self.framed.next().await.context("connection closed")??)
-    }
-
-    fn next_txid(&mut self) -> u32 {
-        let txid = self.next_txid;
-        self.next_txid = self.next_txid.wrapping_add(1).max(1);
-        txid
     }
 }
 

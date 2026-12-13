@@ -5,6 +5,8 @@
 //! (ECB) under the account key. The header also goes through a keyless
 //! scramble before encryption.
 
+use std::num::NonZeroU32;
+
 use twofish::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use twofish::Twofish;
 
@@ -116,6 +118,118 @@ impl Header {
     /// Length of the encrypted payload that follows this header.
     pub const fn padded_len(&self) -> u64 {
         self.len.div_ceil(BLOCK_LEN as u64) * BLOCK_LEN as u64
+    }
+}
+
+/// A received header, sorted by its reply flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Incoming {
+    /// A message without the reply flag.
+    Request(Request),
+    /// A reply to a request that this end sent.
+    Reply(Reply),
+}
+
+/// The header of a message without the reply flag: a request, or a notification from a server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Request(Header);
+
+/// The header of a reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reply(Header);
+
+impl Header {
+    /// Sorts this header into a request or a reply.
+    pub const fn classify(self) -> Incoming {
+        if self.is_reply() {
+            Incoming::Reply(Reply(self))
+        } else {
+            Incoming::Request(Request(self))
+        }
+    }
+}
+
+impl Request {
+    /// The transaction ID, which a reply reuses.
+    pub const fn txid(&self) -> u32 {
+        self.0.txid
+    }
+
+    /// The message type.
+    pub const fn kind(&self) -> MessageType {
+        self.0.kind
+    }
+
+    /// The header as received.
+    pub const fn header(&self) -> Header {
+        self.0
+    }
+
+    /// The header of a reply of type `kind` to this request: the same ID, with the reply flag.
+    pub const fn reply(&self, kind: MessageType) -> Header {
+        Header {
+            txid: self.0.txid,
+            kind,
+            flags: Header::FLAG_REPLY,
+            len: 0,
+        }
+    }
+}
+
+impl Reply {
+    /// The transaction ID of the request that this answers.
+    pub const fn txid(&self) -> u32 {
+        self.0.txid
+    }
+
+    /// The message type.
+    pub const fn kind(&self) -> MessageType {
+        self.0.kind
+    }
+
+    /// The header as received.
+    pub const fn header(&self) -> Header {
+        self.0
+    }
+}
+
+/// The transaction IDs that one end gives its requests and notifications: one after another, never 0.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Txids(NonZeroU32);
+
+impl Txids {
+    /// Counts from `start`, or from 1 if `start` is 0.
+    pub const fn new(start: u32) -> Self {
+        match NonZeroU32::new(start) {
+            Some(start) => Self(start),
+            None => Self(NonZeroU32::MIN),
+        }
+    }
+
+    /// The next ID; after `u32::MAX` comes 1.
+    pub const fn next_txid(&mut self) -> u32 {
+        let txid = self.0.get();
+        self.0 = match self.0.checked_add(1) {
+            Some(next) => next,
+            None => NonZeroU32::MIN,
+        };
+        txid
+    }
+
+    /// The header of the next request or notification, of type `kind`.
+    pub const fn next(&mut self, kind: MessageType) -> Header {
+        Header {
+            txid: self.next_txid(),
+            kind,
+            flags: 0,
+            len: 0,
+        }
+    }
+}
+
+impl Default for Txids {
+    fn default() -> Self {
+        Self::new(1)
     }
 }
 
@@ -375,6 +489,36 @@ mod tests {
             cipher.open_payload(&opened, &wire[16..]).unwrap(),
             b"hello there, seventeen+"
         );
+    }
+
+    #[test]
+    fn classify_sorts_by_the_reply_flag() {
+        let request = Header {
+            txid: 7,
+            kind: MessageType::PING,
+            flags: 0,
+            len: 0,
+        };
+        let Incoming::Request(received) = request.classify() else {
+            panic!("not a request");
+        };
+        assert_eq!((received.txid(), received.kind()), (7, MessageType::PING));
+        let reply = received.reply(MessageType::PONG);
+        assert_eq!((reply.txid, reply.flags), (7, Header::FLAG_REPLY));
+        let Incoming::Reply(answer) = reply.classify() else {
+            panic!("not a reply");
+        };
+        assert_eq!((answer.txid(), answer.kind()), (7, MessageType::PONG));
+    }
+
+    #[test]
+    fn txids_count_up_and_skip_0() {
+        let mut txids = Txids::new(0);
+        assert_eq!([txids.next_txid(), txids.next_txid()], [1, 2]);
+        let mut txids = Txids::new(u32::MAX);
+        let header = txids.next(MessageType::PING);
+        assert_eq!((header.txid, header.flags), (u32::MAX, 0));
+        assert_eq!(txids.next_txid(), 1);
     }
 
     #[test]
