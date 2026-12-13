@@ -1,7 +1,7 @@
 //! The request handlers, one module for each area.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use kdx_proto::msg::{Privilege, Status};
 use kdx_proto::MessageType;
@@ -10,6 +10,7 @@ use crate::error::{code, Refusal};
 use crate::state::{SharedState, User};
 
 mod accounts;
+mod admin;
 mod chat;
 mod messages;
 mod news;
@@ -33,9 +34,43 @@ pub(crate) struct Ctx<'a> {
     pub state: &'a Arc<SharedState>,
     pub user_id: u32,
     pub peer: SocketAddr,
+    /// History records that wait for the reply to go out.
+    records: Mutex<Vec<(User, MessageType, Vec<u8>)>>,
 }
 
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
+    pub const fn new(state: &'a Arc<SharedState>, user_id: u32, peer: SocketAddr) -> Self {
+        Self {
+            state,
+            user_id,
+            peer,
+            records: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Adds a history record about the session's user once the reply has gone out.
+    pub fn record(&self, kind: MessageType, detail: &[u8]) {
+        if let Some(user) = self.user() {
+            self.record_as(user, kind, detail);
+        }
+    }
+
+    /// Adds a history record about `user`, as the user was then, once the reply has gone out.
+    pub fn record_as(&self, user: User, kind: MessageType, detail: &[u8]) {
+        self.records
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((user, kind, detail.to_vec()));
+    }
+
+    /// Adds the history records that waited for the reply.
+    pub fn flush_records(&self) {
+        let records = std::mem::take(&mut *self.records.lock().unwrap_or_else(|e| e.into_inner()));
+        for (user, kind, detail) in records {
+            self.state.record_about(&user, kind, &detail);
+        }
+    }
+
     /// The session's user.
     pub fn user(&self) -> Option<User> {
         self.state.user(self.user_id)
@@ -69,6 +104,13 @@ const fn allowed_by(kind: MessageType) -> &'static [Privilege] {
         T::SET_CHAT_TOPIC => &[P::SetChatTopic],
         T::SEND_PRIVATE_MESSAGE => &[P::SendMessages],
         T::SEND_BROADCAST_MESSAGE => &[P::Broadcast],
+        T::OPEN_CONNECTION_MONITOR | T::GET_CONNECTION_MONITOR_INFO | T::GET_USER_INFO => {
+            &[P::GetUserInfo]
+        }
+        T::DISCONNECT_USER => &[P::DisconnectUsers],
+        T::GET_SERVER_SETTINGS | T::SET_SERVER_SETTINGS => &[P::ModifyServerSettings],
+        T::SHUTDOWN_SERVER => &[P::ShutdownServer],
+        T::SERVER_HISTORY_JOIN => &[P::ViewServerHistory],
         T::CREATE_NEWSGROUP | T::DELETE_NEWSGROUP | T::GET_NEWSGROUP | T::SET_NEWSGROUP => {
             &[P::CreateModifyNewsgroups]
         }
@@ -78,14 +120,29 @@ const fn allowed_by(kind: MessageType) -> &'static [Privilege] {
     }
 }
 
+/// The privileges that a request of type `kind` needs besides [`allowed_by`]: all of them.
+const fn also_needs(kind: MessageType) -> &'static [Privilege] {
+    match kind {
+        MessageType::UPGRADE_SERVER_SOFTWARE => {
+            &[Privilege::ShutdownServer, Privilege::LaunchPrograms]
+        }
+        _ => &[],
+    }
+}
+
 /// Refuses a request that the user has no privilege for, before its handler runs.
 fn check_privilege(ctx: &Ctx<'_>, kind: MessageType) -> Result<(), Refusal> {
-    let allowed = allowed_by(kind);
-    if allowed.is_empty() {
+    let (allowed, needed) = (allowed_by(kind), also_needs(kind));
+    if allowed.is_empty() && needed.is_empty() {
         return Ok(());
     }
     match ctx.user() {
-        Some(user) if allowed.iter().any(|&p| user.can(p)) => Ok(()),
+        Some(user)
+            if (allowed.is_empty() || allowed.iter().any(|&p| user.can(p)))
+                && needed.iter().all(|&p| user.can(p)) =>
+        {
+            Ok(())
+        }
         _ => Err(Refusal(code::ACCESS_DENIED)),
     }
 }
@@ -103,6 +160,17 @@ pub(crate) async fn dispatch(ctx: &Ctx<'_>, kind: MessageType, payload: &[u8]) -
         MessageType(112) => user::resend_greeting(ctx),
         T::GET_EXTRA_SERVER_INFO => user::extra_server_info(ctx),
         T::GET_MY_ADDRESS => user::my_address(ctx),
+        T::OPEN_CONNECTION_MONITOR => Ok(admin::open_monitor(ctx)),
+        T::CLOSE_CONNECTION_MONITOR => Ok(admin::close_monitor(ctx)),
+        T::GET_CONNECTION_MONITOR_INFO => admin::monitor_info(ctx).await,
+        T::DISCONNECT_USER => admin::disconnect(ctx, payload).await,
+        T::GET_USER_INFO => admin::user_info(ctx, payload).await,
+        T::GET_SERVER_SETTINGS => admin::get_settings(ctx),
+        T::SET_SERVER_SETTINGS => admin::set_settings(ctx, payload).await,
+        T::SHUTDOWN_SERVER => admin::shutdown(ctx, payload),
+        T::UPGRADE_SERVER_SOFTWARE => admin::upgrade(),
+        T::SERVER_HISTORY_JOIN => admin::join_history(ctx),
+        T::SERVER_HISTORY_LEAVE => Ok(admin::leave_history(ctx)),
         MessageType(118) => user::registration(ctx, payload),
         T::GET_ACCOUNT_CLASS => accounts::get_class(ctx, payload).await,
         T::SET_ACCOUNT_CLASS => accounts::set_class(ctx, payload).await,

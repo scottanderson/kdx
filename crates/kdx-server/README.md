@@ -8,8 +8,12 @@ the
 [accounts and classes](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/accounts.md),
 the
 [chats](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/chat.md),
-private messages, broadcasts, and
+private messages, broadcasts,
 [news](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/news.md),
+the
+[connection monitor](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/monitoring.md),
+and the
+[administration messages](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/administration.md),
 and it attaches transfer connections. The other areas are not done yet.
 
 The server leaves storage and some choices to providers, which an application
@@ -22,6 +26,8 @@ can replace one at a time:
 - `NewsProvider` keeps the newsgroups and their messages, and takes the
   messages that the archive removes. `InMemoryNewsProvider` keeps them in
   memory.
+- `SettingsProvider` keeps the settings when an administrator changes them or
+  bans a user. `InMemorySettingsProvider` keeps them in memory.
 - `ServerPolicy` sets the version and the default texts. `KdxPolicy` uses the
   original's values.
 

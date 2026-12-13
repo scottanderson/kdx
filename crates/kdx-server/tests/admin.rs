@@ -1,0 +1,401 @@
+//! Disconnects, bans, user info, the connection monitor, the history, and shutdown, against a server on loopback.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kdx_client::{Client, Connection, Login, ServerError};
+use kdx_proto::msg::admin::{
+    Account, DisconnectMessage, DisconnectUser, HistoryList, HistoryRecord, MonitoredConnection,
+    ShutdownServer,
+};
+use kdx_proto::msg::server_info::ServerSettings;
+use kdx_proto::msg::{Privilege, Privileges, UserRecord};
+use kdx_proto::session::MessageType;
+use kdx_proto::{AccountKey, Story};
+use kdx_server::{InMemorySettingsProvider, Providers, Server, ServerConfig};
+use tokio::net::TcpListener;
+use tokio::time::timeout;
+
+const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
+const INVALID_VALUE: u32 = 0x1_0002;
+const PROTOCOL_BREACH: u32 = 0x1_0003;
+const NOT_FOUND: u32 = 0x1_000c;
+const EXISTS: u32 = 0x1_000d;
+const ACCESS_DENIED: u32 = 0x1_0014;
+
+async fn start(providers: Providers) -> SocketAddr {
+    let table = kdx_test_tables::table(Story::Kdx);
+    let server = Server::new(ServerConfig::default(), providers, table);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { server.run_on(listener).await });
+    addr
+}
+
+async fn login(addr: SocketAddr, name: &[u8], password: &[u8], nick: &[u8]) -> Client {
+    let login = Login {
+        name: name.to_vec(),
+        password: password.to_vec(),
+    };
+    let me = UserRecord {
+        nick: nick.to_vec(),
+        info: b"about me".to_vec(),
+        ..UserRecord::default()
+    };
+    Client::login(addr, &login, &me, kdx_test_tables::table(Story::Kdx))
+        .await
+        .unwrap()
+}
+
+async fn admin(addr: SocketAddr) -> Client {
+    login(addr, b"admin", ADMIN_PASSWORD, b"Boss").await
+}
+
+/// Makes an account in the User class with only `own` privileges, and logs it in.
+async fn member(boss: &mut Client, addr: SocketAddr, name: &[u8], own: &[Privilege]) -> Client {
+    let mut privileges = vec![Privilege::CanLogin];
+    privileges.extend_from_slice(own);
+    let account = Account {
+        key: AccountKey::from_password(b"pw").0,
+        privileges: Privileges::of(&privileges),
+        privilege_mask: Privileges::decode([0xff; Privileges::LEN]),
+        class_index: 1,
+        login: name.to_vec(),
+        name: name.to_vec(),
+        ..Account::default()
+    };
+    boss.create_account(&account).await.unwrap();
+    login(addr, name, b"pw", name).await
+}
+
+fn code(err: &anyhow::Error) -> u32 {
+    err.downcast_ref::<ServerError>()
+        .expect("a 1 Status error")
+        .code
+}
+
+/// The next event of type `kind`, skipping others.
+async fn event(client: &mut Client, kind: MessageType) -> Vec<u8> {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let (header, payload) = client.next_event().await.unwrap();
+            if header.kind == kind {
+                return payload;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no {kind}"))
+}
+
+/// The history records that come soon.
+async fn records(client: &mut Client) -> Vec<HistoryRecord> {
+    let mut records = Vec::new();
+    while let Ok(Ok((header, payload))) =
+        timeout(Duration::from_millis(300), client.next_event()).await
+    {
+        if header.kind == MessageType::SERVER_HISTORY_ADDED {
+            records.push(HistoryRecord::decode_added(&payload).unwrap());
+        }
+    }
+    records
+}
+
+/// Whether the server closes the client's connection soon.
+async fn closed(client: &mut Client) -> bool {
+    timeout(Duration::from_secs(5), async {
+        while client.next_event().await.is_ok() {}
+    })
+    .await
+    .is_ok()
+}
+
+fn disconnect(user_id: u32, ban_seconds: u32, options: u8, message: &[u8]) -> Vec<u8> {
+    DisconnectUser {
+        user_id,
+        ban_seconds,
+        options,
+        message: message.to_vec(),
+        ..DisconnectUser::default()
+    }
+    .encode()
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ban_tells_the_user_and_denies_the_address() {
+    let saved = Arc::new(InMemorySettingsProvider::default());
+    let addr = start(Providers {
+        settings: saved.clone(),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    })
+    .await;
+    let mut boss = admin(addr).await;
+    let mut victim = login(addr, b"", b"", b"victim").await;
+    let victim_id = victim.info.user_id;
+
+    boss.request(
+        MessageType::DISCONNECT_USER,
+        &disconnect(victim_id, 60, 0, b"bye"),
+    )
+    .await
+    .unwrap();
+    let notice =
+        DisconnectMessage::decode(&event(&mut victim, MessageType::DISCONNECT_MESSAGE).await)
+            .unwrap();
+    assert_eq!(notice.user_id, boss.info.user_id);
+    assert_eq!(notice.flags, DisconnectMessage::BANNED);
+    assert_eq!(notice.message, b"bye");
+    assert_eq!(notice.name, b"Boss");
+    assert!(closed(&mut victim).await);
+
+    let blob = boss
+        .request(MessageType::GET_SERVER_SETTINGS, &[])
+        .await
+        .unwrap();
+    let settings = ServerSettings::decode(&blob).unwrap();
+    let [rule] = &settings.allow_deny[..] else {
+        panic!("{:?}", settings.allow_deny);
+    };
+    assert!(!rule.allow());
+    assert_eq!(rule.address, b"127.0.0.1");
+    assert_eq!(rule.name, b"victim");
+    assert_eq!(rule.comments, b"\nBanned by Boss (admin).");
+    let left = rule.expires.saturating_sub(kdx_server::time::now());
+    assert!((55_000..=60_000).contains(&left), "{left}");
+    assert_eq!(saved.saved().unwrap().address_rules, settings.allow_deny);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disconnect_needs_the_right_privileges() {
+    let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
+    let mut boss = admin(addr).await;
+    let mut kicker = member(&mut boss, addr, b"kicker", &[Privilege::DisconnectUsers]).await;
+    let keeper = member(
+        &mut boss,
+        addr,
+        b"keeper",
+        &[Privilege::CannotBeDisconnected],
+    )
+    .await;
+    let mut quiet = login(addr, b"", b"", b"quiet").await;
+
+    let unknown = kicker
+        .request(MessageType::DISCONNECT_USER, &disconnect(0xffff, 0, 0, b""))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&unknown), NOT_FOUND);
+    let protected = kicker
+        .request(
+            MessageType::DISCONNECT_USER,
+            &disconnect(keeper.info.user_id, 0, 0, b""),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code(&protected), ACCESS_DENIED);
+    let ban = kicker
+        .request(
+            MessageType::DISCONNECT_USER,
+            &disconnect(quiet.info.user_id, 1, 0, b""),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code(&ban), ACCESS_DENIED);
+    let short = kicker
+        .request(MessageType::DISCONNECT_USER, &[0; 0x17])
+        .await
+        .unwrap_err();
+    assert_eq!(code(&short), INVALID_VALUE);
+
+    kicker
+        .request(
+            MessageType::DISCONNECT_USER,
+            &disconnect(quiet.info.user_id, 0, DisconnectUser::SILENT, b"unseen"),
+        )
+        .await
+        .unwrap();
+    let seen = timeout(Duration::from_secs(5), async {
+        let mut seen = Vec::new();
+        while let Ok((header, _)) = quiet.next_event().await {
+            seen.push(header.kind);
+        }
+        seen
+    })
+    .await
+    .unwrap();
+    assert!(!seen.contains(&MessageType::DISCONNECT_MESSAGE), "{seen:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn user_info_names_the_account_and_its_class() {
+    let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
+    let mut boss = admin(addr).await;
+    let guest = login(addr, b"", b"", b"visitor").await;
+    let info = boss.user_info(guest.info.user_id).await.unwrap();
+    assert_eq!(info.user_id, guest.info.user_id);
+    assert_eq!(info.nick, b"visitor");
+    assert_eq!(info.info, b"about me");
+    assert_eq!(info.account_name, b"Guest");
+    assert_eq!(info.login, b"guest");
+    assert_eq!(info.class_name, b"Guest");
+    assert_eq!(info.transfer_count, 0);
+    assert!(info.address.starts_with(b"127.0.0.1:"));
+    assert!(info.login_time <= info.time_18);
+
+    let missing = boss
+        .request(MessageType::GET_USER_INFO, &0xffff_u32.to_be_bytes())
+        .await
+        .unwrap_err();
+    assert_eq!(code(&missing), NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_connection_monitor_lists_every_connection_while_open() {
+    let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
+    let mut boss = admin(addr).await;
+    let _guest = login(addr, b"", b"", b"visitor").await;
+
+    let closed = boss
+        .request(MessageType::GET_CONNECTION_MONITOR_INFO, &[])
+        .await
+        .unwrap_err();
+    assert_eq!(code(&closed), PROTOCOL_BREACH);
+    boss.send_checked(MessageType::OPEN_CONNECTION_MONITOR, &[])
+        .await
+        .unwrap();
+    let payload = boss
+        .request(MessageType::GET_CONNECTION_MONITOR_INFO, &[])
+        .await
+        .unwrap();
+    let list = MonitoredConnection::decode_list(&payload).unwrap();
+    let rows: Vec<String> = list
+        .iter()
+        .map(|c| {
+            let text = |s: &[u8]| String::from_utf8_lossy(s).into_owned();
+            format!(
+                "{} {} {} {}",
+                text(&c.nick),
+                text(&c.login),
+                text(&c.account),
+                c.class_index
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        ["Boss admin Administrator 0", "visitor guest Guest 2"]
+    );
+    boss.send_checked(MessageType::CLOSE_CONNECTION_MONITOR, &[])
+        .await
+        .unwrap();
+    let closed = boss
+        .request(MessageType::GET_CONNECTION_MONITOR_INFO, &[])
+        .await
+        .unwrap_err();
+    assert_eq!(code(&closed), PROTOCOL_BREACH);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_history_records_logins_departures_and_requests() {
+    let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
+    let mut boss = admin(addr).await;
+    let joined = boss
+        .request(MessageType::SERVER_HISTORY_JOIN, &[])
+        .await
+        .unwrap();
+    let list = HistoryList::decode(&joined).unwrap();
+    let kinds: Vec<u32> = list.records.iter().map(|r| r.kind.0).collect();
+    assert_eq!(kinds, [190, 184, 180]);
+    let again = boss
+        .request(MessageType::SERVER_HISTORY_JOIN, &[])
+        .await
+        .unwrap_err();
+    assert_eq!(code(&again), EXISTS);
+
+    let mut guest = login(addr, b"", b"", b"visitor").await;
+    let address = format!(
+        "127.0.0.1:{}",
+        guest_port(&mut boss, guest.info.user_id).await
+    );
+    guest
+        .request(MessageType::GET_CHAT_LIST, &[])
+        .await
+        .unwrap();
+    drop(guest);
+    let bad = Login {
+        name: b"admin".to_vec(),
+        password: b"wrong".to_vec(),
+    };
+    assert!(
+        Connection::connect(addr, &bad, &kdx_test_tables::table(Story::Kdx))
+            .await
+            .is_err()
+    );
+    let mut got: Vec<HistoryRecord> = records(&mut boss)
+        .await
+        .into_iter()
+        .filter(|r| r.kind != MessageType::GET_USER_INFO)
+        .collect();
+    let failed = got.pop().unwrap();
+    let got: Vec<(u32, Vec<u8>, Vec<u8>)> = got
+        .into_iter()
+        .map(|r| (r.kind.0, r.nick, r.detail))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (184, b"visitor".to_vec(), Vec::new()),
+            (214, b"visitor".to_vec(), Vec::new()),
+            (185, b"visitor".to_vec(), address.into_bytes()),
+        ]
+    );
+    assert_eq!(failed.kind.0, 191);
+    assert_eq!(failed.nick, b"unnamed");
+    assert_eq!(failed.class_index, 0xff, "no class before the login");
+    assert!(failed.detail.starts_with(b"127.0.0.1:"));
+
+    boss.send(MessageType::SERVER_HISTORY_LEAVE, &[])
+        .await
+        .unwrap();
+    let _late = login(addr, b"", b"", b"late").await;
+    assert!(records(&mut boss).await.is_empty());
+}
+
+/// The client port of a user, from 152 Get User Info.
+async fn guest_port(boss: &mut Client, user_id: u32) -> String {
+    let info = boss.user_info(user_id).await.unwrap();
+    let address = String::from_utf8(info.address).unwrap();
+    address.rsplit(':').next().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_needs_a_mode_and_the_privilege() {
+    let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
+    let mut boss = admin(addr).await;
+    let mut guest = login(addr, b"", b"", b"visitor").await;
+    let request = |mode| {
+        ShutdownServer {
+            mode,
+            message: b"bye".to_vec(),
+            ..ShutdownServer::default()
+        }
+        .encode()
+        .unwrap()
+    };
+    let denied = guest
+        .request(MessageType::SHUTDOWN_SERVER, &request(1))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&denied), ACCESS_DENIED);
+    let no_mode = boss
+        .request(MessageType::SHUTDOWN_SERVER, &request(8))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&no_mode), INVALID_VALUE);
+    let upgrade = boss
+        .request(MessageType::UPGRADE_SERVER_SOFTWARE, &[])
+        .await
+        .unwrap_err();
+    assert_eq!(code(&upgrade), 0x3_0067);
+}

@@ -5,8 +5,7 @@ For hex and field notation, see [Conventions](../README.md#conventions).
 Message types [140 to 143](#m140) watch the list of connections to the server.
 
 ## <a id="m140"></a>140 Open Connection Monitor
-Initiator: Client. <!-- [S] -->
-The dispatcher handles it itself. <!-- [S] -->
+Initiator: Client. Privilege: Get User Info (40). <!-- [S `FUN_0804b950`] -->
 
 The client opens the monitor, polls it any number of times, and closes it:
 
@@ -25,18 +24,17 @@ sequenceDiagram
 
 No payload.
 
-[140 Open Connection Monitor](#m140) and [141 Close Connection Monitor](#m141)
-need Get User Info (bit 40). They set or clear a flag on the user. There is no
-reply.
+The request sets a flag on the user and writes history record 0x8c. There is no
+reply. <!-- [S `FUN_0804b950`] -->
 
 ## <a id="m141"></a>141 Close Connection Monitor
-Initiator: Client. <!-- [S] -->
-The dispatcher handles it itself. <!-- [S] -->
+Initiator: Client. No privilege. <!-- [S `FUN_0804b97c`] -->
 
 No payload.
 
-This clears the flag that [140 Open Connection Monitor](#m140) set. There is no
-reply.
+If the flag that [140 Open Connection Monitor](#m140) set is on, the request
+clears it and writes history record 0x8d. There is no reply.
+<!-- [S `FUN_0804b97c`] -->
 
 ## <a id="m142"></a>142 Get Connection Monitor Info
 Initiator: Client. <!-- [S `FUN_0804b9b0`; O] -->
@@ -52,8 +50,8 @@ Initiator: Server. <!-- [S `FUN_0804b9b0`; O] -->
 
 This is the reply to [142 Get Connection Monitor Info](#m142). It has one record
 for each connection, and after each, one record for each file transfer of that
-user. There is no count, and each record is padded to a multiple of 4: <!-- [S
-`FUN_0804b9b0`] -->
+user. There is no count, and each record is padded to a multiple of 4. Each
+string is cut to 0xff bytes: <!-- [S `FUN_0804b9b0`] -->
 
 Struct `ConnectionMonitorInfo` (dynamic):<a id="sConnectionMonitorInfo"></a>
 
@@ -77,7 +75,7 @@ Struct `MonitoredConnection` (dynamic):<a id="sMonitoredConnection"></a>
 | 0x38 | 4 | `u32` | `value_38` | Transfer record only: a value for each transfer. <!-- [S] --> 0x5000, the server's speed limit, in all records. <!-- [O] --> |
 | 0x3c | 4 | `u32` | `state` | Transfer record only: 0x90 while data is in the queue and the state is 0. <!-- [S] --> 0x19c ([412 Download File](files.md#m412)) for a download. <!-- [O] --> |
 | 0x40 | 2 | `u8[2]` | `ignored_40` | 0 as sent. |
-| 0x42 | 1 | `u8` | `class_index` | <!-- [S] --> |
+| 0x42 | 1 | `u8` | `class_index` | 0xff before the login. <!-- [S `FUN_08052ad0`] --> |
 | 0x43 | 29 | `u8[29]` | `ignored_43` |  |
 | 0x60 | 1 | `u8` | `nick_len` |  |
 | 0x61 | 1 | `u8` | `login_len` |  |
@@ -87,10 +85,13 @@ Struct `MonitoredConnection` (dynamic):<a id="sMonitoredConnection"></a>
 | 0x66 | 2 | `u16` | `path_len` |  |
 | 0x68 | `nick_len` | `str` | `nick` | `probe` <!-- [O] --> |
 |  | `login_len` | `str` | `login` | `admin` <!-- [O] --> |
-|  | `account_len` | `str` | `account` | `Administrator`. <!-- [O] --> `?` if the class no longer exists. <!-- [S] --> |
+|  | `account_len` | `str` | `account` | The name of the user's class: `Administrator`. <!-- [O] --> `?` if the class no longer exists. <!-- [S] --> |
 |  | `address_len` | `str` | `address` | `127.0.0.1:50984`. <!-- [O] --> The peer address of the connection, or of the transfer connection in a transfer record. <!-- [S] --> |
 |  | `path_len` | [`FilePath`](../encodings.md#sFilePath) | `path` | Transfer record only. In a connection record, it is the root, as in the file messages. <!-- [S; O] --> |
 |  | pad4 | `u8[]` | `padding` | Padding to a multiple of 4. |
+
+For a connection that has not logged in, `login` and `account` are both
+`(not logged in)`. <!-- [S `FUN_0804b9b0`] -->
 
 The padding after the strings is uninitialized memory. <!-- [O] --> `kdx-proto`
 keeps it on a round trip. The fields for transfer records only are 0 in a
