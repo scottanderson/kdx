@@ -25,3 +25,7 @@ mod xor;
 pub use account::AccountKey;
 pub use challenge::{ChallengeTable, Story};
 pub use message_type::MessageType;
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
