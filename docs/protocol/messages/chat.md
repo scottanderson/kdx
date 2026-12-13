@@ -24,8 +24,15 @@ sequenceDiagram
 
 No payload.
 
-A user can have at most 10 private chats. The server replies with [216 Create
-Private Chat (R)](#m216).
+The server replies with [216 Create Private Chat (R)](#m216). A user who is
+already a member of more than 10 private chats gets [1 Status](status.md#m1)
+0x1000e instead, so a user can make 11. <!-- [S `FUN_08058420`] -->
+
+The server picks a random chat ID of at least 2, and counts up from it until no
+chat has the ID. The key is random too. The name is `Private ` and a number
+that the server counts for all users: it goes up by one for each private chat,
+and back to 1 after 999. The chat's record has flags 1 and every class bit set,
+and its creator is its only member. <!-- [S `FUN_08058420`] -->
 
 ## <a id="m201"></a>201 Delete Chat
 Initiator: Client. Privilege: Create/Modify Chats (37). <!-- [S `FUN_08059774`; O] -->
@@ -52,8 +59,14 @@ Struct `ChatId` (4 bytes):<a id="sChatId"></a>
 | 0x00 | 4 | `u32` | `chat_id` |  |
 
 Every member, the requester too, receives [221 Chat Deleted](#m221) before the
-requester's [1 Status](status.md#m1) success. Users outside the chat receive
-nothing.
+requester's [1 Status](status.md#m1) success 0xc9. Users outside the chat
+receive nothing. A private chat can be deleted too. <!-- [S `FUN_08059774`] -->
+
+The server checks the request in this order: <!-- [S `FUN_08059774`] -->
+
+1. A payload shorter than 4 bytes gets 0x10002.
+2. An unknown chat gets 0x1000c.
+3. Public Chat (1) gets 0x10014; it cannot be deleted.
 
 In `captures/linux-chat-rooms.pcapng`, deleting `lab-chat` (0xe8df4d29) with two
 members sent [221 Chat Deleted](#m221) to both (frames 125 and 127), then the
@@ -89,6 +102,17 @@ Struct `JoinChat` (8 bytes):<a id="sJoinChat"></a>
 
 The server replies with [203 Chat Window Info](#m203), and the other members
 receive [205 Chat User Joined](#m205).
+
+The server checks the request in this order: <!-- [S `FUN_08058710`] -->
+
+1. A payload shorter than 8 bytes gets [1 Status](status.md#m1) 0x10002.
+2. An unknown chat gets 0x1000c.
+3. A wrong key, or a class that is not in the chat's join classes, gets
+   0x10014. Override (0) skips this check.
+4. A member gets 0x1000d.
+
+So every chat has a key, and a client must send it; the default chats have key
+0. <!-- [S `FUN_08058710`] -->
 
 ## <a id="m203"></a>203 Chat Window Info
 Initiator: Server. Reply to [202 Join Chat](#m202).
@@ -129,7 +153,10 @@ and the payload is not padded.
 
 In `captures/linux-chat-rooms.pcapng`, the flags are 2 for a voice chat (frames
 70 and 115) and 0 for Public Chat (frame 176). The time is set for Public Chat,
-and 0 for chats made with [217 Create Chat](#m217). <!-- [O] -->
+and 0 for chats made with [217 Create Chat](#m217). <!-- [O] --> The time is
+the last [209 Set Chat Topic](#m209). The server sets Public Chat's time to
+its start time each time it starts, and the other chats start at 0.
+<!-- [S `FUN_08058140`] [S `FUN_08058eac`] -->
 
 ## <a id="m204"></a>204 Leave Chat
 Initiator: Client.
@@ -155,9 +182,17 @@ Struct `LeaveChat` (4 bytes):<a id="sLeaveChat"></a>
 | 0x00 | 4 | [`ChatId`](#sChatId) | `chat` |  |
 
 The other members receive [206 Chat User Departed](#m206). The server deletes a
-private chat when it becomes empty. `ChatId` in `kdx_proto::msg::chat`
-re-encodes [204 Leave Chat](#m204) byte for byte (tests `linux_chat_rooms` and
-`kdx_cli`).
+private chat when it becomes empty. The server sends no reply. A payload
+shorter than 4 bytes, an unknown chat, or a chat that the user is not in gets
+no answer at all. <!-- [S `FUN_08058c0c`] -->
+
+When a user disconnects, the server takes the user out of every chat and
+deletes the private chats that become empty. It sends no [206 Chat User
+Departed](#m206) then; the other members learn of it from [104 User
+Departed](session.md#m104) alone. <!-- [S `FUN_0804a930`] -->
+
+`ChatId` in `kdx_proto::msg::chat` re-encodes [204 Leave Chat](#m204) byte for
+byte (tests `linux_chat_rooms` and `kdx_cli`).
 
 ## <a id="m205"></a>205 Chat User Joined
 Initiator: Server. The server sends this to the other members after
@@ -217,9 +252,20 @@ Struct `ChatText` (dynamic):<a id="sChatText"></a>
 | 0x00 | 4 | `u32` | `chat_id` |  |
 | 0x04 | 4 | `u32` | `user_id` | The server fills in the sender. |
 | 0x08 | 4 | `u8[4]` | `ignored` |  |
-| 0x0c | rest | `str` | `text` | At most 0x1000 bytes. |
+| 0x0c | rest | `str` | `text` |  |
 
-The server forwards it as [208 Receive Chat Text](#m208).
+The server forwards it as [208 Receive Chat Text](#m208). It cuts the whole
+payload to 0x1000 bytes, so the text keeps at most 0xff4 bytes.
+<!-- [S `FUN_08058d74`] -->
+
+The server checks the request in this order. Most failures get no answer at
+all: <!-- [S `FUN_08058d74`] -->
+
+1. A payload of 0xc bytes or less is ignored.
+2. An unknown chat is ignored.
+3. A class that is not in the chat's send classes gets [1 Status](status.md#m1)
+   0x10014. Override (0) skips this check.
+4. Text from a user who is not a member is ignored.
 
 ## <a id="m208"></a>208 Receive Chat Text
 Initiator: Server. Forwarded from [207 Send Chat Text](#m207).
@@ -265,7 +311,19 @@ A probe that put `Hello` at 0x10 with length 5 got the topic `00 00 00 00 48`,
 so the server reads from 0x0c (`captures/probe.pcapng` frames 73 and
 74). <!-- [O] -->
 
-The members receive [210 Chat Topic Changed](#m210).
+The members receive [210 Chat Topic Changed](#m210). The server keeps at most
+0x7f bytes of the topic, with no filter, and at most 0x3f bytes of the
+setter's nick. The chat's time becomes the current time. <!-- [S `FUN_08058eac`] -->
+
+The server checks the request in this order. Most failures get no answer at
+all: <!-- [S `FUN_08058eac`] -->
+
+1. A payload shorter than 0xc bytes, or shorter than 0xc bytes and the topic,
+   is ignored.
+2. An unknown chat is ignored.
+3. A class that is not in the chat's topic classes gets [1 Status](status.md#m1)
+   0x10014. Override (0) skips this check.
+4. A topic from a user who is not a member is ignored.
 
 ## <a id="m210"></a>210 Chat Topic Changed
 Initiator: Server. The server sends this to the members after
@@ -312,7 +370,18 @@ Struct `ChatInvite` (dynamic):<a id="sChatInvite"></a>
 | 0x10 | `user_ids_count` | `u32[]` | `user_ids` | At most 20. |
 |  | `message_len` | `str` | `message` |  |
 
-Each invitee receives [212 Chat Invitation](#m212). The client invited user 1 to
+Each invitee receives [212 Chat Invitation](#m212). The server sends it to the
+first 20 user IDs at most, and skips the IDs of users who are not logged in or
+are already members. The requester gets no reply. <!-- [S `FUN_080591ac`] -->
+
+The server checks the request in this order: <!-- [S `FUN_080591ac`] -->
+
+1. A payload shorter than 0x10 bytes, or than the user IDs and the message, gets
+   [1 Status](status.md#m1) 0x10002.
+2. An unknown chat gets 0x1000c.
+3. A requester who is not a member gets 0x10014.
+
+The client invited user 1 to
 `Private 1` (frame 87, 20 bytes), then users 1 and 4 (frame 118, 24 bytes), with
 no message. User 4 had left, so only user 1 got a [212 Chat Invitation](#m212)
 each time (frames 88 and 120). <!-- [O] --> `ChatInvite` in
@@ -331,18 +400,22 @@ Struct `ChatInvitation` (dynamic):<a id="sChatInvitation"></a>
 | 0x00 | 4 | `u32` | `chat_id` |  |
 | 0x04 | 4 | `u32` | `key` | For [202 Join Chat](#m202). |
 | 0x08 | 4 | `u32` | `user_id` |  |
-| 0x0c | 4 | `u32` | `ignored_0c` | 1 at frame 88, and 2 at frame 120. |
-| 0x10 | 2 | `u16` | `ignored_10` | 1 |
-| 0x12 | 6 | `u8[6]` | `ignored_12` |  |
+| 0x0c | 2 | `u8[2]` | `ignored_0c` | 0 as sent. |
+| 0x0e | 2 | `u16` | `invitee_count` | The request's `user_ids_count`. |
+| 0x10 | 2 | `u16` | `member_count` | The chat's members. |
+| 0x12 | 6 | `u8[6]` | `ignored_12` | 0 as sent. |
 | 0x18 | 1 | `u8` | `message_len` |  |
 | 0x19 | 1 | `u8` | `name_len` |  |
-| 0x1a | 2 | `u8[2]` | `ignored_1a` |  |
-| 0x1c | `message_len` | `str` | `message` | Probably the message. 0 in the captures. <!-- [I] --> |
-|  | `name_len` | `str` | `name` |  |
+| 0x1a | 1 | `u8` | `topic_len` |  |
+| 0x1b | 1 | `u8` | `ignored_1b` | 0 as sent. |
+| 0x1c | `message_len` | `str` | `message` | The message of [211 Chat Invite](#m211). |
+|  | `name_len` | `str` | `name` | The chat's name. |
+|  | `topic_len` | `str` | `topic` | The chat's topic. |
 
-Frames 88 and 120 are 37 bytes each. <!-- [O] --> The u32 at 0x0c may be the
-request's invitee count, or a running count. <!-- [I] --> The u16 at 0x10 is 1,
-although [216 Create Private Chat (R)](#m216) gave the chat flags 0.
+<!-- [S `FUN_080591ac`] -->
+
+Frames 88 and 120 are 37 bytes each. The invitee count is 1 at frame 88 and 2
+at frame 120, and the member count is 1 in both. <!-- [O] -->
 `ChatInvitation` in `kdx_proto::msg::chat` re-encodes it byte for byte (test
 `linux_chat_admin`).
 
@@ -394,7 +467,10 @@ sequenceDiagram
 
 No payload.
 
-The server replies with [215 Chat List](#m215).
+The server replies with [215 Chat List](#m215). The list holds the chats in the
+order the server made them, private chats too. A user with Create/Modify Chats
+(37) sees every chat. Another user sees each chat that is not private and that
+the user's class may join. <!-- [S `FUN_080594dc`] -->
 
 ## <a id="m215"></a>215 Chat List
 Initiator: Server. Reply to [214 Get Chat List](#m214).
@@ -434,7 +510,8 @@ Initiator: Server. Reply to [200 Create Private Chat](#m200).
 
 The reply has the layout of [203 Chat Window Info](#m203), with the creator as
 the only member. <!-- [O] --> The flags are 0 at frame 85, and the name is like
-`Private 1`.
+`Private 1`. The server always sends flags 0 and time 0 here, although the
+chat's record has flags 1. <!-- [S `FUN_08058420`] -->
 
 Struct `CreatePrivateChatReply` (dynamic):<a id="sCreatePrivateChatReply"></a>
 
@@ -472,6 +549,21 @@ sequenceDiagram
 Chat](#m218) is a u32 chat ID, and [219 Chat Info](#m219) is a chat record. [220
 Set Chat](#m220) refuses private chats. [217 Create Chat](#m217) and [220 Set
 Chat](#m220) get [1 Status](status.md#m1) success.
+
+[217 Create Chat](#m217) gives the chat a random chat ID of at least 2 that no
+chat has. The server keeps the key, the three class masks, and the flags from
+the request. It cuts the name and the IRC channel to 0x3f bytes, and the
+description and the IRC server to 0x7f bytes. <!-- [S `FUN_08059944`] -->
+
+The server checks [217 Create Chat](#m217) in this order: <!-- [S `FUN_08059944`] -->
+
+1. A payload shorter than 0x30 bytes, or than its strings, gets 0x10002.
+2. An empty name gets 0x10002.
+3. An IRC server or channel that holds a white space byte (09, 0a, 0b, 0d, or
+   20) or a no-break space (`c2 a0`) gets 0x10002.
+
+After a change, the server saves the chats that are not private.
+<!-- [S `FUN_080601f0`] -->
 
 The chat record is not padded. It is `ChatRecord` in
 [encodings.md](../encodings.md#chat-record).
@@ -512,6 +604,10 @@ Struct `GetChat` (4 bytes):<a id="sGetChat"></a>
 The request is the chat ID alone (frames 49, 59, and 136). The server replies
 with [219 Chat Info](#m219). [217 Create Chat](#m217) has the captures.
 
+The request needs Create/Modify Chats (37). A payload shorter than 4 bytes gets
+[1 Status](status.md#m1) 0x10002, and an unknown chat gets 0x1000c. The server
+answers for private chats too. <!-- [S `FUN_08059be8`] -->
+
 ## <a id="m219"></a>219 Chat Info
 Initiator: Server. Reply to [218 Get Chat](#m218).
 
@@ -528,6 +624,12 @@ Initiator: Client. Privilege: Create/Modify Chats (37). <!-- [S `FUN_08059e24`] 
 
 The request holds a chat record. The server refuses private chats. [217 Create
 Chat](#m217) has the record, the captures, and the status code.
+
+The server checks the record as [217 Create Chat](#m217) does, except for the
+IRC strings. An unknown chat then gets [1 Status](status.md#m1) 0x1000c, and a
+private chat gets 0x10003. The server changes the key, the class masks, the
+flags, and the strings, with the same cuts. An IRC server or channel with white
+space becomes empty instead of an error. <!-- [S `FUN_08059e24`] -->
 
 Struct `SetChat` (dynamic):<a id="sSetChat"></a>
 
