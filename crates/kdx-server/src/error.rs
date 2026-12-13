@@ -1,0 +1,79 @@
+//! Error codes of 1 Status, and the errors of providers.
+
+use std::borrow::Cow;
+
+/// Error codes that the server sends in 1 Status.
+pub mod code {
+    /// Unknown error.
+    pub const UNKNOWN: u32 = 0x1_0001;
+    /// Invalid value.
+    pub const INVALID_VALUE: u32 = 0x1_0002;
+    /// Corrupt data, such as a payload that is too short.
+    pub const CORRUPT: u32 = 0x1_000a;
+    /// Item does not exist.
+    pub const NOT_FOUND: u32 = 0x1_000c;
+    /// Item already exists.
+    pub const EXISTS: u32 = 0x1_000d;
+    /// Limit cannot be exceeded.
+    pub const LIMIT: u32 = 0x1_000e;
+    /// Access Denied: a missing privilege.
+    pub const ACCESS_DENIED: u32 = 0x1_0014;
+    /// Incorrect login and/or password.
+    pub const BAD_LOGIN: u32 = 0x4_0070;
+    /// The requester would grant a privilege that it does not have.
+    pub const PRIVILEGE_NOT_HELD: u32 = 0x64_0005;
+}
+
+/// Why a provider refused a change.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StoreError {
+    /// The item does not exist.
+    #[error("item does not exist")]
+    NotFound,
+    /// An item with that name or ID already exists.
+    #[error("item already exists")]
+    Exists,
+    /// A value is not valid.
+    #[error("invalid {0}")]
+    Invalid(&'static str),
+    /// The storage failed, such as a disk write.
+    #[error("{0}")]
+    Failed(Cow<'static, str>),
+}
+
+impl StoreError {
+    /// The 1 Status error code for this error.
+    pub const fn code(&self) -> u32 {
+        match self {
+            Self::NotFound => code::NOT_FOUND,
+            Self::Exists => code::EXISTS,
+            Self::Invalid(_) => code::INVALID_VALUE,
+            Self::Failed(_) => code::UNKNOWN,
+        }
+    }
+}
+
+/// A request that the server refuses with 1 Status and this error code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refusal(pub u32);
+
+impl From<StoreError> for Refusal {
+    fn from(err: StoreError) -> Self {
+        if let StoreError::Failed(why) = &err {
+            tracing::warn!("provider failed: {why}");
+        }
+        Self(err.code())
+    }
+}
+
+impl From<kdx_proto::msg::DecodeError> for Refusal {
+    fn from(_: kdx_proto::msg::DecodeError) -> Self {
+        Self(code::CORRUPT)
+    }
+}
+
+impl From<kdx_proto::msg::EncodeError> for Refusal {
+    fn from(_: kdx_proto::msg::EncodeError) -> Self {
+        Self(code::INVALID_VALUE)
+    }
+}

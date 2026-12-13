@@ -25,6 +25,11 @@ Decide which of these the first release needs:
   - [904 View Display Mouse](../../../docs/protocol/messages/view-display.md#m904)
   - [905 View Display Keyboard](../../../docs/protocol/messages/view-display.md#m905)
 - The IRC bridge.
+- The license reminder: the
+  [155 Rcv Broadcast Message](../../../docs/protocol/messages/administration.md#m155)
+  that users get when
+  [118 (unnamed)](../../../docs/protocol/messages/session.md#m118) says the
+  client is not registered.
 - Voice, and the DCC addresses it needs:
   - [1000 Start Voice](../../../docs/protocol/messages/voice.md#m1000)
   - [1001 Start Voice (R)](../../../docs/protocol/messages/voice.md#m1001)

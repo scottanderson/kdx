@@ -1,0 +1,46 @@
+//! Behavior that a server may change, with KDX Server 1.620's choices as defaults.
+
+/// Choices that are not storage.
+///
+/// Every method has KDX Server 1.620's behavior as its default, so
+/// [`KdxPolicy`] overrides nothing.
+pub trait ServerPolicy: Send + Sync {
+    /// The version in 105 Server Info: 0x0654, which is 1620.
+    fn version(&self) -> u16 {
+        1620
+    }
+
+    /// The text of 107 Server Greeting when the server has no greeting.
+    fn no_greeting(&self) -> &[u8] {
+        b"(No greeting.)"
+    }
+
+    /// The text of 107 Server Greeting when the greeting is turned off.
+    fn greeting_disabled(&self) -> &[u8] {
+        b"(Greeting disabled.)"
+    }
+
+    /// The fields of 114 Extra Server Info that name the system: kind, version, and name.
+    ///
+    /// The name is the system's name, release, and version, as `uname` gives them.
+    fn os(&self) -> (u32, u32, Vec<u8>) {
+        (0x1000, 1000, uname())
+    }
+}
+
+/// KDX Server 1.620's behavior.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct KdxPolicy;
+
+impl ServerPolicy for KdxPolicy {}
+
+/// The system's name, release, and version, joined by spaces, or the OS name where they are unknown.
+fn uname() -> Vec<u8> {
+    let read = |name: &str| std::fs::read_to_string(format!("/proc/sys/kernel/{name}"));
+    match (read("ostype"), read("osrelease"), read("version")) {
+        (Ok(name), Ok(release), Ok(version)) => {
+            format!("{} {} {}", name.trim(), release.trim(), version.trim()).into_bytes()
+        }
+        _ => std::env::consts::OS.as_bytes().to_vec(),
+    }
+}
