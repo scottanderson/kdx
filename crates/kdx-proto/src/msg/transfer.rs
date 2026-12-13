@@ -3,7 +3,8 @@
 //! These run on a transfer connection, except 419, which comes on the
 //! session; see `Connection::attach` in kdx-client.
 
-use super::{len_u8, need, strings, u16_at, u32_at, u64_at, DecodeError, EncodeError, FilePath};
+use super::{DecodeError, EncodeError, FilePath};
+use crate::wire::{len_u16, len_u8, Reader, Writer};
 
 /// Option bit for a plain (unencrypted) transfer.
 pub const OPTION_PLAIN: u8 = 1;
@@ -29,25 +30,28 @@ impl DownloadFile {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
         Ok(Self {
-            data_offset: u64_at(buf, 0),
-            rsrc_offset: u64_at(buf, 8),
-            ignored: buf[0x10..0x17].try_into().expect("7 bytes"),
-            options: buf[0x17],
-            path: FilePath::decode(&buf[Self::HEADER_LEN..])?,
+            data_offset: r.u64()?,
+            rsrc_offset: r.at(8).u64()?,
+            ignored: r.at(0x10).array()?,
+            options: r.at(0x17).u8()?,
+            path: FilePath::decode(r.at(Self::HEADER_LEN).rest())?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..8].copy_from_slice(&self.data_offset.to_be_bytes());
-        out[8..0x10].copy_from_slice(&self.rsrc_offset.to_be_bytes());
-        out[0x10..0x17].copy_from_slice(&self.ignored);
-        out[0x17] = self.options;
-        out.extend(self.path.encode()?);
-        Ok(out)
+        Ok(Writer::new()
+            .u64(self.data_offset)
+            .u64(self.rsrc_offset)
+            .at(0x10)
+            .bytes(&self.ignored)
+            .u8(self.options)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.path.encode()?)
+            .finish())
     }
 }
 
@@ -66,29 +70,25 @@ pub struct FileStrings {
 
 impl FileStrings {
     /// Reads the lengths at `at` and the strings at `at + 4`; returns the end offset.
-    fn decode(buf: &[u8], at: usize) -> Result<(Self, usize), DecodeError> {
-        need(buf, at + 4)?;
-        let lens = [0, 1, 2, 3].map(|i| usize::from(buf[at + i]));
-        let ([name, second, third, fourth], end) = strings(buf, at + 4, lens)?;
-        Ok((
-            Self {
-                name,
-                second,
-                third,
-                fourth,
-            },
-            end,
-        ))
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let lens: [u8; 4] = r.array()?;
+        let mut string = |i: usize| r.vec(lens.get(i).copied().map_or(0, usize::from));
+        Ok(Self {
+            name: string(0)?,
+            second: string(1)?,
+            third: string(2)?,
+            fourth: string(3)?,
+        })
     }
 
     /// Writes the lengths at `at` of `out` and appends the strings.
-    fn encode(&self, out: &mut Vec<u8>, at: usize) -> Result<(), EncodeError> {
+    fn write(&self, w: &mut Writer) -> Result<(), EncodeError> {
         let parts = [&self.name, &self.second, &self.third, &self.fourth];
-        for (i, s) in parts.iter().enumerate() {
-            out[at + i] = len_u8(s, "file string")?;
+        for s in parts {
+            w.u8(len_u8(s, "file string")?);
         }
         for s in parts {
-            out.extend_from_slice(s);
+            w.bytes(s);
         }
         Ok(())
     }
@@ -123,34 +123,39 @@ impl DownloadInfo {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let (strings, _) = FileStrings::decode(buf, 0x48)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
         Ok(Self {
-            data_size: u64_at(buf, 0),
-            rsrc_size: u64_at(buf, 8),
-            ignored_10: buf[0x10..0x18].try_into().expect("8 bytes"),
-            created: u64_at(buf, 0x18),
-            modified: u64_at(buf, 0x20),
-            ignored_28: buf[0x28..0x30].try_into().expect("8 bytes"),
-            ignored_30: u32_at(buf, 0x30),
-            ignored_34: buf[0x34..0x48].try_into().expect("20 bytes"),
-            strings,
+            data_size: r.u64()?,
+            rsrc_size: r.at(8).u64()?,
+            ignored_10: r.at(0x10).array()?,
+            created: r.at(0x18).u64()?,
+            modified: r.at(0x20).u64()?,
+            ignored_28: r.at(0x28).array()?,
+            ignored_30: r.at(0x30).u32()?,
+            ignored_34: r.at(0x34).array()?,
+            strings: FileStrings::read(r.at(0x48))?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..8].copy_from_slice(&self.data_size.to_be_bytes());
-        out[8..0x10].copy_from_slice(&self.rsrc_size.to_be_bytes());
-        out[0x10..0x18].copy_from_slice(&self.ignored_10);
-        out[0x18..0x20].copy_from_slice(&self.created.to_be_bytes());
-        out[0x20..0x28].copy_from_slice(&self.modified.to_be_bytes());
-        out[0x28..0x30].copy_from_slice(&self.ignored_28);
-        out[0x30..0x34].copy_from_slice(&self.ignored_30.to_be_bytes());
-        out[0x34..0x48].copy_from_slice(&self.ignored_34);
-        self.strings.encode(&mut out, 0x48)?;
-        Ok(out)
+        let mut w = Writer::new();
+        w.u64(self.data_size)
+            .u64(self.rsrc_size)
+            .at(0x10)
+            .bytes(&self.ignored_10)
+            .at(0x18)
+            .u64(self.created)
+            .u64(self.modified)
+            .at(0x28)
+            .bytes(&self.ignored_28)
+            .at(0x30)
+            .u32(self.ignored_30)
+            .bytes(&self.ignored_34)
+            .at(0x48);
+        self.strings.write(&mut w)?;
+        Ok(w.finish())
     }
 }
 
@@ -183,42 +188,50 @@ impl UploadFile {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let (strings, end) = FileStrings::decode(buf, 0x48)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let data_size = r.u64()?;
+        let rsrc_size = r.at(8).u64()?;
+        let ignored_10 = r.at(0x10).array()?;
+        let options = r.at(0x17).u8()?;
+        let ignored_18 = r.at(0x18).array()?;
+        let ignored_30 = r.at(0x30).array()?;
+        let path_len = usize::from(r.at(0x46).u16()?);
+        let strings = FileStrings::read(r.at(0x48))?;
         if strings.name.is_empty() {
             return Err(DecodeError::Invalid("empty upload name"));
         }
-        let path_len = usize::from(u16_at(buf, 0x46));
-        need(buf, end + path_len)?;
         Ok(Self {
-            data_size: u64_at(buf, 0),
-            rsrc_size: u64_at(buf, 8),
-            ignored_10: buf[0x10..0x17].try_into().expect("7 bytes"),
-            options: buf[0x17],
-            ignored_18: buf[0x18..0x30].try_into().expect("24 bytes"),
-            ignored_30: buf[0x30..0x46].try_into().expect("22 bytes"),
+            data_size,
+            rsrc_size,
+            ignored_10,
+            options,
+            ignored_18,
+            ignored_30,
             strings,
-            folder: FilePath::decode(&buf[end..end + path_len])?,
-            rest: buf[end + path_len..].to_vec(),
+            folder: FilePath::decode(r.bytes(path_len)?)?,
+            rest: r.rest().to_vec(),
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let folder = self.folder.encode()?;
-        let path_len = u16::try_from(folder.len()).map_err(|_| EncodeError::TooLong("path"))?;
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..8].copy_from_slice(&self.data_size.to_be_bytes());
-        out[8..0x10].copy_from_slice(&self.rsrc_size.to_be_bytes());
-        out[0x10..0x17].copy_from_slice(&self.ignored_10);
-        out[0x17] = self.options;
-        out[0x18..0x30].copy_from_slice(&self.ignored_18);
-        out[0x30..0x46].copy_from_slice(&self.ignored_30);
-        out[0x46..0x48].copy_from_slice(&path_len.to_be_bytes());
-        self.strings.encode(&mut out, 0x48)?;
-        out.extend(folder);
-        out.extend_from_slice(&self.rest);
-        Ok(out)
+        let mut w = Writer::new();
+        w.u64(self.data_size)
+            .u64(self.rsrc_size)
+            .at(0x10)
+            .bytes(&self.ignored_10)
+            .u8(self.options)
+            .at(0x18)
+            .bytes(&self.ignored_18)
+            .at(0x30)
+            .bytes(&self.ignored_30)
+            .at(0x46)
+            .u16(len_u16(&folder, "path")?)
+            .at(0x48);
+        self.strings.write(&mut w)?;
+        Ok(w.bytes(&folder).bytes(&self.rest).finish())
     }
 }
 
@@ -239,11 +252,12 @@ impl UploadReply {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            data_offset: u64_at(buf, 0),
-            rsrc_offset: u64_at(buf, 8),
-            ignored: buf[0x10..0x18].try_into().expect("8 bytes"),
+            data_offset: r.u64()?,
+            rsrc_offset: r.at(8).u64()?,
+            ignored: r.at(0x10).array()?,
         })
     }
 
@@ -270,9 +284,10 @@ impl NotifySpeedLimit {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            bytes_per_second: u32_at(buf, 0),
+            bytes_per_second: r.u32()?,
         })
     }
 

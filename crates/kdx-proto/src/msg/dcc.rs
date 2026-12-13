@@ -1,6 +1,7 @@
 //! Client-to-client (DCC) messages (`docs/protocol/dcc.md`).
 
-use super::{need, u16_at, u32_at, DecodeError};
+use super::DecodeError;
+use crate::wire::{Reader, Writer};
 use crate::AccountKey;
 
 /// 117 SKPK: what each client sends first on a primary connection.
@@ -24,25 +25,30 @@ impl Skpk {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            key: AccountKey(buf[..AccountKey::LEN].try_into().expect("32 bytes")),
-            dcc_port: u32_at(buf, 0x20),
-            connection_id: u32_at(buf, 0x24),
-            client_version: u16_at(buf, 0x28),
-            ignored: buf[0x2a..Self::LEN].try_into().expect("6 bytes"),
+            key: AccountKey(r.array()?),
+            dcc_port: r.at(0x20).u32()?,
+            connection_id: r.at(0x24).u32()?,
+            client_version: r.at(0x28).u16()?,
+            ignored: r.at(0x2a).array()?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = vec![0; Self::LEN];
-        out[..AccountKey::LEN].copy_from_slice(&self.key.0);
-        out[0x20..0x24].copy_from_slice(&self.dcc_port.to_be_bytes());
-        out[0x24..0x28].copy_from_slice(&self.connection_id.to_be_bytes());
-        out[0x28..0x2a].copy_from_slice(&self.client_version.to_be_bytes());
-        out[0x2a..].copy_from_slice(&self.ignored);
-        out
+        Writer::with_capacity(Self::LEN)
+            .bytes(&self.key.0)
+            .at(0x20)
+            .u32(self.dcc_port)
+            .at(0x24)
+            .u32(self.connection_id)
+            .at(0x28)
+            .u16(self.client_version)
+            .at(0x2a)
+            .bytes(&self.ignored)
+            .finish()
     }
 }
 

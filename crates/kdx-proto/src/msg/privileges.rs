@@ -2,6 +2,9 @@
 
 use std::ops::{BitAnd, BitOr, BitOrAssign, Not};
 
+use super::DecodeError;
+use crate::wire::Reader;
+
 macro_rules! privileges {
     ($($(#[$doc:meta])* $name:ident = $bit:literal,)*) => {
         /// One privilege, numbered by its bit in [`Privileges`].
@@ -148,12 +151,11 @@ impl Privileges {
     pub const NONE: Self = Self(0);
 
     /// The set of the given privileges.
-    pub const fn of(privileges: &[Privilege]) -> Self {
+    pub const fn of(mut privileges: &[Privilege]) -> Self {
         let mut bits = 0;
-        let mut i = 0;
-        while i < privileges.len() {
-            bits |= privileges[i].mask();
-            i += 1;
+        while let [first, rest @ ..] = privileges {
+            bits |= first.mask();
+            privileges = rest;
         }
         Self(bits)
     }
@@ -186,9 +188,9 @@ impl Privileges {
         self.0 & !Self::from_iter(Privilege::ALL.iter().copied()).0
     }
 
-    /// Decodes the 16 bytes at `at`; the caller checks the length.
-    pub(crate) fn decode_at(buf: &[u8], at: usize) -> Self {
-        Self::decode(buf[at..at + Self::LEN].try_into().expect("16 bytes"))
+    /// Reads the next 16 bytes.
+    pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        r.array().map(Self::decode)
     }
 
     /// Decodes the wire form.

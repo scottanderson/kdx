@@ -1,5 +1,8 @@
 //! A 24-bit color.
 
+use super::DecodeError;
+use crate::wire::Reader;
+
 /// A color sent as three bytes: red, green, then blue.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct Color {
@@ -15,13 +18,10 @@ impl Color {
     /// Encoded length.
     pub const LEN: usize = 3;
 
-    /// Decodes the 3 bytes at `at`; the caller checks the length.
-    pub(crate) const fn decode_at(buf: &[u8], at: usize) -> Self {
-        Self {
-            r: buf[at],
-            g: buf[at + 1],
-            b: buf[at + 2],
-        }
+    /// Reads the next 3 bytes.
+    pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let [r, g, b] = r.array()?;
+        Ok(Self { r, g, b })
     }
 
     /// Encodes the color.

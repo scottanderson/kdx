@@ -12,6 +12,21 @@
 //! 3. Both sides exchange messages sealed with a [`SessionCipher`](session::SessionCipher).
 //!
 //! Servers register with a tracker over UDP with a [`Registration`](registration::Registration).
+//!
+//! Decoders never panic: they return an error for a short or malformed
+//! payload.
+
+#![warn(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
 
 pub mod account;
 pub mod challenge;
@@ -20,6 +35,7 @@ pub mod message_type;
 pub mod msg;
 pub mod registration;
 pub mod session;
+mod wire;
 mod xor;
 
 pub use account::AccountKey;
