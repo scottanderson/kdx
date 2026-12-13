@@ -7,6 +7,8 @@ use kdx_proto::AccountKey;
 use crate::account::{AccountProvider, InMemoryAccountProvider};
 use crate::chat::{ChatProvider, InMemoryChatProvider};
 use crate::config::{InMemorySettingsProvider, SettingsProvider};
+use crate::files::FileStore;
+use crate::folder_access::{FolderAccessProvider, InMemoryFolderAccessProvider};
 use crate::news::{InMemoryNewsProvider, NewsProvider};
 use crate::policy::{KdxPolicy, ServerPolicy};
 use crate::{defaults, time};
@@ -20,6 +22,10 @@ pub struct Providers {
     pub chats: Arc<dyn ChatProvider>,
     /// See [`NewsProvider`].
     pub news: Arc<dyn NewsProvider>,
+    /// See [`FolderAccessProvider`].
+    pub folder_access: Arc<dyn FolderAccessProvider>,
+    /// The files that users browse, or `None` for a server without files.
+    pub files: Option<Arc<FileStore>>,
     /// See [`SettingsProvider`].
     pub settings: Arc<dyn SettingsProvider>,
     /// See [`ServerPolicy`].
@@ -29,6 +35,8 @@ pub struct Providers {
 impl Providers {
     /// In-memory storage that starts as a new KDX Server 1.620 does, with
     /// `admin_password` for the `admin` account, and KDX's behavior.
+    ///
+    /// It has no files; set [`Self::files`] to share some.
     pub fn kdx(admin_password: &[u8]) -> Self {
         let now = time::now();
         let admin = defaults::admin(&AccountKey::from_password(admin_password), now);
@@ -39,6 +47,8 @@ impl Providers {
             )),
             chats: Arc::new(InMemoryChatProvider::new(defaults::chats())),
             news: Arc::new(InMemoryNewsProvider::new(defaults::newsgroups(now))),
+            folder_access: Arc::new(InMemoryFolderAccessProvider::new(defaults::folder_access())),
+            files: None,
             settings: Arc::new(InMemorySettingsProvider::default()),
             policy: Arc::new(KdxPolicy),
         }

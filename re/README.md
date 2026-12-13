@@ -234,6 +234,17 @@ Message types the protocol reference does not cover yet are listed in
 | `0x0805ed88` | move old news into `News Archives` past 1.5 × the archive size |
 | `0x0805a110` | [222 Get Chat DCC Addresses](../docs/protocol/messages/chat.md#m222) |
 | `0x0804a310` | "Unknown!" stub of the name table at `0x080abc6c` |
+| `0x0804d454` | a user's base folder from privileges 22, 24, and 23, the login, and the class |
+| `0x0804d938` / `0x0804e0f8` / `0x0804e4ec` | [400 Get File List](../docs/protocol/messages/files.md#m400) / [402 Create Folder](../docs/protocol/messages/files.md#m402) / [403 Create Alias](../docs/protocol/messages/files.md#m403) |
+| `0x0804e980` / `0x0804ebd8` / `0x0804f684` | [405 Move To Trash](../docs/protocol/messages/files.md#m405) / [407 Move File/Folder](../docs/protocol/messages/files.md#m407) / [411 Set File/Folder Info](../docs/protocol/messages/files.md#m411) |
+| `0x08095830` / `0x08095104` | list a folder: entries and attributes / one item's info, with an alias's original |
+| `0x0806a1bc` / `0x08069b58` | kind of a name and attributes / kind → code for [401 File List](../docs/protocol/messages/files.md#m401) |
+| `0x0806b060` / `0x0806b2b4` / `0x08081f60` | alias name (`stem alias.ext`) / extension within the last 9 bytes / UTF-8-safe cut |
+| `0x08094084` / `0x08091820` | check a name in a path / errno → error code |
+| `0x08057e5c` / `0x08057cfc` / `0x08057bb8` | folder access check / governing item of a path / tag and owner of a name |
+| `0x08057f2c` | same bracket text in two names, for [411 Set File/Folder Info](../docs/protocol/messages/files.md#m411) |
+| `0x080572f0` / `0x08057460` / `0x08057534` | [1100 Create Folder Access](../docs/protocol/messages/folder-access.md#m1100) / [1101 Delete Folder Access](../docs/protocol/messages/folder-access.md#m1101) / [1103 Get Folder Access](../docs/protocol/messages/folder-access.md#m1103) |
+| `0x08057634` / `0x080578d8` | [1105 Set Folder Access](../docs/protocol/messages/folder-access.md#m1105) / [1106 Get Folder Access List](../docs/protocol/messages/folder-access.md#m1106) |
 
 Other binaries, by Ghidra project. The 0.9x Mac builds are PowerPC PEF;
 their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra

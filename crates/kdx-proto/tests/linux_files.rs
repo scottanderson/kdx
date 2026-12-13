@@ -192,18 +192,18 @@ fn folder_access() {
     assert_eq!(dropbox.name, b"DB");
     assert_eq!(dropbox.description, b"Dropbox.");
     assert_eq!(
-        (dropbox.flags, dropbox.icon, dropbox.rule),
+        (dropbox.flags, dropbox.icon, dropbox.class_rules[0]),
         (FolderAccess::OWNER_IN_NAME, 0x2c, 0xfffe_0000)
     );
-    assert!(dropbox.class_rules[..31].iter().all(|&r| r == 0x9d40_0000));
-    assert_eq!(dropbox.class_rules[31], 0xfffe_0000);
+    assert!(dropbox.class_rules[1..].iter().all(|&r| r == 0x9d40_0000));
+    assert_eq!(dropbox.owner_rule, 0xfffe_0000);
     assert_eq!(default.name, b"[Default]");
     assert_eq!(
-        (default.flags, default.icon, default.rule),
+        (default.flags, default.icon, default.class_rules[0]),
         (FolderAccess::BUILT_IN, 0, 0xfffe_0000)
     );
-    assert!(default.class_rules[..31].iter().all(|&r| r == 0xe0a0_0000));
-    assert_eq!(default.class_rules[31], 0);
+    assert!(default.class_rules[1..].iter().all(|&r| r == 0xe0a0_0000));
+    assert_eq!(default.owner_rule, 0);
     assert!(infos.iter().all(|i| i.owner.is_empty()));
 
     // Frame 231.
