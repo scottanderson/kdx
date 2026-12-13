@@ -1,6 +1,6 @@
 # Test the client against the server
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 01
 
@@ -11,3 +11,11 @@ malformed reply.
 
 Done when the client's tests use the server for every area the server
 handles.
+
+`crates/kdx-client/tests/server.rs` runs each typed request of `Client` that
+the server handles against `kdx-server`: the login, user info, chats, private
+messages, news, and accounts, with an error for each area. It uses loopback
+TCP, since `Client` connects to an address, and the default challenge table, so
+it needs no secret. The scripted server in `crates/kdx-client/src/tests.rs`
+stays for what the server can't do yet, the file transfers and the tracker,
+and for the order of events and replies.
