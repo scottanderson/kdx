@@ -52,7 +52,7 @@ impl Story {
 
     /// Number of valid challenge offsets: `0..offsets()`.
     pub const fn offsets(self) -> u16 {
-        (self.size() - RESPONSE_LEN + 1) as u16
+        self.size().saturating_sub(RESPONSE_LEN).saturating_add(1) as u16
     }
 
     /// Bytes that start the story in every known build.
@@ -149,7 +149,8 @@ impl ChallengeTable {
             .windows(marker.len())
             .position(|window| window == marker)
             .ok_or(ChallengeError::NotFound(story))?;
-        Self::from_bytes(story, &file[start..(start + story.size()).min(file.len())])
+        let rest = file.get(start..).unwrap_or_default();
+        Self::from_bytes(story, rest.get(..story.size()).unwrap_or(rest))
     }
 
     /// The story the table holds, or `None` for the default.
@@ -164,7 +165,10 @@ impl ChallengeTable {
 
     /// Number of valid challenge offsets: `0..offsets()`.
     pub fn offsets(&self) -> u16 {
-        (self.bytes.len() - RESPONSE_LEN + 1) as u16
+        self.bytes
+            .len()
+            .saturating_sub(RESPONSE_LEN)
+            .saturating_add(1) as u16
     }
 
     /// The response to a challenge, or `None` if `offset` is out of range.

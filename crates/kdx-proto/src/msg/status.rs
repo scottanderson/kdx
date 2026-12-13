@@ -1,6 +1,7 @@
 //! 1 Status, the generic reply.
 
-use super::{u32_at, DecodeError};
+use super::DecodeError;
+use crate::wire::Reader;
 use crate::MessageType;
 
 /// A 1 Status reply: a request failed, or succeeded with a value.
@@ -46,23 +47,30 @@ impl Status {
 
     /// Decodes any form, chosen by length and, at 8 bytes, by whether the first word is 0.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(buf);
         match buf.len() {
-            Self::SUCCESS_LEN if u32_at(buf, 0) == 0 => Ok(Self::Success {
-                value: u32_at(buf, 4),
-            }),
-            Self::TRACKER_ERROR_LEN => Ok(Self::TrackerError {
-                code: u32_at(buf, 0),
-                request: MessageType(u32_at(buf, 4)),
-            }),
-            Self::ERROR_LEN => Ok(Self::Error {
-                code: u32_at(buf, 0),
-                request: MessageType(u32_at(buf, 4)),
-                module: u32_at(buf, 8),
-                line: u32_at(buf, 0x0c),
-                extra: u32_at(buf, 0x10),
-                value_14: u32_at(buf, 0x14),
-            }),
-            _ => Err(DecodeError::Invalid("status length")),
+            Self::SUCCESS_LEN | Self::ERROR_LEN => {}
+            _ => return Err(DecodeError::Invalid("status length")),
+        }
+        let code = r.u32()?;
+        let second = r.u32()?;
+        if buf.len() == Self::ERROR_LEN {
+            return Ok(Self::Error {
+                code,
+                request: MessageType(second),
+                module: r.at(8).u32()?,
+                line: r.at(0x0c).u32()?,
+                extra: r.at(0x10).u32()?,
+                value_14: r.at(0x14).u32()?,
+            });
+        }
+        if code == 0 {
+            Ok(Self::Success { value: second })
+        } else {
+            Ok(Self::TrackerError {
+                code,
+                request: MessageType(second),
+            })
         }
     }
 

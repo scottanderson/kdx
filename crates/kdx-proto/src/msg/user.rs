@@ -1,9 +1,8 @@
 //! The user record of 100 Set Identity, 101 User List, 102 User Changed and
 //! 103 User Joined, and the small user messages 104, 110, 111 and 118.
 
-use super::{
-    len_u8, need, pad4, padding, strings, u16_at, u32_at, Color, DecodeError, EncodeError,
-};
+use super::{Color, DecodeError, EncodeError};
+use crate::wire::{len_u16, len_u8, pad4, Reader, Writer};
 
 /// One user, as the client describes itself and as the server lists it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -46,32 +45,39 @@ impl UserRecord {
 
     /// Decodes one record with its padding to 4 and returns it with its length.
     pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [
-            usize::from(u16_at(buf, 0x0c)),
-            usize::from(buf[0x18]),
-            usize::from(buf[0x19]),
-            usize::from(buf[0x1a]),
-        ];
-        let ([icon, extra, nick, info], end) = strings(buf, Self::HEADER_LEN, lens)?;
-        let (padding, padded) = padding(buf, end);
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let user_id = r.u32()?;
+        let status = r.at(4).u8()?;
+        let ignored_05 = r.array()?;
+        let client_port = r.at(0x0a).u16()?;
+        let icon_len = r.at(0x0c).u16()?;
+        let text_color = Color::read(r.at(0x0e))?;
+        let background_color = Color::read(r.at(0x11))?;
+        let account_color = Color::read(r.at(0x14))?;
+        let flags = r.at(0x17).u8()?;
+        let extra_len = r.at(0x18).u8()?;
+        let nick_len = r.u8()?;
+        let info_len = r.u8()?;
+        let ignored_1b = r.at(0x1b).u8()?;
+        r.at(Self::HEADER_LEN);
         let record = Self {
-            user_id: u32_at(buf, 0),
-            status: buf[4],
-            ignored_05: buf[5..0x0a].try_into().expect("5 bytes"),
-            client_port: u16_at(buf, 0x0a),
-            text_color: Color::decode_at(buf, 0x0e),
-            background_color: Color::decode_at(buf, 0x11),
-            account_color: Color::decode_at(buf, 0x14),
-            flags: buf[0x17],
-            ignored_1b: buf[0x1b],
-            icon,
-            extra,
-            nick,
-            info,
-            padding,
+            user_id,
+            status,
+            ignored_05,
+            client_port,
+            text_color,
+            background_color,
+            account_color,
+            flags,
+            ignored_1b,
+            icon: r.vec(usize::from(icon_len))?,
+            extra: r.vec(usize::from(extra_len))?,
+            nick: r.vec(usize::from(nick_len))?,
+            info: r.vec(usize::from(info_len))?,
+            padding: r.padding(),
         };
-        Ok((record, padded))
+        Ok((record, r.pos()))
     }
 
     /// Decodes the records of 101 User List, each padded to 4 bytes.
@@ -80,7 +86,7 @@ impl UserRecord {
         while !buf.is_empty() {
             let (record, len) = Self::decode(buf)?;
             list.push(record);
-            buf = &buf[pad4(len).min(buf.len())..];
+            buf = buf.get(pad4(len)..).unwrap_or_default();
         }
         Ok(list)
     }
@@ -90,20 +96,24 @@ impl UserRecord {
         if self.icon.len() > Self::MAX_ICON_LEN {
             return Err(EncodeError::TooLong("icon"));
         }
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.user_id.to_be_bytes());
-        out[4] = self.status;
-        out[5..0x0a].copy_from_slice(&self.ignored_05);
-        out[0x0a..0x0c].copy_from_slice(&self.client_port.to_be_bytes());
-        out[0x0c..0x0e].copy_from_slice(&(self.icon.len() as u16).to_be_bytes());
-        out[0x0e..0x11].copy_from_slice(&self.text_color.encode());
-        out[0x11..0x14].copy_from_slice(&self.background_color.encode());
-        out[0x14..0x17].copy_from_slice(&self.account_color.encode());
-        out[0x17] = self.flags;
-        out[0x18] = len_u8(&self.extra, "extra data")?;
-        out[0x19] = len_u8(&self.nick, "nick")?;
-        out[0x1a] = len_u8(&self.info, "info text")?;
-        out[0x1b] = self.ignored_1b;
+        let mut w = Writer::new();
+        w.u32(self.user_id)
+            .u8(self.status)
+            .bytes(&self.ignored_05)
+            .at(0x0a)
+            .u16(self.client_port)
+            .u16(len_u16(&self.icon, "icon")?)
+            .at(0x0e)
+            .bytes(&self.text_color.encode())
+            .bytes(&self.background_color.encode())
+            .bytes(&self.account_color.encode())
+            .at(0x17)
+            .u8(self.flags)
+            .u8(len_u8(&self.extra, "extra data")?)
+            .u8(len_u8(&self.nick, "nick")?)
+            .u8(len_u8(&self.info, "info text")?)
+            .u8(self.ignored_1b)
+            .at(Self::HEADER_LEN);
         for part in [
             &self.icon,
             &self.extra,
@@ -111,19 +121,18 @@ impl UserRecord {
             &self.info,
             &self.padding,
         ] {
-            out.extend_from_slice(part);
+            w.bytes(part);
         }
-        Ok(out)
+        Ok(w.finish())
     }
 
     /// Encodes records as the server lists them, each padded with zeros to 4 bytes.
     pub fn encode_list(records: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let mut out = Vec::new();
+        let mut w = Writer::new();
         for record in records {
-            out.extend(record.encode()?);
-            out.resize(pad4(out.len()), 0);
+            w.bytes(&record.encode()?).pad4();
         }
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -150,11 +159,12 @@ impl UserDeparted {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            user_id: u32_at(buf, 0),
-            kind: buf[4],
-            ignored: buf[5..8].try_into().expect("3 bytes"),
+            user_id: r.u32()?,
+            kind: r.u8()?,
+            ignored: r.array()?,
         })
     }
 
@@ -183,10 +193,11 @@ impl MiniUserIcon {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            status: buf[0],
-            ignored: buf[1..4].try_into().expect("3 bytes"),
+            status: r.u8()?,
+            ignored: r.array()?,
         })
     }
 
@@ -212,10 +223,11 @@ impl MiniUserIconChanged {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            user_id: u32_at(buf, 0),
-            icon: MiniUserIcon::decode(&buf[4..])?,
+            user_id: r.u32()?,
+            icon: MiniUserIcon::decode(r.rest())?,
         })
     }
 
@@ -246,10 +258,9 @@ impl RegistrationNotice {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
-        Ok(Self {
-            value: u32_at(buf, 0),
-        })
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
+        Ok(Self { value: r.u32()? })
     }
 
     /// Encodes the payload.

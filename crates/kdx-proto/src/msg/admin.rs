@@ -3,10 +3,8 @@
 
 use crate::{AccountKey, MessageType};
 
-use super::{
-    decode_counted, encode_counted, len_u8, need, pad4, padding, strings, u16_at, u32_at, u64_at,
-    Color, DecodeError, EncodeError, FilePath, Privileges,
-};
+use super::{Color, DecodeError, EncodeError, FilePath, Privileges};
+use crate::wire::{len_u16, len_u8, Reader, Writer};
 
 /// 114 Extra Server Info.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -46,33 +44,43 @@ impl ExtraServerInfo {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let ([os], _) = strings(buf, Self::HEADER_LEN, [usize::from(buf[0x2c])])?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let ignored_00 = r.array()?;
+        let start_time = r.at(0x10).u64()?;
+        let now = r.u64()?;
+        let uptime = r.at(0x20).u32()?;
+        let os_kind = r.u32()?;
+        let os_version = r.u32()?;
+        let os_len = r.at(0x2c).u8()?;
+        let ignored_2d = r.array()?;
         Ok(Self {
-            ignored_00: buf[..0x10].try_into().expect("16 bytes"),
-            start_time: u64_at(buf, 0x10),
-            now: u64_at(buf, 0x18),
-            uptime: u32_at(buf, 0x20),
-            os_kind: u32_at(buf, 0x24),
-            os_version: u32_at(buf, 0x28),
-            ignored_2d: buf[0x2d..0x30].try_into().expect("3 bytes"),
-            os,
+            ignored_00,
+            start_time,
+            now,
+            uptime,
+            os_kind,
+            os_version,
+            ignored_2d,
+            os: r.at(Self::HEADER_LEN).vec(usize::from(os_len))?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..0x10].copy_from_slice(&self.ignored_00);
-        out[0x10..0x18].copy_from_slice(&self.start_time.to_be_bytes());
-        out[0x18..0x20].copy_from_slice(&self.now.to_be_bytes());
-        out[0x20..0x24].copy_from_slice(&self.uptime.to_be_bytes());
-        out[0x24..0x28].copy_from_slice(&self.os_kind.to_be_bytes());
-        out[0x28..0x2c].copy_from_slice(&self.os_version.to_be_bytes());
-        out[0x2c] = len_u8(&self.os, "OS string")?;
-        out[0x2d..0x30].copy_from_slice(&self.ignored_2d);
-        out.extend_from_slice(&self.os);
-        Ok(out)
+        Ok(Writer::new()
+            .bytes(&self.ignored_00)
+            .u64(self.start_time)
+            .u64(self.now)
+            .u32(self.uptime)
+            .u32(self.os_kind)
+            .u32(self.os_version)
+            .at(0x2c)
+            .u8(len_u8(&self.os, "OS string")?)
+            .bytes(&self.ignored_2d)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.os)
+            .finish())
     }
 }
 
@@ -83,16 +91,18 @@ pub struct YourAddress(pub Vec<u8>);
 impl YourAddress {
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, 1)?;
-        let ([address], _) = strings(buf, 1, [usize::from(buf[0])])?;
-        Ok(Self(address))
+        let mut r = Reader::new(buf);
+        r.need(1)?;
+        let len = r.u8()?;
+        Ok(Self(r.vec(usize::from(len))?))
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![len_u8(&self.0, "address")?];
-        out.extend_from_slice(&self.0);
-        Ok(out)
+        Ok(Writer::new()
+            .u8(len_u8(&self.0, "address")?)
+            .bytes(&self.0)
+            .finish())
     }
 }
 
@@ -148,90 +158,92 @@ impl MonitoredConnection {
     pub const HEADER_LEN: usize = 0x68;
 
     /// Decodes the payload of 143 Connection Monitor Info, which has no count.
-    pub fn decode_list(mut buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
-        let mut list = Vec::new();
-        while !buf.is_empty() {
-            let (record, len) = Self::decode(buf)?;
-            list.push(record);
-            buf = &buf[pad4(len).min(buf.len())..];
-        }
-        Ok(list)
+    pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
+        Reader::new(buf).uncounted(Self::read)
     }
 
-    fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [0x60, 0x61, 0x62, 0x63].map(|at| usize::from(buf[at]));
-        let ([nick, login, account, address], at) = strings(buf, Self::HEADER_LEN, lens)?;
-        let end = at + usize::from(u16_at(buf, 0x66));
-        need(buf, end)?;
-        let (padding, padded) = padding(buf, end);
-        let record = Self {
-            user_id: u32_at(buf, 0),
-            transfer_id: u32_at(buf, 4),
-            login_time: u64_at(buf, 8),
-            time_10: u64_at(buf, 0x10),
-            time_18: u64_at(buf, 0x18),
-            bytes_done: u64_at(buf, 0x20),
-            bytes_total: u64_at(buf, 0x28),
-            rate: u32_at(buf, 0x30),
-            seconds_left: u32_at(buf, 0x34),
-            value_38: u32_at(buf, 0x38),
-            state: u32_at(buf, 0x3c),
-            ignored_40: buf[0x40..0x42].try_into().expect("2 bytes"),
-            class_index: buf[0x42],
-            ignored_43: buf[0x43..0x60].try_into().expect("29 bytes"),
-            ignored_64: buf[0x64..0x66].try_into().expect("2 bytes"),
-            nick,
-            login,
-            account,
-            address,
-            path: FilePath::decode(&buf[at..end])?,
-            padding,
-        };
-        Ok((record, padded))
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        r.need(Self::HEADER_LEN)?;
+        let user_id = r.u32()?;
+        let transfer_id = r.u32()?;
+        let login_time = r.u64()?;
+        let time_10 = r.u64()?;
+        let time_18 = r.u64()?;
+        let bytes_done = r.u64()?;
+        let bytes_total = r.u64()?;
+        let rate = r.at(0x30).u32()?;
+        let seconds_left = r.u32()?;
+        let value_38 = r.u32()?;
+        let state = r.u32()?;
+        let ignored_40 = r.at(0x40).array()?;
+        let class_index = r.u8()?;
+        let ignored_43 = r.array()?;
+        let [nick, login, account, address] = r.at(0x60).array::<4>()?.map(usize::from);
+        let ignored_64 = r.array()?;
+        let path_len = r.at(0x66).u16()?;
+        r.at(Self::HEADER_LEN);
+        Ok(Self {
+            user_id,
+            transfer_id,
+            login_time,
+            time_10,
+            time_18,
+            bytes_done,
+            bytes_total,
+            rate,
+            seconds_left,
+            value_38,
+            state,
+            ignored_40,
+            class_index,
+            ignored_43,
+            ignored_64,
+            nick: r.vec(nick)?,
+            login: r.vec(login)?,
+            account: r.vec(account)?,
+            address: r.vec(address)?,
+            path: FilePath::decode(r.bytes(usize::from(path_len))?)?,
+            padding: r.padding(),
+        })
     }
 
     /// Encodes records as 143 Connection Monitor Info, padding with zeros past the stored padding.
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let mut out = Vec::new();
-        for record in list {
+        let what = "connection string";
+        let mut w = Writer::new();
+        w.uncounted(list, |w, record| {
             let path = record.path.encode()?;
-            let path_len = u16::try_from(path.len()).map_err(|_| EncodeError::TooLong("path"))?;
-            let mut fixed = vec![0; Self::HEADER_LEN];
-            fixed[0..4].copy_from_slice(&record.user_id.to_be_bytes());
-            fixed[4..8].copy_from_slice(&record.transfer_id.to_be_bytes());
-            fixed[8..0x10].copy_from_slice(&record.login_time.to_be_bytes());
-            fixed[0x10..0x18].copy_from_slice(&record.time_10.to_be_bytes());
-            fixed[0x18..0x20].copy_from_slice(&record.time_18.to_be_bytes());
-            fixed[0x20..0x28].copy_from_slice(&record.bytes_done.to_be_bytes());
-            fixed[0x28..0x30].copy_from_slice(&record.bytes_total.to_be_bytes());
-            fixed[0x30..0x34].copy_from_slice(&record.rate.to_be_bytes());
-            fixed[0x34..0x38].copy_from_slice(&record.seconds_left.to_be_bytes());
-            fixed[0x38..0x3c].copy_from_slice(&record.value_38.to_be_bytes());
-            fixed[0x3c..0x40].copy_from_slice(&record.state.to_be_bytes());
-            fixed[0x40..0x42].copy_from_slice(&record.ignored_40);
-            fixed[0x42] = record.class_index;
-            fixed[0x43..0x60].copy_from_slice(&record.ignored_43);
-            fixed[0x64..0x66].copy_from_slice(&record.ignored_64);
-            let parts = [
-                &record.nick,
-                &record.login,
-                &record.account,
-                &record.address,
-            ];
-            for (i, s) in parts.iter().enumerate() {
-                fixed[0x60 + i] = len_u8(s, "connection string")?;
-            }
-            fixed[0x66..0x68].copy_from_slice(&path_len.to_be_bytes());
-            out.extend(fixed);
-            for s in parts {
-                out.extend_from_slice(s);
-            }
-            out.extend(path);
-            out.extend_from_slice(&record.padding);
-            out.resize(pad4(out.len()), 0);
-        }
-        Ok(out)
+            w.u32(record.user_id)
+                .u32(record.transfer_id)
+                .u64(record.login_time)
+                .u64(record.time_10)
+                .u64(record.time_18)
+                .u64(record.bytes_done)
+                .u64(record.bytes_total)
+                .u32(record.rate)
+                .u32(record.seconds_left)
+                .u32(record.value_38)
+                .u32(record.state)
+                .bytes(&record.ignored_40)
+                .u8(record.class_index)
+                .bytes(&record.ignored_43)
+                .at(0x60)
+                .u8(len_u8(&record.nick, what)?)
+                .u8(len_u8(&record.login, what)?)
+                .u8(len_u8(&record.account, what)?)
+                .u8(len_u8(&record.address, what)?)
+                .bytes(&record.ignored_64)
+                .u16(len_u16(&path, "path")?)
+                .at(Self::HEADER_LEN)
+                .bytes(&record.nick)
+                .bytes(&record.login)
+                .bytes(&record.account)
+                .bytes(&record.address)
+                .bytes(&path)
+                .bytes(&record.padding);
+            Ok(())
+        })?;
+        Ok(w.finish())
     }
 }
 
@@ -266,33 +278,43 @@ impl DisconnectUser {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let ([message], _) = strings(buf, Self::HEADER_LEN, [usize::from(buf[0x14])])?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let user_id = r.u32()?;
+        let ignored_04 = r.array()?;
+        let ban_seconds = r.at(8).u32()?;
+        let ignored_0c = r.array()?;
+        let options = r.at(0x11).u8()?;
+        let ignored_12 = r.array()?;
+        let message_len = r.at(0x14).u8()?;
+        let ignored_15 = r.array()?;
         Ok(Self {
-            user_id: u32_at(buf, 0),
-            ignored_04: buf[4..8].try_into().expect("4 bytes"),
-            ban_seconds: u32_at(buf, 8),
-            ignored_0c: buf[0x0c..0x11].try_into().expect("5 bytes"),
-            options: buf[0x11],
-            ignored_12: buf[0x12..0x14].try_into().expect("2 bytes"),
-            ignored_15: buf[0x15..0x18].try_into().expect("3 bytes"),
-            message,
+            user_id,
+            ignored_04,
+            ban_seconds,
+            ignored_0c,
+            options,
+            ignored_12,
+            ignored_15,
+            message: r.at(Self::HEADER_LEN).vec(usize::from(message_len))?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.user_id.to_be_bytes());
-        out[4..8].copy_from_slice(&self.ignored_04);
-        out[8..0x0c].copy_from_slice(&self.ban_seconds.to_be_bytes());
-        out[0x0c..0x11].copy_from_slice(&self.ignored_0c);
-        out[0x11] = self.options;
-        out[0x12..0x14].copy_from_slice(&self.ignored_12);
-        out[0x14] = len_u8(&self.message, "message")?;
-        out[0x15..0x18].copy_from_slice(&self.ignored_15);
-        out.extend_from_slice(&self.message);
-        Ok(out)
+        Ok(Writer::new()
+            .u32(self.user_id)
+            .bytes(&self.ignored_04)
+            .u32(self.ban_seconds)
+            .bytes(&self.ignored_0c)
+            .at(0x11)
+            .u8(self.options)
+            .bytes(&self.ignored_12)
+            .u8(len_u8(&self.message, "message")?)
+            .bytes(&self.ignored_15)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.message)
+            .finish())
     }
 }
 
@@ -325,33 +347,41 @@ impl DisconnectMessage {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [usize::from(buf[0x12]), usize::from(buf[0x13])];
-        let ([message, name], _) = strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let user_id = r.u32()?;
+        let ignored = r.array()?;
+        let flags = r.at(0x0c).u16()?;
+        let value_0e = r.u16()?;
+        let value_10 = r.u16()?;
+        let message_len = r.at(0x12).u8()?;
+        let name_len = r.u8()?;
+        r.at(Self::HEADER_LEN);
         Ok(Self {
-            user_id: u32_at(buf, 0),
-            ignored: buf[4..0x0c].try_into().expect("8 bytes"),
-            flags: u16_at(buf, 0x0c),
-            value_0e: u16_at(buf, 0x0e),
-            value_10: u16_at(buf, 0x10),
-            message,
-            name,
+            user_id,
+            ignored,
+            flags,
+            value_0e,
+            value_10,
+            message: r.vec(usize::from(message_len))?,
+            name: r.vec(usize::from(name_len))?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.user_id.to_be_bytes());
-        out[4..0x0c].copy_from_slice(&self.ignored);
-        out[0x0c..0x0e].copy_from_slice(&self.flags.to_be_bytes());
-        out[0x0e..0x10].copy_from_slice(&self.value_0e.to_be_bytes());
-        out[0x10..0x12].copy_from_slice(&self.value_10.to_be_bytes());
-        out[0x12] = len_u8(&self.message, "message")?;
-        out[0x13] = len_u8(&self.name, "name")?;
-        out.extend_from_slice(&self.message);
-        out.extend_from_slice(&self.name);
-        Ok(out)
+        Ok(Writer::new()
+            .u32(self.user_id)
+            .bytes(&self.ignored)
+            .u16(self.flags)
+            .u16(self.value_0e)
+            .u16(self.value_10)
+            .u8(len_u8(&self.message, "message")?)
+            .u8(len_u8(&self.name, "name")?)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.message)
+            .bytes(&self.name)
+            .finish())
     }
 }
 
@@ -374,11 +404,12 @@ impl SendBroadcast {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
         Ok(Self {
-            value_0: u16_at(buf, 0),
-            value_2: u16_at(buf, 2),
-            text: buf[Self::HEADER_LEN..].to_vec(),
+            value_0: r.u16()?,
+            value_2: r.u16()?,
+            text: r.rest().to_vec(),
         })
     }
 
@@ -387,11 +418,11 @@ impl SendBroadcast {
         if self.text.len() > Self::MAX_TEXT_LEN {
             return Err(EncodeError::TooLong("broadcast text"));
         }
-        let mut out = Vec::with_capacity(Self::HEADER_LEN + self.text.len());
-        out.extend_from_slice(&self.value_0.to_be_bytes());
-        out.extend_from_slice(&self.value_2.to_be_bytes());
-        out.extend_from_slice(&self.text);
-        Ok(out)
+        Ok(Writer::new()
+            .u16(self.value_0)
+            .u16(self.value_2)
+            .bytes(&self.text)
+            .finish())
     }
 }
 
@@ -414,23 +445,24 @@ impl RcvBroadcast {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
         Ok(Self {
-            user_id: u32_at(buf, 0),
-            ignored: buf[4..0x0e].try_into().expect("10 bytes"),
-            value_0e: u16_at(buf, 0x0e),
-            text: buf[Self::HEADER_LEN..].to_vec(),
+            user_id: r.u32()?,
+            ignored: r.array()?,
+            value_0e: r.u16()?,
+            text: r.rest().to_vec(),
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.user_id.to_be_bytes());
-        out[4..0x0e].copy_from_slice(&self.ignored);
-        out[0x0e..0x10].copy_from_slice(&self.value_0e.to_be_bytes());
-        out.extend_from_slice(&self.text);
-        out
+        Writer::new()
+            .u32(self.user_id)
+            .bytes(&self.ignored)
+            .u16(self.value_0e)
+            .bytes(&self.text)
+            .finish()
     }
 }
 
@@ -461,12 +493,13 @@ impl ShutdownServer {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
         Ok(Self {
-            ignored_00: buf[0],
-            mode: buf[1],
-            ignored_02: buf[2..4].try_into().expect("2 bytes"),
-            message: buf[Self::HEADER_LEN..].to_vec(),
+            ignored_00: r.u8()?,
+            mode: r.u8()?,
+            ignored_02: r.array()?,
+            message: r.rest().to_vec(),
         })
     }
 
@@ -475,10 +508,12 @@ impl ShutdownServer {
         if self.message.len() > Self::MAX_MESSAGE_LEN {
             return Err(EncodeError::TooLong("shutdown message"));
         }
-        let [a, b] = self.ignored_02;
-        let mut out = vec![self.ignored_00, self.mode, a, b];
-        out.extend_from_slice(&self.message);
-        Ok(out)
+        Ok(Writer::new()
+            .u8(self.ignored_00)
+            .u8(self.mode)
+            .bytes(&self.ignored_02)
+            .bytes(&self.message)
+            .finish())
     }
 }
 
@@ -517,63 +552,68 @@ impl HistoryRecord {
 
     /// Decodes 183 Server History Added, one record.
     pub fn decode_added(buf: &[u8]) -> Result<Self, DecodeError> {
-        let (mut record, end) = Self::decode(buf)?;
-        record.padding.extend_from_slice(&buf[end..]);
+        let mut r = Reader::new(buf);
+        let mut record = Self::read(&mut r)?;
+        record.padding.extend_from_slice(r.rest());
         Ok(record)
     }
 
-    fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [0x46, 0x47, 0x48, 0x49].map(|at| usize::from(buf[at]));
-        let ([address, nick, login, detail], at) = strings(buf, Self::HEADER_LEN, lens)?;
-        let end = at + usize::from(u16_at(buf, 0x42));
-        need(buf, end)?;
-        let (padding, padded) = padding(buf, end);
-        let record = Self {
-            time: u64_at(buf, 0),
-            kind: MessageType(u32_at(buf, 8)),
-            user_id: u32_at(buf, 0x0c),
-            ignored_10: buf[0x10..0x42].try_into().expect("50 bytes"),
-            ignored_44: buf[0x44..0x46].try_into().expect("2 bytes"),
-            ignored_4a: buf[0x4a..0x4c].try_into().expect("2 bytes"),
-            address,
-            nick,
-            login,
-            detail,
-            path: FilePath::decode(&buf[at..end])?,
-            padding,
-        };
-        Ok((record, padded))
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        r.need(Self::HEADER_LEN)?;
+        let time = r.u64()?;
+        let kind = MessageType(r.u32()?);
+        let user_id = r.u32()?;
+        let ignored_10 = r.array()?;
+        let path_len = r.at(0x42).u16()?;
+        let ignored_44 = r.array()?;
+        let [address, nick, login, detail] = r.at(0x46).array::<4>()?.map(usize::from);
+        let ignored_4a = r.array()?;
+        r.at(Self::HEADER_LEN);
+        Ok(Self {
+            time,
+            kind,
+            user_id,
+            ignored_10,
+            ignored_44,
+            ignored_4a,
+            address: r.vec(address)?,
+            nick: r.vec(nick)?,
+            login: r.vec(login)?,
+            detail: r.vec(detail)?,
+            path: FilePath::decode(r.bytes(usize::from(path_len))?)?,
+            padding: r.padding(),
+        })
     }
 
     /// Encodes 183 Server History Added, padded to 4 with zeros past the stored padding.
     pub fn encode_added(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = self.encode()?;
-        out.resize(pad4(out.len()), 0);
-        Ok(out)
+        let mut w = Writer::new();
+        self.write(&mut w)?;
+        Ok(w.pad4().finish())
     }
 
-    fn encode(&self) -> Result<Vec<u8>, EncodeError> {
+    fn write(&self, w: &mut Writer) -> Result<(), EncodeError> {
+        let what = "history string";
         let path = self.path.encode()?;
-        let path_len = u16::try_from(path.len()).map_err(|_| EncodeError::TooLong("path"))?;
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..8].copy_from_slice(&self.time.to_be_bytes());
-        out[8..0x0c].copy_from_slice(&self.kind.0.to_be_bytes());
-        out[0x0c..0x10].copy_from_slice(&self.user_id.to_be_bytes());
-        out[0x10..0x42].copy_from_slice(&self.ignored_10);
-        out[0x42..0x44].copy_from_slice(&path_len.to_be_bytes());
-        out[0x44..0x46].copy_from_slice(&self.ignored_44);
-        out[0x4a..0x4c].copy_from_slice(&self.ignored_4a);
-        let parts = [&self.address, &self.nick, &self.login, &self.detail];
-        for (i, s) in parts.iter().enumerate() {
-            out[0x46 + i] = len_u8(s, "history string")?;
-        }
-        for s in parts {
-            out.extend_from_slice(s);
-        }
-        out.extend(path);
-        out.extend_from_slice(&self.padding);
-        Ok(out)
+        w.u64(self.time)
+            .u32(self.kind.0)
+            .u32(self.user_id)
+            .bytes(&self.ignored_10)
+            .u16(len_u16(&path, "path")?)
+            .bytes(&self.ignored_44)
+            .u8(len_u8(&self.address, what)?)
+            .u8(len_u8(&self.nick, what)?)
+            .u8(len_u8(&self.login, what)?)
+            .u8(len_u8(&self.detail, what)?)
+            .bytes(&self.ignored_4a)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.address)
+            .bytes(&self.nick)
+            .bytes(&self.login)
+            .bytes(&self.detail)
+            .bytes(&path)
+            .bytes(&self.padding);
+        Ok(())
     }
 }
 
@@ -589,18 +629,19 @@ pub struct HistoryList {
 impl HistoryList {
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        let records = decode_counted(buf, 4, HistoryRecord::decode)?;
-        Ok(Self {
-            ignored: buf[..4].try_into().expect("4 bytes"),
-            records,
-        })
+        let mut r = Reader::new(buf);
+        r.need(8)?;
+        let ignored = r.array()?;
+        let records = r.counted(HistoryRecord::read)?;
+        Ok(Self { ignored, records })
     }
 
     /// Encodes the payload, padding each record to 4 with zeros past its stored padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = self.ignored.to_vec();
-        encode_counted(&mut out, &self.records, HistoryRecord::encode)?;
-        Ok(out)
+        let mut w = Writer::new();
+        w.bytes(&self.ignored)
+            .counted(&self.records, "history", |w, record| record.write(w))?;
+        Ok(w.finish())
     }
 }
 
@@ -630,8 +671,9 @@ impl AccountClassIndex {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
-        Ok(Self(buf[0]))
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
+        Ok(Self(r.u8()?))
     }
 
     /// Encodes the payload.
@@ -650,10 +692,9 @@ impl ChangeOwnPassword {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
-        Ok(Self(AccountKey(
-            buf[..Self::LEN].try_into().expect("32 bytes"),
-        )))
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
+        Ok(Self(AccountKey(r.array()?)))
     }
 
     /// Encodes the payload.
@@ -701,8 +742,9 @@ impl AccountClass {
 
     /// Decodes 503 Account Class Info.
     pub fn decode_info(buf: &[u8]) -> Result<Self, DecodeError> {
-        let (mut class, end) = Self::decode_at(buf, Self::INFO_INDEX_AT)?;
-        class.padding.extend_from_slice(&buf[end..]);
+        let mut r = Reader::new(buf);
+        let mut class = Self::read(&mut r, true)?;
+        class.padding.extend_from_slice(r.rest());
         Ok(class)
     }
 
@@ -713,86 +755,95 @@ impl AccountClass {
 
     /// Decodes 506 Account Class List.
     pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
-        decode_counted(buf, 0, |entry| Self::decode_at(entry, Self::LIST_INDEX_AT))
+        Reader::new(buf).counted(|r| Self::read(r, false))
     }
 
     /// Encodes 503 Account Class Info, padded to 4 with zeros past the stored padding.
     pub fn encode_info(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = self.encode_at(Self::INFO_INDEX_AT)?;
-        out.resize(pad4(out.len()), 0);
-        Ok(out)
+        let mut w = Writer::new();
+        self.write(&mut w, true)?;
+        Ok(w.pad4().finish())
     }
 
     /// Encodes 504 Set Account Class: the 503 layout with only the stored padding.
     pub fn encode_set(&self) -> Result<Vec<u8>, EncodeError> {
-        self.encode_at(Self::INFO_INDEX_AT)
+        let mut w = Writer::new();
+        self.write(&mut w, true)?;
+        Ok(w.finish())
     }
 
     /// Encodes 506 Account Class List.
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let mut out = Vec::new();
-        encode_counted(&mut out, list, |c| c.encode_at(Self::LIST_INDEX_AT))?;
-        Ok(out)
+        let mut w = Writer::new();
+        w.counted(list, "class list", |w, class| class.write(w, false))?;
+        Ok(w.finish())
     }
 
-    fn decode_at(buf: &[u8], index_at: usize) -> Result<(Self, usize), DecodeError> {
-        let names_at = index_at + 8;
-        need(buf, names_at)?;
-        let info = index_at == Self::INFO_INDEX_AT;
-        // 506 sends only the name, with 0 for the other two lengths.
-        let lens = [4, 5, 6].map(|i| {
-            if info || i == 4 {
-                usize::from(buf[index_at + i])
-            } else {
-                0
-            }
-        });
-        let ([name, second, editor], end) = strings(buf, names_at, lens)?;
-        let (padding, padded) = padding(buf, end);
-        let class = Self {
-            privileges: Privileges::decode_at(buf, 0),
-            time: u64_at(buf, 0x10),
-            ignored_18: buf[0x18..0x25].try_into().expect("13 bytes"),
-            flood_protection: buf[0x25],
-            speed_limit: u16_at(buf, 0x26),
-            ignored_28: if info {
-                buf[0x28..0x30].try_into().expect("8 bytes")
-            } else {
-                [0; 8]
-            },
-            index: buf[index_at],
-            color: Color::decode_at(buf, index_at + 1),
-            ignored_after_lengths: buf[index_at + 7],
-            name,
-            second,
-            editor,
-            padding,
+    fn read(r: &mut Reader<'_>, info: bool) -> Result<Self, DecodeError> {
+        let index_at = if info {
+            Self::INFO_INDEX_AT
+        } else {
+            Self::LIST_INDEX_AT
         };
-        Ok((class, padded))
+        r.need(index_at.saturating_add(8))?;
+        let privileges = Privileges::read(r)?;
+        let time = r.at(0x10).u64()?;
+        let ignored_18 = r.array()?;
+        let flood_protection = r.at(0x25).u8()?;
+        let speed_limit = r.u16()?;
+        let ignored_28 = if info { r.array()? } else { [0; 8] };
+        let index = r.at(index_at).u8()?;
+        let color = Color::read(r)?;
+        let name_len = r.u8()?;
+        let [second_len, editor_len] = r.array()?;
+        let ignored_after_lengths = r.u8()?;
+        // 506 sends only the name, with 0 for the other two lengths.
+        let [second_len, editor_len] = if info {
+            [second_len, editor_len].map(usize::from)
+        } else {
+            [0, 0]
+        };
+        Ok(Self {
+            privileges,
+            time,
+            ignored_18,
+            flood_protection,
+            speed_limit,
+            ignored_28,
+            index,
+            color,
+            ignored_after_lengths,
+            name: r.vec(usize::from(name_len))?,
+            second: r.vec(second_len)?,
+            editor: r.vec(editor_len)?,
+            padding: r.padding(),
+        })
     }
 
-    fn encode_at(&self, index_at: usize) -> Result<Vec<u8>, EncodeError> {
-        let info = index_at == Self::INFO_INDEX_AT;
-        let mut out = vec![0; index_at + 8];
-        out[..16].copy_from_slice(&self.privileges.encode());
-        out[0x10..0x18].copy_from_slice(&self.time.to_be_bytes());
-        out[0x18..0x25].copy_from_slice(&self.ignored_18);
-        out[0x25] = self.flood_protection;
-        out[0x26..0x28].copy_from_slice(&self.speed_limit.to_be_bytes());
-        out[index_at] = self.index;
-        out[index_at + 1..index_at + 4].copy_from_slice(&self.color.encode());
-        out[index_at + 4] = len_u8(&self.name, "class name")?;
-        out[index_at + 7] = self.ignored_after_lengths;
-        out.extend_from_slice(&self.name);
+    fn write(&self, w: &mut Writer, info: bool) -> Result<(), EncodeError> {
+        w.bytes(&self.privileges.encode())
+            .u64(self.time)
+            .bytes(&self.ignored_18)
+            .u8(self.flood_protection)
+            .u16(self.speed_limit);
         if info {
-            out[0x28..0x30].copy_from_slice(&self.ignored_28);
-            out[index_at + 5] = len_u8(&self.second, "second string")?;
-            out[index_at + 6] = len_u8(&self.editor, "editor login")?;
-            out.extend_from_slice(&self.second);
-            out.extend_from_slice(&self.editor);
+            w.bytes(&self.ignored_28);
         }
-        out.extend_from_slice(&self.padding);
-        Ok(out)
+        w.u8(self.index)
+            .bytes(&self.color.encode())
+            .u8(len_u8(&self.name, "class name")?);
+        if info {
+            w.u8(len_u8(&self.second, "second string")?)
+                .u8(len_u8(&self.editor, "editor login")?);
+        } else {
+            w.zeros(2);
+        }
+        w.u8(self.ignored_after_lengths).bytes(&self.name);
+        if info {
+            w.bytes(&self.second).bytes(&self.editor);
+        }
+        w.bytes(&self.padding);
+        Ok(())
     }
 }
 
@@ -866,56 +917,64 @@ impl Account {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [0x7a, 0x7b, 0x7c, 0x7d].map(|at| usize::from(buf[at]));
-        let ([login, name, third, editor], end) = strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let privileges = Privileges::read(&mut r)?;
+        let privilege_mask = Privileges::read(&mut r)?;
+        let key = r.at(0x20).array()?;
+        let created = r.at(0x40).u64()?;
+        let modified = r.u64()?;
+        let last_login = r.u64()?;
+        let ignored_58 = r.at(0x58).array()?;
+        let class_index = r.at(0x76).u8()?;
+        let color = Color::read(&mut r)?;
+        let [login, name, third, editor] = r.at(0x7a).array::<4>()?.map(usize::from);
+        let ignored_7e = r.array()?;
+        r.at(Self::HEADER_LEN);
         Ok(Self {
-            privileges: Privileges::decode_at(buf, 0),
-            privilege_mask: Privileges::decode_at(buf, 0x10),
-            key: buf[0x20..0x40].try_into().expect("32 bytes"),
-            created: u64_at(buf, 0x40),
-            modified: u64_at(buf, 0x48),
-            last_login: u64_at(buf, 0x50),
-            ignored_58: buf[0x58..0x76].try_into().expect("30 bytes"),
-            class_index: buf[0x76],
-            color: Color::decode_at(buf, 0x77),
-            ignored_7e: buf[0x7e..0x80].try_into().expect("2 bytes"),
-            login,
-            name,
-            third,
-            editor,
-            padding: buf[end..].to_vec(),
+            privileges,
+            privilege_mask,
+            key,
+            created,
+            modified,
+            last_login,
+            ignored_58,
+            class_index,
+            color,
+            ignored_7e,
+            login: r.vec(login)?,
+            name: r.vec(name)?,
+            third: r.vec(third)?,
+            editor: r.vec(editor)?,
+            padding: r.rest().to_vec(),
         })
     }
 
     /// Encodes the payload, padded to 4 with zeros past the stored padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..0x10].copy_from_slice(&self.privileges.encode());
-        out[0x10..0x20].copy_from_slice(&self.privilege_mask.encode());
-        out[0x20..0x40].copy_from_slice(&self.key);
-        out[0x40..0x48].copy_from_slice(&self.created.to_be_bytes());
-        out[0x48..0x50].copy_from_slice(&self.modified.to_be_bytes());
-        out[0x50..0x58].copy_from_slice(&self.last_login.to_be_bytes());
-        out[0x58..0x76].copy_from_slice(&self.ignored_58);
-        out[0x76] = self.class_index;
-        out[0x77..0x7a].copy_from_slice(&self.color.encode());
-        out[0x7e..0x80].copy_from_slice(&self.ignored_7e);
-        out[0x7a] = len_u8(&self.login, "login")?;
-        out[0x7b] = len_u8(&self.name, "account name")?;
-        out[0x7c] = len_u8(&self.third, "third string")?;
-        out[0x7d] = len_u8(&self.editor, "editor login")?;
-        for s in [
-            &self.login,
-            &self.name,
-            &self.third,
-            &self.editor,
-            &self.padding,
-        ] {
-            out.extend_from_slice(s);
-        }
-        out.resize(pad4(out.len()), 0);
-        Ok(out)
+        Ok(Writer::new()
+            .bytes(&self.privileges.encode())
+            .bytes(&self.privilege_mask.encode())
+            .bytes(&self.key)
+            .u64(self.created)
+            .u64(self.modified)
+            .u64(self.last_login)
+            .bytes(&self.ignored_58)
+            .u8(self.class_index)
+            .bytes(&self.color.encode())
+            .u8(len_u8(&self.login, "login")?)
+            .u8(len_u8(&self.name, "account name")?)
+            .u8(len_u8(&self.third, "third string")?)
+            .u8(len_u8(&self.editor, "editor login")?)
+            .bytes(&self.ignored_7e)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.login)
+            .bytes(&self.name)
+            .bytes(&self.third)
+            .bytes(&self.editor)
+            .bytes(&self.padding)
+            .pad4()
+            .finish())
     }
 }
 
@@ -954,51 +1013,59 @@ impl AccountListEntry {
 
     /// Decodes the payload of 513 Account List.
     pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
-        decode_counted(buf, 0, |entry| {
-            need(entry, Self::HEADER_LEN)?;
-            let lens = [usize::from(entry[0x24]), usize::from(entry[0x25])];
-            let ([login, name], end) = strings(entry, Self::HEADER_LEN, lens)?;
-            let (padding, padded) = padding(entry, end);
-            let account = Self {
-                created: u64_at(entry, 0),
-                last_login: u64_at(entry, 8),
-                ignored_10: entry[0x10..0x1b].try_into().expect("11 bytes"),
-                ignored_1b: entry[0x1b],
-                ignored_1c: entry[0x1c..0x20].try_into().expect("4 bytes"),
-                class_index: entry[0x20],
-                ignored_21: entry[0x21],
-                ignored_22: entry[0x22..0x24].try_into().expect("2 bytes"),
-                ignored_26: entry[0x26..0x28].try_into().expect("2 bytes"),
-                login,
-                name,
-                padding,
-            };
-            Ok((account, padded))
+        Reader::new(buf).counted(|r| {
+            r.need(Self::HEADER_LEN)?;
+            let created = r.u64()?;
+            let last_login = r.u64()?;
+            let ignored_10 = r.array()?;
+            let ignored_1b = r.at(0x1b).u8()?;
+            let ignored_1c = r.array()?;
+            let class_index = r.at(0x20).u8()?;
+            let ignored_21 = r.u8()?;
+            let ignored_22 = r.array()?;
+            let login_len = r.at(0x24).u8()?;
+            let name_len = r.u8()?;
+            let ignored_26 = r.array()?;
+            r.at(Self::HEADER_LEN);
+            Ok(Self {
+                created,
+                last_login,
+                ignored_10,
+                ignored_1b,
+                ignored_1c,
+                class_index,
+                ignored_21,
+                ignored_22,
+                ignored_26,
+                login: r.vec(usize::from(login_len))?,
+                name: r.vec(usize::from(name_len))?,
+                padding: r.padding(),
+            })
         })
     }
 
     /// Encodes the payload of 513 Account List.
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let mut out = Vec::new();
-        encode_counted(&mut out, list, |account| {
-            let mut entry = vec![0; Self::HEADER_LEN];
-            entry[0..8].copy_from_slice(&account.created.to_be_bytes());
-            entry[8..0x10].copy_from_slice(&account.last_login.to_be_bytes());
-            entry[0x10..0x1b].copy_from_slice(&account.ignored_10);
-            entry[0x1b] = account.ignored_1b;
-            entry[0x1c..0x20].copy_from_slice(&account.ignored_1c);
-            entry[0x20] = account.class_index;
-            entry[0x21] = account.ignored_21;
-            entry[0x22..0x24].copy_from_slice(&account.ignored_22);
-            entry[0x24] = len_u8(&account.login, "login")?;
-            entry[0x25] = len_u8(&account.name, "account name")?;
-            entry[0x26..0x28].copy_from_slice(&account.ignored_26);
-            entry.extend_from_slice(&account.login);
-            entry.extend_from_slice(&account.name);
-            entry.extend_from_slice(&account.padding);
-            Ok(entry)
+        let mut w = Writer::new();
+        w.counted(list, "account list", |w, account| {
+            w.u64(account.created)
+                .u64(account.last_login)
+                .bytes(&account.ignored_10)
+                .u8(account.ignored_1b)
+                .bytes(&account.ignored_1c)
+                .u8(account.class_index)
+                .u8(account.ignored_21)
+                .bytes(&account.ignored_22)
+                .u8(len_u8(&account.login, "login")?)
+                .u8(len_u8(&account.name, "account name")?)
+                .bytes(&account.ignored_26)
+                .at(Self::HEADER_LEN)
+                .bytes(&account.login)
+                .bytes(&account.name)
+                .bytes(&account.padding);
+            Ok(())
         })?;
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -1055,70 +1122,81 @@ impl ProcessList {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let processes = decode_counted(buf, Self::HEADER_LEN, |entry| {
-            need(entry, Self::ENTRY_LEN)?;
-            let lens = [
-                usize::from(entry[0x3a]),
-                usize::from(entry[0x3b]),
-                usize::from(entry[0x39]),
-            ];
-            let ([command, string_3b, user], end) = strings(entry, Self::ENTRY_LEN, lens)?;
-            let (padding, padded) = padding(entry, end);
-            let process = Process {
-                pid: u32_at(entry, 0),
-                pid_high: u32_at(entry, 4),
-                start_time: u64_at(entry, 8),
-                memory_used: u64_at(entry, 0x10),
-                memory_size: u64_at(entry, 0x18),
-                cpu_time: u32_at(entry, 0x20),
-                background: u32_at(entry, 0x24),
-                cpu_percent: entry[0x28],
-                memory_percent: entry[0x29],
-                ignored_2a: entry[0x2a..0x39].try_into().expect("15 bytes"),
-                command,
-                string_3b,
-                user,
-                padding,
-            };
-            Ok((process, padded))
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let memory_used = r.u64()?;
+        let memory_total = r.u64()?;
+        let ignored = r.array()?;
+        let processes = r.at(Self::HEADER_LEN).counted(|r| {
+            r.need(Self::ENTRY_LEN)?;
+            let pid = r.u32()?;
+            let pid_high = r.u32()?;
+            let start_time = r.u64()?;
+            let memory_used = r.u64()?;
+            let memory_size = r.u64()?;
+            let cpu_time = r.u32()?;
+            let background = r.u32()?;
+            let cpu_percent = r.at(0x28).u8()?;
+            let memory_percent = r.u8()?;
+            let ignored_2a = r.array()?;
+            let user_len = r.at(0x39).u8()?;
+            let command_len = r.u8()?;
+            let string_3b_len = r.u8()?;
+            r.at(Self::ENTRY_LEN);
+            Ok(Process {
+                pid,
+                pid_high,
+                start_time,
+                memory_used,
+                memory_size,
+                cpu_time,
+                background,
+                cpu_percent,
+                memory_percent,
+                ignored_2a,
+                command: r.vec(usize::from(command_len))?,
+                string_3b: r.vec(usize::from(string_3b_len))?,
+                user: r.vec(usize::from(user_len))?,
+                padding: r.padding(),
+            })
         })?;
         Ok(Self {
-            memory_used: u64_at(buf, 0),
-            memory_total: u64_at(buf, 8),
-            ignored: buf[0x10..0x1c].try_into().expect("12 bytes"),
+            memory_used,
+            memory_total,
+            ignored,
             processes,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..8].copy_from_slice(&self.memory_used.to_be_bytes());
-        out[8..0x10].copy_from_slice(&self.memory_total.to_be_bytes());
-        out[0x10..0x1c].copy_from_slice(&self.ignored);
-        encode_counted(&mut out, &self.processes, |process| {
-            let mut entry = vec![0; Self::ENTRY_LEN];
-            entry[0..4].copy_from_slice(&process.pid.to_be_bytes());
-            entry[4..8].copy_from_slice(&process.pid_high.to_be_bytes());
-            entry[8..0x10].copy_from_slice(&process.start_time.to_be_bytes());
-            entry[0x10..0x18].copy_from_slice(&process.memory_used.to_be_bytes());
-            entry[0x18..0x20].copy_from_slice(&process.memory_size.to_be_bytes());
-            entry[0x20..0x24].copy_from_slice(&process.cpu_time.to_be_bytes());
-            entry[0x24..0x28].copy_from_slice(&process.background.to_be_bytes());
-            entry[0x28] = process.cpu_percent;
-            entry[0x29] = process.memory_percent;
-            entry[0x2a..0x39].copy_from_slice(&process.ignored_2a);
-            entry[0x39] = len_u8(&process.user, "user")?;
-            entry[0x3a] = len_u8(&process.command, "command")?;
-            entry[0x3b] = len_u8(&process.string_3b, "string_3b")?;
-            entry.extend_from_slice(&process.command);
-            entry.extend_from_slice(&process.string_3b);
-            entry.extend_from_slice(&process.user);
-            entry.extend_from_slice(&process.padding);
-            Ok(entry)
-        })?;
-        Ok(out)
+        let mut w = Writer::new();
+        w.u64(self.memory_used)
+            .u64(self.memory_total)
+            .bytes(&self.ignored)
+            .at(Self::HEADER_LEN)
+            .counted(&self.processes, "process list", |w, process| {
+                w.u32(process.pid)
+                    .u32(process.pid_high)
+                    .u64(process.start_time)
+                    .u64(process.memory_used)
+                    .u64(process.memory_size)
+                    .u32(process.cpu_time)
+                    .u32(process.background)
+                    .u8(process.cpu_percent)
+                    .u8(process.memory_percent)
+                    .bytes(&process.ignored_2a)
+                    .u8(len_u8(&process.user, "user")?)
+                    .u8(len_u8(&process.command, "command")?)
+                    .u8(len_u8(&process.string_3b, "string_3b")?)
+                    .at(Self::ENTRY_LEN)
+                    .bytes(&process.command)
+                    .bytes(&process.string_3b)
+                    .bytes(&process.user)
+                    .bytes(&process.padding);
+                Ok(())
+            })?;
+        Ok(w.finish())
     }
 }
 
@@ -1145,21 +1223,22 @@ impl ExitTerminateProcess {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            flags: u32_at(buf, 0),
-            pid: u32_at(buf, 4),
-            value_08: u32_at(buf, 8),
+            flags: r.u32()?,
+            pid: r.u32()?,
+            value_08: r.u32()?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> [u8; Self::LEN] {
-        let mut out = [0; Self::LEN];
-        out[..4].copy_from_slice(&self.flags.to_be_bytes());
-        out[4..8].copy_from_slice(&self.pid.to_be_bytes());
-        out[8..].copy_from_slice(&self.value_08.to_be_bytes());
-        out
+        Writer::with_capacity(Self::LEN)
+            .u32(self.flags)
+            .u32(self.pid)
+            .u32(self.value_08)
+            .finish_array()
     }
 }
 
@@ -1194,26 +1273,25 @@ impl GetFolderAccessList {
 
     /// Decodes the payload: a u32 if there are 4 bytes, then the rest.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        if buf.len() < Self::FLAGS_LEN {
-            return Ok(Self {
-                flags: None,
-                rest: buf.to_vec(),
-            });
-        }
+        let mut r = Reader::new(buf);
+        let flags = if buf.len() < Self::FLAGS_LEN {
+            None
+        } else {
+            Some(r.u32()?)
+        };
         Ok(Self {
-            flags: Some(u32_at(buf, 0)),
-            rest: buf[Self::FLAGS_LEN..].to_vec(),
+            flags,
+            rest: r.rest().to_vec(),
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::new();
+        let mut w = Writer::new();
         if let Some(flags) = self.flags {
-            out.extend_from_slice(&flags.to_be_bytes());
+            w.u32(flags);
         }
-        out.extend_from_slice(&self.rest);
-        out
+        w.bytes(&self.rest).finish()
     }
 }
 
@@ -1244,43 +1322,45 @@ impl FolderAccessItem {
 
     /// Decodes the payload of 1107 Folder Access List.
     pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
-        decode_counted(buf, 0, |entry| {
-            need(entry, Self::HEADER_LEN)?;
-            let lens = [0x11, 0x12, 0x13].map(|at| usize::from(entry[at]));
-            let ([name, second, description], end) = strings(entry, Self::HEADER_LEN, lens)?;
-            let (padding, padded) = padding(entry, end);
-            let item = Self {
-                flags: u32_at(entry, 0),
-                icon: u32_at(entry, 4),
-                ignored_08: entry[8..0x10].try_into().expect("8 bytes"),
-                ignored_10: entry[0x10],
-                name,
-                second,
-                description,
-                padding,
-            };
-            Ok((item, padded))
+        Reader::new(buf).counted(|r| {
+            r.need(Self::HEADER_LEN)?;
+            let flags = r.u32()?;
+            let icon = r.u32()?;
+            let ignored_08 = r.array()?;
+            let ignored_10 = r.u8()?;
+            let [name, second, description] = r.array::<3>()?.map(usize::from);
+            r.at(Self::HEADER_LEN);
+            Ok(Self {
+                flags,
+                icon,
+                ignored_08,
+                ignored_10,
+                name: r.vec(name)?,
+                second: r.vec(second)?,
+                description: r.vec(description)?,
+                padding: r.padding(),
+            })
         })
     }
 
     /// Encodes the payload of 1107 Folder Access List.
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let mut out = Vec::new();
-        encode_counted(&mut out, list, |item| {
-            let mut entry = vec![0; Self::HEADER_LEN];
-            entry[0..4].copy_from_slice(&item.flags.to_be_bytes());
-            entry[4..8].copy_from_slice(&item.icon.to_be_bytes());
-            entry[8..0x10].copy_from_slice(&item.ignored_08);
-            entry[0x10] = item.ignored_10;
-            entry[0x11] = len_u8(&item.name, "item name")?;
-            entry[0x12] = len_u8(&item.second, "second string")?;
-            entry[0x13] = len_u8(&item.description, "description")?;
+        let mut w = Writer::new();
+        w.counted(list, "folder access list", |w, item| {
+            w.u32(item.flags)
+                .u32(item.icon)
+                .bytes(&item.ignored_08)
+                .u8(item.ignored_10)
+                .u8(len_u8(&item.name, "item name")?)
+                .u8(len_u8(&item.second, "second string")?)
+                .u8(len_u8(&item.description, "description")?)
+                .at(Self::HEADER_LEN);
             for s in [&item.name, &item.second, &item.description, &item.padding] {
-                entry.extend_from_slice(s);
+                w.bytes(s);
             }
-            Ok(entry)
+            Ok(())
         })?;
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -1325,53 +1405,64 @@ impl FolderAccess {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [0xad, 0xae, 0xaf, 0xb1].map(|at| usize::from(buf[at]));
-        let ([name, owner, description, current_name], end) = strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let ignored_00 = r.u32()?;
+        let flags = r.u32()?;
+        let icon = r.u32()?;
+        let rule = r.u32()?;
+        let mut class_rules = [0; 32];
+        for class_rule in &mut class_rules {
+            *class_rule = r.u32()?;
+        }
+        let ignored_90 = r.at(0x90).array()?;
+        let [name, owner, description] = r.at(0xad).array::<3>()?.map(usize::from);
+        let ignored_b0 = r.u8()?;
+        let current_name = usize::from(r.u8()?);
+        let ignored_b2 = r.array()?;
+        r.at(Self::HEADER_LEN);
         Ok(Self {
-            ignored_00: u32_at(buf, 0),
-            flags: u32_at(buf, 4),
-            icon: u32_at(buf, 8),
-            rule: u32_at(buf, 0x0c),
-            class_rules: std::array::from_fn(|i| u32_at(buf, 0x10 + 4 * i)),
-            ignored_90: buf[0x90..0xad].try_into().expect("29 bytes"),
-            ignored_b0: buf[0xb0],
-            ignored_b2: buf[0xb2..0xb8].try_into().expect("6 bytes"),
-            name,
-            owner,
-            description,
-            current_name,
-            padding: buf[end..].to_vec(),
+            ignored_00,
+            flags,
+            icon,
+            rule,
+            class_rules,
+            ignored_90,
+            ignored_b0,
+            ignored_b2,
+            name: r.vec(name)?,
+            owner: r.vec(owner)?,
+            description: r.vec(description)?,
+            current_name: r.vec(current_name)?,
+            padding: r.rest().to_vec(),
         })
     }
 
     /// Encodes the payload, padded to 4 with zeros past the stored padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.ignored_00.to_be_bytes());
-        out[4..8].copy_from_slice(&self.flags.to_be_bytes());
-        out[8..0x0c].copy_from_slice(&self.icon.to_be_bytes());
-        out[0x0c..0x10].copy_from_slice(&self.rule.to_be_bytes());
-        for (i, rule) in self.class_rules.iter().enumerate() {
-            out[0x10 + 4 * i..0x14 + 4 * i].copy_from_slice(&rule.to_be_bytes());
+        let mut w = Writer::new();
+        w.u32(self.ignored_00)
+            .u32(self.flags)
+            .u32(self.icon)
+            .u32(self.rule);
+        for &rule in &self.class_rules {
+            w.u32(rule);
         }
-        out[0x90..0xad].copy_from_slice(&self.ignored_90);
-        out[0xad] = len_u8(&self.name, "item name")?;
-        out[0xae] = len_u8(&self.owner, "owner login")?;
-        out[0xaf] = len_u8(&self.description, "description")?;
-        out[0xb0] = self.ignored_b0;
-        out[0xb1] = len_u8(&self.current_name, "current name")?;
-        out[0xb2..0xb8].copy_from_slice(&self.ignored_b2);
-        for s in [
-            &self.name,
-            &self.owner,
-            &self.description,
-            &self.current_name,
-            &self.padding,
-        ] {
-            out.extend_from_slice(s);
-        }
-        out.resize(pad4(out.len()), 0);
-        Ok(out)
+        Ok(w.at(0x90)
+            .bytes(&self.ignored_90)
+            .u8(len_u8(&self.name, "item name")?)
+            .u8(len_u8(&self.owner, "owner login")?)
+            .u8(len_u8(&self.description, "description")?)
+            .u8(self.ignored_b0)
+            .u8(len_u8(&self.current_name, "current name")?)
+            .bytes(&self.ignored_b2)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.name)
+            .bytes(&self.owner)
+            .bytes(&self.description)
+            .bytes(&self.current_name)
+            .bytes(&self.padding)
+            .pad4()
+            .finish())
     }
 }

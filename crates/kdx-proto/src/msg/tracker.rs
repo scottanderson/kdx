@@ -7,10 +7,8 @@
 use std::net::{Ipv4Addr, SocketAddrV4};
 
 use super::server_info::ServerGreeting;
-use super::{
-    decode_counted, encode_counted, len_u8, need, pad4, padding, strings, u16_at, u32_at, u64_at,
-    DecodeError, EncodeError,
-};
+use super::{DecodeError, EncodeError};
+use crate::wire::{len_u8, Reader, Writer};
 use crate::AccountKey;
 
 /// An entry of 701 Tracker Group List.
@@ -34,37 +32,36 @@ impl GroupListEntry {
 
     /// Decodes the payload of 701 Tracker Group List.
     pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
-        decode_counted(buf, 0, |entry| {
-            need(entry, Self::HEADER_LEN)?;
-            let lens = [usize::from(entry[6]), usize::from(entry[7])];
-            let ([name, description], end) = strings(entry, Self::HEADER_LEN, lens)?;
-            let (padding, padded) = padding(entry, end);
-            let group = Self {
-                servers: u16_at(entry, 0),
-                value_02: u32_at(entry, 2),
-                name,
-                description,
-                padding,
-            };
-            Ok((group, padded))
+        Reader::new(buf).counted(|r| {
+            r.need(Self::HEADER_LEN)?;
+            let servers = r.u16()?;
+            let value_02 = r.u32()?;
+            let name_len = r.u8()?;
+            let description_len = r.u8()?;
+            Ok(Self {
+                servers,
+                value_02,
+                name: r.vec(usize::from(name_len))?,
+                description: r.vec(usize::from(description_len))?,
+                padding: r.padding(),
+            })
         })
     }
 
     /// Encodes the payload of 701 Tracker Group List.
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let mut out = Vec::new();
-        encode_counted(&mut out, list, |group| {
-            let mut out = vec![0; Self::HEADER_LEN];
-            out[0..2].copy_from_slice(&group.servers.to_be_bytes());
-            out[2..6].copy_from_slice(&group.value_02.to_be_bytes());
-            out[6] = len_u8(&group.name, "group name")?;
-            out[7] = len_u8(&group.description, "group description")?;
-            out.extend_from_slice(&group.name);
-            out.extend_from_slice(&group.description);
-            out.extend_from_slice(&group.padding);
-            Ok(out)
+        let mut w = Writer::new();
+        w.counted(list, "group list", |w, group| {
+            w.u16(group.servers)
+                .u32(group.value_02)
+                .u8(len_u8(&group.name, "group name")?)
+                .u8(len_u8(&group.description, "group description")?)
+                .bytes(&group.name)
+                .bytes(&group.description)
+                .bytes(&group.padding);
+            Ok(())
         })?;
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -85,23 +82,26 @@ impl GetServerList {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let ([group], _) = strings(buf, Self::HEADER_LEN, [usize::from(buf[2])])?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let ignored_00 = r.array()?;
+        let group_len = r.u8()?;
+        let ignored_03 = r.u8()?;
         Ok(Self {
-            ignored_00: buf[..2].try_into().expect("2 bytes"),
-            ignored_03: buf[3],
-            group,
+            ignored_00,
+            ignored_03,
+            group: r.vec(usize::from(group_len))?,
         })
     }
 
     /// Encodes the payload, without padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..2].copy_from_slice(&self.ignored_00);
-        out[2] = len_u8(&self.group, "group name")?;
-        out[3] = self.ignored_03;
-        out.extend_from_slice(&self.group);
-        Ok(out)
+        Ok(Writer::new()
+            .bytes(&self.ignored_00)
+            .u8(len_u8(&self.group, "group name")?)
+            .u8(self.ignored_03)
+            .bytes(&self.group)
+            .finish())
     }
 }
 
@@ -148,57 +148,60 @@ impl ServerListEntry {
         if buf.is_empty() {
             return Ok(Vec::new());
         }
-        decode_counted(buf, 0, |entry| {
-            need(entry, Self::HEADER_LEN)?;
-            if entry[0x18] != Self::ADDR_LEN {
+        Reader::new(buf).counted(|r| {
+            r.need(Self::HEADER_LEN)?;
+            let first_seen = r.u64()?;
+            let ignored_08 = r.array()?;
+            let flags = r.at(0x0e).u16()?;
+            let users = r.u16()?;
+            let ignored_12 = r.array()?;
+            if r.at(0x18).u8()? != Self::ADDR_LEN {
                 return Err(DecodeError::Invalid("tracker server address length"));
             }
-            let lens = [6, entry[0x19], entry[0x1a], entry[0x1b]].map(usize::from);
-            let ([addr, name, description, extra], end) = strings(entry, Self::HEADER_LEN, lens)?;
-            let (padding, padded) = padding(entry, end);
-            let server = Self {
-                first_seen: u64_at(entry, 0),
-                ignored_08: entry[8..0x0e].try_into().expect("6 bytes"),
-                flags: u16_at(entry, 0x0e),
-                users: u16_at(entry, 0x10),
-                ignored_12: entry[0x12..0x18].try_into().expect("6 bytes"),
-                address: Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]),
-                port: u16_at(&addr, 4),
-                name,
-                description,
-                extra,
-                padding,
-            };
-            Ok((server, padded))
+            let [name_len, description_len, extra_len] = r.array::<3>()?.map(usize::from);
+            let address = Ipv4Addr::from(r.at(Self::HEADER_LEN).array::<4>()?);
+            Ok(Self {
+                first_seen,
+                ignored_08,
+                flags,
+                users,
+                ignored_12,
+                address,
+                port: r.u16()?,
+                name: r.vec(name_len)?,
+                description: r.vec(description_len)?,
+                extra: r.vec(extra_len)?,
+                padding: r.padding(),
+            })
         })
     }
 
     /// Encodes the payload of 703 Tracker Server List, which is empty for no servers.
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let mut out = Vec::new();
+        let mut w = Writer::new();
         if list.is_empty() {
-            return Ok(out);
+            return Ok(w.finish());
         }
-        encode_counted(&mut out, list, |server| {
-            let mut out = vec![0; Self::HEADER_LEN];
-            out[0..8].copy_from_slice(&server.first_seen.to_be_bytes());
-            out[8..0x0e].copy_from_slice(&server.ignored_08);
-            out[0x0e..0x10].copy_from_slice(&server.flags.to_be_bytes());
-            out[0x10..0x12].copy_from_slice(&server.users.to_be_bytes());
-            out[0x12..0x18].copy_from_slice(&server.ignored_12);
-            out[0x18] = Self::ADDR_LEN;
-            out[0x19] = len_u8(&server.name, "server name")?;
-            out[0x1a] = len_u8(&server.description, "server description")?;
-            out[0x1b] = len_u8(&server.extra, "server extra")?;
-            out.extend_from_slice(&server.address.octets());
-            out.extend_from_slice(&server.port.to_be_bytes());
-            out.extend_from_slice(&server.name);
-            out.extend_from_slice(&server.description);
-            out.extend_from_slice(&server.extra);
-            out.extend_from_slice(&server.padding);
-            Ok(out)
+        w.counted(list, "server list", |w, server| {
+            w.u64(server.first_seen)
+                .bytes(&server.ignored_08)
+                .u16(server.flags)
+                .u16(server.users)
+                .bytes(&server.ignored_12)
+                .u8(Self::ADDR_LEN)
+                .u8(len_u8(&server.name, "server name")?)
+                .u8(len_u8(&server.description, "server description")?)
+                .u8(len_u8(&server.extra, "server extra")?)
+                .at(Self::HEADER_LEN)
+                .bytes(&server.address.octets())
+                .u16(server.port)
+                .bytes(&server.name)
+                .bytes(&server.description)
+                .bytes(&server.extra)
+                .bytes(&server.padding);
+            Ok(())
         })?;
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -229,31 +232,32 @@ impl TrackerStats {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            start_time: u64_at(buf, 0),
-            connections_accepted: u64_at(buf, 8),
-            datagrams_received: u64_at(buf, 0x10),
-            ignored_18: buf[0x18..0x20].try_into().expect("8 bytes"),
-            hours: u32_at(buf, 0x20),
-            connections: u32_at(buf, 0x24),
-            servers: u32_at(buf, 0x28),
-            ignored_2c: buf[0x2c..Self::LEN].try_into().expect("12 bytes"),
+            start_time: r.u64()?,
+            connections_accepted: r.u64()?,
+            datagrams_received: r.u64()?,
+            ignored_18: r.array()?,
+            hours: r.u32()?,
+            connections: r.u32()?,
+            servers: r.u32()?,
+            ignored_2c: r.array()?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = vec![0; Self::LEN];
-        out[0..8].copy_from_slice(&self.start_time.to_be_bytes());
-        out[8..0x10].copy_from_slice(&self.connections_accepted.to_be_bytes());
-        out[0x10..0x18].copy_from_slice(&self.datagrams_received.to_be_bytes());
-        out[0x18..0x20].copy_from_slice(&self.ignored_18);
-        out[0x20..0x24].copy_from_slice(&self.hours.to_be_bytes());
-        out[0x24..0x28].copy_from_slice(&self.connections.to_be_bytes());
-        out[0x28..0x2c].copy_from_slice(&self.servers.to_be_bytes());
-        out[0x2c..].copy_from_slice(&self.ignored_2c);
-        out
+        Writer::with_capacity(Self::LEN)
+            .u64(self.start_time)
+            .u64(self.connections_accepted)
+            .u64(self.datagrams_received)
+            .bytes(&self.ignored_18)
+            .u32(self.hours)
+            .u32(self.connections)
+            .u32(self.servers)
+            .bytes(&self.ignored_2c)
+            .finish()
     }
 }
 
@@ -312,53 +316,60 @@ impl TrackerSettings {
 
     /// Decodes the blob.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        if buf[..4] != Self::PROTOCOL || buf[4..8] != Self::SUB_PROTOCOL {
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        if r.array()? != Self::PROTOCOL || r.array()? != Self::SUB_PROTOCOL {
             return Err(DecodeError::Invalid("tracker settings protocol"));
         }
+        let version = r.u16()?;
+        let ignored = r.array()?;
+        r.at(Self::TABLE_AT);
         let mut sections: [Option<Vec<u8>>; Self::SECTIONS] = Default::default();
-        for (i, section) in sections.iter_mut().enumerate() {
-            let at = Self::TABLE_AT + 8 * i;
-            let offset = u32_at(buf, at) as usize;
-            let len = u32_at(buf, at + 4) as usize;
+        for section in &mut sections {
+            let offset = r.len32()?;
+            let len = r.len32()?;
             if offset == 0 && len == 0 {
                 continue;
             }
             if offset < Self::HEADER_LEN {
                 return Err(DecodeError::Invalid("tracker settings section offset"));
             }
-            need(buf, offset + len)?;
-            *section = Some(buf[offset..offset + len].to_vec());
+            let mut at = Reader::new(buf);
+            at.seek(offset)?;
+            *section = Some(at.vec(len)?);
         }
         Ok(Self {
-            version: u16_at(buf, 8),
-            ignored: buf[0x0a..Self::TABLE_AT].try_into().expect("2 bytes"),
-            present: buf[Self::PRESENT_AT..Self::HEADER_LEN]
-                .try_into()
-                .expect("12 bytes"),
+            version,
+            ignored,
+            present: r.at(Self::PRESENT_AT).array()?,
             sections,
         })
     }
 
     /// Encodes the blob, with the sections back to back in the order the programs use.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..4].copy_from_slice(&Self::PROTOCOL);
-        out[4..8].copy_from_slice(&Self::SUB_PROTOCOL);
-        out[8..0x0a].copy_from_slice(&self.version.to_be_bytes());
-        out[0x0a..Self::TABLE_AT].copy_from_slice(&self.ignored);
-        out[Self::PRESENT_AT..].copy_from_slice(&self.present);
+        let mut w = Writer::new();
+        w.bytes(&Self::PROTOCOL)
+            .bytes(&Self::SUB_PROTOCOL)
+            .u16(self.version)
+            .bytes(&self.ignored)
+            .at(Self::TABLE_AT)
+            .zeros(8 * Self::SECTIONS)
+            .at(Self::PRESENT_AT)
+            .bytes(&self.present)
+            .at(Self::HEADER_LEN);
         for i in Self::LAYOUT {
-            let Some(section) = &self.sections[i] else {
+            let Some(Some(section)) = self.sections.get(i) else {
                 continue;
             };
-            let at = Self::TABLE_AT + 8 * i;
-            let offset = out.len() as u32;
-            out[at..at + 4].copy_from_slice(&offset.to_be_bytes());
-            out[at + 4..at + 8].copy_from_slice(&(section.len() as u32).to_be_bytes());
-            out.extend_from_slice(section);
+            let entry = Self::TABLE_AT.saturating_add(i.saturating_mul(8));
+            let [offset, len] =
+                [w.len(), section.len()].map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+            w.put(entry, &offset.to_be_bytes())
+                .put(entry.saturating_add(4), &len.to_be_bytes())
+                .bytes(section);
         }
-        out
+        w.finish()
     }
 
     /// The bytes of section `index` if the tracker would read it: present is 1 and size not 0.
@@ -367,8 +378,8 @@ impl TrackerSettings {
     ///
     /// If `index` is not below [`Self::SECTIONS`].
     pub fn section(&self, index: usize) -> Option<&[u8]> {
-        let section = self.sections[index].as_deref()?;
-        (self.present[index] == 1 && !section.is_empty()).then_some(section)
+        let section = self.sections.get(index)?.as_deref()?;
+        (self.present.get(index) == Some(&1) && !section.is_empty()).then_some(section)
     }
 
     /// Sets section `index` and marks it present.
@@ -377,8 +388,12 @@ impl TrackerSettings {
     ///
     /// If `index` is not below [`Self::SECTIONS`].
     pub fn set_section(&mut self, index: usize, bytes: Vec<u8>) {
-        self.sections[index] = Some(bytes);
-        self.present[index] = 1;
+        if let (Some(section), Some(present)) =
+            (self.sections.get_mut(index), self.present.get_mut(index))
+        {
+            *section = Some(bytes);
+            *present = 1;
+        }
     }
 
     /// The general section.
@@ -445,42 +460,54 @@ impl GeneralSettings {
 
     /// Decodes the section.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [usize::from(buf[0x46]), usize::from(buf[0x47])];
-        let ([name, description], end) = strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let limits = [r.u16()?, r.u16()?, r.u16()?, r.u16()?];
+        let ignored_08 = r.array()?;
+        let flags = r.at(0x20).u32()?;
+        let tracker_port = r.u32()?;
+        let ignored_28 = r.array()?;
+        let server_id = r.at(0x2c).array()?;
+        let ignored_38 = r.at(0x38).array()?;
+        let name_len = r.at(0x46).u8()?;
+        let description_len = r.u8()?;
+        r.seek(Self::HEADER_LEN)?;
         Ok(Self {
-            limits: std::array::from_fn(|i| u16_at(buf, 2 * i)),
-            ignored_08: buf[8..0x20].try_into().expect("24 bytes"),
-            flags: u32_at(buf, 0x20),
-            tracker_port: u32_at(buf, 0x24),
-            ignored_28: buf[0x28..0x2c].try_into().expect("4 bytes"),
-            server_id: buf[0x2c..0x38].try_into().expect("12 bytes"),
-            ignored_38: buf[0x38..0x46].try_into().expect("14 bytes"),
-            name,
-            description,
-            padding: buf[end..].to_vec(),
+            limits,
+            ignored_08,
+            flags,
+            tracker_port,
+            ignored_28,
+            server_id,
+            ignored_38,
+            name: r.vec(usize::from(name_len))?,
+            description: r.vec(usize::from(description_len))?,
+            padding: r.rest().to_vec(),
         })
     }
 
     /// Encodes the section, padded to 4 with zeros past the stored padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        for (i, limit) in self.limits.iter().enumerate() {
-            out[2 * i..2 * i + 2].copy_from_slice(&limit.to_be_bytes());
+        let mut w = Writer::new();
+        for &limit in &self.limits {
+            w.u16(limit);
         }
-        out[8..0x20].copy_from_slice(&self.ignored_08);
-        out[0x20..0x24].copy_from_slice(&self.flags.to_be_bytes());
-        out[0x24..0x28].copy_from_slice(&self.tracker_port.to_be_bytes());
-        out[0x28..0x2c].copy_from_slice(&self.ignored_28);
-        out[0x2c..0x38].copy_from_slice(&self.server_id);
-        out[0x38..0x46].copy_from_slice(&self.ignored_38);
-        out[0x46] = len_u8(&self.name, "tracker name")?;
-        out[0x47] = len_u8(&self.description, "tracker description")?;
-        out.extend_from_slice(&self.name);
-        out.extend_from_slice(&self.description);
-        out.extend_from_slice(&self.padding);
-        out.resize(pad4(out.len()), 0);
-        Ok(out)
+        Ok(w.bytes(&self.ignored_08)
+            .at(0x20)
+            .u32(self.flags)
+            .u32(self.tracker_port)
+            .bytes(&self.ignored_28)
+            .bytes(&self.server_id)
+            .bytes(&self.ignored_38)
+            .at(0x46)
+            .u8(len_u8(&self.name, "tracker name")?)
+            .u8(len_u8(&self.description, "tracker description")?)
+            .zeros_to(Self::HEADER_LEN)
+            .bytes(&self.name)
+            .bytes(&self.description)
+            .bytes(&self.padding)
+            .pad4()
+            .finish())
     }
 }
 
@@ -512,49 +539,51 @@ impl SettingsGroup {
     pub const HEADER_LEN: usize = 0x1c;
 
     /// Decodes a groups section: records back to back, each padded to 4.
-    pub fn decode_list(mut buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
-        let mut list = Vec::new();
-        while !buf.is_empty() {
-            need(buf, Self::HEADER_LEN)?;
-            let lens = [usize::from(buf[0x18]), usize::from(buf[0x19])];
-            let ([name, description], end) = strings(buf, Self::HEADER_LEN, lens)?;
-            let (padding, padded) = padding(buf, end);
-            list.push(Self {
-                ignored_00: buf[..0x0c].try_into().expect("12 bytes"),
-                flags: u32_at(buf, 0x0c),
-                value_10: u16_at(buf, 0x10),
-                value_12: u16_at(buf, 0x12),
-                ignored_14: buf[0x14..0x18].try_into().expect("4 bytes"),
-                ignored_1a: buf[0x1a..0x1c].try_into().expect("2 bytes"),
-                name,
-                description,
-                padding,
-            });
-            buf = &buf[padded..];
-        }
-        Ok(list)
+    pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
+        Reader::new(buf).uncounted(|r| {
+            r.need(Self::HEADER_LEN)?;
+            let ignored_00 = r.array()?;
+            let flags = r.at(0x0c).u32()?;
+            let value_10 = r.u16()?;
+            let value_12 = r.u16()?;
+            let ignored_14 = r.array()?;
+            let name_len = r.at(0x18).u8()?;
+            let description_len = r.u8()?;
+            let ignored_1a = r.array()?;
+            r.at(Self::HEADER_LEN);
+            Ok(Self {
+                ignored_00,
+                flags,
+                value_10,
+                value_12,
+                ignored_14,
+                ignored_1a,
+                name: r.vec(usize::from(name_len))?,
+                description: r.vec(usize::from(description_len))?,
+                padding: r.padding(),
+            })
+        })
     }
 
     /// Encodes a groups section.
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let mut out = Vec::new();
-        for group in list {
-            let mut fixed = [0; Self::HEADER_LEN];
-            fixed[..0x0c].copy_from_slice(&group.ignored_00);
-            fixed[0x0c..0x10].copy_from_slice(&group.flags.to_be_bytes());
-            fixed[0x10..0x12].copy_from_slice(&group.value_10.to_be_bytes());
-            fixed[0x12..0x14].copy_from_slice(&group.value_12.to_be_bytes());
-            fixed[0x14..0x18].copy_from_slice(&group.ignored_14);
-            fixed[0x18] = len_u8(&group.name, "group name")?;
-            fixed[0x19] = len_u8(&group.description, "group description")?;
-            fixed[0x1a..0x1c].copy_from_slice(&group.ignored_1a);
-            out.extend_from_slice(&fixed);
-            out.extend_from_slice(&group.name);
-            out.extend_from_slice(&group.description);
-            out.extend_from_slice(&group.padding);
-            out.resize(pad4(out.len()), 0);
-        }
-        Ok(out)
+        let mut w = Writer::new();
+        w.uncounted(list, |w, group| {
+            w.bytes(&group.ignored_00)
+                .u32(group.flags)
+                .u16(group.value_10)
+                .u16(group.value_12)
+                .bytes(&group.ignored_14)
+                .u8(len_u8(&group.name, "group name")?)
+                .u8(len_u8(&group.description, "group description")?)
+                .bytes(&group.ignored_1a)
+                .at(Self::HEADER_LEN)
+                .bytes(&group.name)
+                .bytes(&group.description)
+                .bytes(&group.padding);
+            Ok(())
+        })?;
+        Ok(w.finish())
     }
 }
 
@@ -598,37 +627,49 @@ impl AdminSettings {
 
     /// Decodes the section.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let ([login], end) = strings(buf, Self::HEADER_LEN, [usize::from(buf[0x90])])?;
-        let key = (buf[7] & Self::KEY_PRESENT != 0)
-            .then(|| AccountKey(buf[8..0x28].try_into().expect("32 bytes")));
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let ignored_00 = r.array()?;
+        let flags = r.u8()?;
+        let key = r.array()?;
+        let ignored_28 = r.at(0x28).array()?;
+        let login_len = r.at(0x90).u8()?;
+        let ignored_91 = r.array()?;
+        r.at(Self::HEADER_LEN);
         Ok(Self {
-            ignored_00: buf[..7].try_into().expect("7 bytes"),
-            flags_07: buf[7] & !Self::KEY_PRESENT,
-            key,
-            ignored_28: buf[0x28..0x90].try_into().expect("104 bytes"),
-            ignored_91: buf[0x91..0x94].try_into().expect("3 bytes"),
-            login,
-            padding: buf[end..].to_vec(),
+            ignored_00,
+            flags_07: flags & !Self::KEY_PRESENT,
+            key: (flags & Self::KEY_PRESENT != 0).then_some(AccountKey(key)),
+            ignored_28,
+            ignored_91,
+            login: r.vec(usize::from(login_len))?,
+            padding: r.rest().to_vec(),
         })
     }
 
     /// Encodes the section, padded to 4 with zeros past the stored padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..7].copy_from_slice(&self.ignored_00);
-        out[7] = self.flags_07 & !Self::KEY_PRESENT;
-        if let Some(key) = &self.key {
-            out[7] |= Self::KEY_PRESENT;
-            out[8..0x28].copy_from_slice(&key.0);
-        }
-        out[0x28..0x90].copy_from_slice(&self.ignored_28);
-        out[0x90] = len_u8(&self.login, "admin login")?;
-        out[0x91..0x94].copy_from_slice(&self.ignored_91);
-        out.extend_from_slice(&self.login);
-        out.extend_from_slice(&self.padding);
-        out.resize(pad4(out.len()), 0);
-        Ok(out)
+        let key_flag = if self.key.is_some() {
+            Self::KEY_PRESENT
+        } else {
+            0
+        };
+        let mut w = Writer::new();
+        w.bytes(&self.ignored_00)
+            .u8(self.flags_07 & !Self::KEY_PRESENT | key_flag);
+        match &self.key {
+            Some(key) => w.bytes(&key.0),
+            None => w.zeros(0x20),
+        };
+        Ok(w.at(0x28)
+            .bytes(&self.ignored_28)
+            .u8(len_u8(&self.login, "admin login")?)
+            .bytes(&self.ignored_91)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.login)
+            .bytes(&self.padding)
+            .pad4()
+            .finish())
     }
 }
 

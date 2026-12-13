@@ -1,8 +1,7 @@
 //! News: 600 to 614, from Create Newsgroup to News Message Deleted.
 
-use super::{
-    len_u8, need, pad4, padding, strings, u16_at, u32_at, u64_at, DecodeError, EncodeError,
-};
+use super::{DecodeError, EncodeError};
+use crate::wire::{len_u16, len_u32, len_u8, Reader, Writer};
 
 /// An entry of 606 Newsgroup List.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -31,49 +30,56 @@ impl NewsgroupEntry {
 
     /// Decodes the payload of 606 Newsgroup List.
     pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
-        let count = list_count(buf)?;
-        let mut at = 4;
+        let mut list_reader = Reader::new(buf);
+        let count = list_reader.len32()?;
+        let mut rest = list_reader.rest();
         let mut list = Vec::with_capacity(count.min(buf.len()));
         for _ in 0..count {
-            let entry = &buf[at..];
-            need(entry, Self::HEADER_LEN)?;
-            let lens = [usize::from(entry[0x16]), usize::from(entry[0x17])];
-            let ([name, description], end) = strings(entry, Self::HEADER_LEN, lens)?;
-            let (padding, padded) = padding(entry, end);
+            let mut r = Reader::new(rest);
+            r.need(Self::HEADER_LEN)?;
+            let time = r.u64()?;
+            let group_id = r.at(8).u32()?;
+            let ignored_0c = r.at(0x0c).array()?;
+            let message_count = r.at(0x10).u16()?;
+            let ignored_12 = r.at(0x12).array()?;
+            let name_len = r.at(0x16).u8()?;
+            let description_len = r.u8()?;
+            r.at(Self::HEADER_LEN);
             list.push(Self {
-                time: u64_at(entry, 0),
-                group_id: u32_at(entry, 8),
-                ignored_0c: entry[0x0c..0x10].try_into().expect("4 bytes"),
-                message_count: u16_at(entry, 0x10),
-                ignored_12: entry[0x12..0x16].try_into().expect("4 bytes"),
-                name,
-                description,
-                padding,
+                time,
+                group_id,
+                ignored_0c,
+                message_count,
+                ignored_12,
+                name: r.vec(usize::from(name_len))?,
+                description: r.vec(usize::from(description_len))?,
+                padding: r.padding(),
             });
-            at += padded;
+            rest = r.rest();
         }
         Ok(list)
     }
 
     /// Encodes the payload of 606 Newsgroup List.
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let mut out = encode_count(list.len())?;
+        let mut w = Writer::new();
+        w.u32(len_u32(list.len(), "list")?);
         for entry in list {
-            let mut fixed = [0; Self::HEADER_LEN];
-            fixed[0..8].copy_from_slice(&entry.time.to_be_bytes());
-            fixed[8..0x0c].copy_from_slice(&entry.group_id.to_be_bytes());
-            fixed[0x0c..0x10].copy_from_slice(&entry.ignored_0c);
-            fixed[0x10..0x12].copy_from_slice(&entry.message_count.to_be_bytes());
-            fixed[0x12..0x16].copy_from_slice(&entry.ignored_12);
-            fixed[0x16] = len_u8(&entry.name, "newsgroup name")?;
-            fixed[0x17] = len_u8(&entry.description, "newsgroup description")?;
-            out.extend_from_slice(&fixed);
-            out.extend_from_slice(&entry.name);
-            out.extend_from_slice(&entry.description);
-            out.extend_from_slice(&entry.padding);
-            out.resize(pad4(out.len()), 0);
+            let start = w.len();
+            w.u64(entry.time)
+                .u32(entry.group_id)
+                .bytes(&entry.ignored_0c)
+                .u16(entry.message_count)
+                .bytes(&entry.ignored_12)
+                .u8(len_u8(&entry.name, "newsgroup name")?)
+                .u8(len_u8(&entry.description, "newsgroup description")?)
+                .at(start.saturating_add(Self::HEADER_LEN))
+                .bytes(&entry.name)
+                .bytes(&entry.description)
+                .bytes(&entry.padding)
+                .pad4();
         }
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -114,45 +120,63 @@ impl NewsgroupInfo {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [usize::from(buf[0x3c]), usize::from(buf[0x3d])];
-        let ([name, description], _) = strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let group_id = r.u32()?;
+        let ignored_04 = r.array()?;
+        let time = r.at(0x10).u64()?;
+        let read_classes = r.at(0x18).u32()?;
+        let post_classes = r.at(0x1c).u32()?;
+        let ignored_20 = r.at(0x20).array()?;
+        let ignored_24 = r.at(0x24).array()?;
+        let message_count = r.at(0x30).u16()?;
+        let size_limit_kib = r.at(0x32).u16()?;
+        let ignored_34 = r.at(0x34).array()?;
+        let name_len = r.at(0x3c).u8()?;
+        let description_len = r.u8()?;
+        let ignored_3e = r.at(0x3e).array()?;
+        r.at(Self::HEADER_LEN);
         Ok(Self {
-            group_id: u32_at(buf, 0),
-            ignored_04: buf[4..0x10].try_into().expect("12 bytes"),
-            time: u64_at(buf, 0x10),
-            read_classes: u32_at(buf, 0x18),
-            post_classes: u32_at(buf, 0x1c),
-            ignored_20: buf[0x20..0x24].try_into().expect("4 bytes"),
-            ignored_24: buf[0x24..0x30].try_into().expect("12 bytes"),
-            message_count: u16_at(buf, 0x30),
-            size_limit_kib: u16_at(buf, 0x32),
-            ignored_34: buf[0x34..0x3c].try_into().expect("8 bytes"),
-            ignored_3e: buf[0x3e..0x40].try_into().expect("2 bytes"),
-            name,
-            description,
+            group_id,
+            ignored_04,
+            time,
+            read_classes,
+            post_classes,
+            ignored_20,
+            ignored_24,
+            message_count,
+            size_limit_kib,
+            ignored_34,
+            ignored_3e,
+            name: r.vec(usize::from(name_len))?,
+            description: r.vec(usize::from(description_len))?,
         })
     }
 
     /// Encodes the payload, without padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.group_id.to_be_bytes());
-        out[4..0x10].copy_from_slice(&self.ignored_04);
-        out[0x10..0x18].copy_from_slice(&self.time.to_be_bytes());
-        out[0x18..0x1c].copy_from_slice(&self.read_classes.to_be_bytes());
-        out[0x1c..0x20].copy_from_slice(&self.post_classes.to_be_bytes());
-        out[0x20..0x24].copy_from_slice(&self.ignored_20);
-        out[0x24..0x30].copy_from_slice(&self.ignored_24);
-        out[0x30..0x32].copy_from_slice(&self.message_count.to_be_bytes());
-        out[0x32..0x34].copy_from_slice(&self.size_limit_kib.to_be_bytes());
-        out[0x34..0x3c].copy_from_slice(&self.ignored_34);
-        out[0x3c] = len_u8(&self.name, "newsgroup name")?;
-        out[0x3d] = len_u8(&self.description, "newsgroup description")?;
-        out[0x3e..0x40].copy_from_slice(&self.ignored_3e);
-        out.extend_from_slice(&self.name);
-        out.extend_from_slice(&self.description);
-        Ok(out)
+        Ok(Writer::new()
+            .u32(self.group_id)
+            .bytes(&self.ignored_04)
+            .at(0x10)
+            .u64(self.time)
+            .u32(self.read_classes)
+            .u32(self.post_classes)
+            .at(0x20)
+            .bytes(&self.ignored_20)
+            .bytes(&self.ignored_24)
+            .at(0x30)
+            .u16(self.message_count)
+            .u16(self.size_limit_kib)
+            .bytes(&self.ignored_34)
+            .at(0x3c)
+            .u8(len_u8(&self.name, "newsgroup name")?)
+            .u8(len_u8(&self.description, "newsgroup description")?)
+            .bytes(&self.ignored_3e)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.name)
+            .bytes(&self.description)
+            .finish())
     }
 }
 
@@ -189,45 +213,51 @@ impl NewsMessage {
 
     /// Decodes one message with its padding to 4 and returns it with its length.
     pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [
-            usize::from(buf[0x1c]),
-            usize::from(buf[0x1d]),
-            usize::from(buf[0x1e]),
-            usize::from(u16_at(buf, 0x18)),
-        ];
-        let ([poster, login, subject, body], end) = strings(buf, Self::HEADER_LEN, lens)?;
-        let (padding, padded) = padding(buf, end);
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let time = r.u64()?;
+        let group_id = r.at(8).u32()?;
+        let message_id = r.at(0x0c).u32()?;
+        let ignored_10 = r.at(0x10).array()?;
+        let body_len = r.at(0x18).u16()?;
+        let ignored_1a = r.at(0x1a).array()?;
+        let poster_len = r.at(0x1c).u8()?;
+        let login_len = r.u8()?;
+        let subject_len = r.u8()?;
+        let ignored_1f = r.at(0x1f).u8()?;
+        r.at(Self::HEADER_LEN);
         let message = Self {
-            time: u64_at(buf, 0),
-            group_id: u32_at(buf, 8),
-            message_id: u32_at(buf, 0x0c),
-            ignored_10: buf[0x10..0x18].try_into().expect("8 bytes"),
-            ignored_1a: buf[0x1a..0x1c].try_into().expect("2 bytes"),
-            ignored_1f: buf[0x1f],
-            poster,
-            login,
-            subject,
-            body,
-            padding,
+            time,
+            group_id,
+            message_id,
+            ignored_10,
+            ignored_1a,
+            ignored_1f,
+            poster: r.vec(usize::from(poster_len))?,
+            login: r.vec(usize::from(login_len))?,
+            subject: r.vec(usize::from(subject_len))?,
+            body: r.vec(usize::from(body_len))?,
+            padding: r.padding(),
         };
-        Ok((message, padded))
+        Ok((message, r.pos()))
     }
 
     /// Encodes the message, padded to 4 with zeros past the stored padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let body_len = u16::try_from(self.body.len()).map_err(|_| EncodeError::TooLong("body"))?;
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..8].copy_from_slice(&self.time.to_be_bytes());
-        out[8..0x0c].copy_from_slice(&self.group_id.to_be_bytes());
-        out[0x0c..0x10].copy_from_slice(&self.message_id.to_be_bytes());
-        out[0x10..0x18].copy_from_slice(&self.ignored_10);
-        out[0x18..0x1a].copy_from_slice(&body_len.to_be_bytes());
-        out[0x1a..0x1c].copy_from_slice(&self.ignored_1a);
-        out[0x1c] = len_u8(&self.poster, "poster")?;
-        out[0x1d] = len_u8(&self.login, "login")?;
-        out[0x1e] = len_u8(&self.subject, "subject")?;
-        out[0x1f] = self.ignored_1f;
+        let mut w = Writer::new();
+        w.u64(self.time)
+            .u32(self.group_id)
+            .u32(self.message_id)
+            .at(0x10)
+            .bytes(&self.ignored_10)
+            .u16(len_u16(&self.body, "body")?)
+            .bytes(&self.ignored_1a)
+            .at(0x1c)
+            .u8(len_u8(&self.poster, "poster")?)
+            .u8(len_u8(&self.login, "login")?)
+            .u8(len_u8(&self.subject, "subject")?)
+            .u8(self.ignored_1f)
+            .at(Self::HEADER_LEN);
         for part in [
             &self.poster,
             &self.login,
@@ -235,10 +265,9 @@ impl NewsMessage {
             &self.body,
             &self.padding,
         ] {
-            out.extend_from_slice(part);
+            w.bytes(part);
         }
-        out.resize(pad4(out.len()), 0);
-        Ok(out)
+        Ok(w.pad4().finish())
     }
 }
 
@@ -268,44 +297,39 @@ impl NewsMessages {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let count = u32_at(buf, 0x0c) as usize;
-        let mut at = Self::HEADER_LEN;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let group_id = r.u32()?;
+        let permissions = r.at(4).u32()?;
+        let ignored = r.at(8).array()?;
+        let count = r.at(0x0c).len32()?;
+        let mut rest = r.at(Self::HEADER_LEN).rest();
         let mut messages = Vec::with_capacity(count.min(buf.len()));
         for _ in 0..count {
-            let (message, len) = NewsMessage::decode(&buf[at..])?;
+            let (message, len) = NewsMessage::decode(rest)?;
             messages.push(message);
-            at = (at + pad4(len)).min(buf.len());
+            rest = rest.get(len..).unwrap_or_default();
         }
         Ok(Self {
-            group_id: u32_at(buf, 0),
-            permissions: u32_at(buf, 4),
-            ignored: buf[8..0x0c].try_into().expect("4 bytes"),
+            group_id,
+            permissions,
+            ignored,
             messages,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = self.group_id.to_be_bytes().to_vec();
-        out.extend_from_slice(&self.permissions.to_be_bytes());
-        out.extend_from_slice(&self.ignored);
-        out.extend(encode_count(self.messages.len())?);
+        let mut w = Writer::new();
+        w.u32(self.group_id)
+            .u32(self.permissions)
+            .bytes(&self.ignored)
+            .u32(len_u32(self.messages.len(), "list")?);
         for message in &self.messages {
-            out.extend(message.encode()?);
+            w.bytes(&message.encode()?);
         }
-        Ok(out)
+        Ok(w.finish())
     }
-}
-
-fn list_count(buf: &[u8]) -> Result<usize, DecodeError> {
-    need(buf, 4)?;
-    Ok(u32_at(buf, 0) as usize)
-}
-
-fn encode_count(count: usize) -> Result<Vec<u8>, EncodeError> {
-    let count = u32::try_from(count).map_err(|_| EncodeError::TooLong("list"))?;
-    Ok(count.to_be_bytes().to_vec())
 }
 
 /// The request of 611 Post News Message.
@@ -331,32 +355,38 @@ impl PostNewsMessage {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [usize::from(buf[0x0e]), usize::from(u16_at(buf, 0x0c))];
-        let ([subject, body], end) = strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let group_id = r.u32()?;
+        let ignored_04 = r.at(4).array()?;
+        let body_len = r.at(0x0c).u16()?;
+        let subject_len = r.at(0x0e).u8()?;
+        let ignored_0f = r.at(0x0f).u8()?;
+        r.at(Self::HEADER_LEN);
         Ok(Self {
-            group_id: u32_at(buf, 0),
-            ignored_04: buf[4..0x0c].try_into().expect("8 bytes"),
-            ignored_0f: buf[0x0f],
-            subject,
-            body,
-            rest: buf[end..].to_vec(),
+            group_id,
+            ignored_04,
+            ignored_0f,
+            subject: r.vec(usize::from(subject_len))?,
+            body: r.vec(usize::from(body_len))?,
+            rest: r.rest().to_vec(),
         })
     }
 
     /// Encodes the payload, unpadded unless [`Self::rest`] holds padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let body_len = u16::try_from(self.body.len()).map_err(|_| EncodeError::TooLong("body"))?;
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.group_id.to_be_bytes());
-        out[4..0x0c].copy_from_slice(&self.ignored_04);
-        out[0x0c..0x0e].copy_from_slice(&body_len.to_be_bytes());
-        out[0x0e] = len_u8(&self.subject, "subject")?;
-        out[0x0f] = self.ignored_0f;
-        out.extend_from_slice(&self.subject);
-        out.extend_from_slice(&self.body);
-        out.extend_from_slice(&self.rest);
-        Ok(out)
+        Ok(Writer::new()
+            .u32(self.group_id)
+            .bytes(&self.ignored_04)
+            .at(0x0c)
+            .u16(len_u16(&self.body, "body")?)
+            .u8(len_u8(&self.subject, "subject")?)
+            .u8(self.ignored_0f)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.subject)
+            .bytes(&self.body)
+            .bytes(&self.rest)
+            .finish())
     }
 }
 
@@ -377,11 +407,12 @@ impl NewsMessageChange {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            group_id: u32_at(buf, 0),
-            message_id: u32_at(buf, 4),
-            message_count: u32_at(buf, 8),
+            group_id: r.u32()?,
+            message_id: r.u32()?,
+            message_count: r.u32()?,
         })
     }
 
@@ -405,8 +436,9 @@ impl NewsgroupId {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
-        Ok(Self(u32_at(buf, 0)))
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
+        Ok(Self(r.u32()?))
     }
 
     /// Encodes the payload.
@@ -430,10 +462,11 @@ impl NewsMessageId {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            group_id: u32_at(buf, 0),
-            message_id: u32_at(buf, 4),
+            group_id: r.u32()?,
+            message_id: r.u32()?,
         })
     }
 

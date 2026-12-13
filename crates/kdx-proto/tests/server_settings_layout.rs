@@ -33,9 +33,9 @@ fn decodes_sections_in_any_table_order() {
         ..ServerSettings::default()
     };
     let canonical = settings.encode().unwrap();
-    let main = settings.section(ServerSettings::MAIN);
-    let greeting = settings.section(ServerSettings::GREETING);
-    let trackers = settings.section(ServerSettings::TRACKERS);
+    let main = settings.section(ServerSettings::MAIN).unwrap();
+    let greeting = settings.section(ServerSettings::GREETING).unwrap();
+    let trackers = settings.section(ServerSettings::TRACKERS).unwrap();
     let mut blob = canonical[..ServerSettings::HEADER_LEN].to_vec();
     for (index, bytes) in [
         (ServerSettings::MAIN, &main),
@@ -63,7 +63,7 @@ fn unpadded_trailing_icon_round_trips() {
         ..ServerSettings::default()
     };
     let blob = settings.encode().unwrap();
-    let icon = settings.sections()[ServerSettings::ICON];
+    let icon = settings.sections().unwrap()[ServerSettings::ICON];
     assert_eq!(blob.len(), icon.offset as usize + 5);
     assert_eq!(blob.len() % 4, 1);
     let decoded = ServerSettings::decode(&blob).unwrap();
@@ -170,7 +170,7 @@ fn tracker_section_ending_unpadded_round_trips() {
         ..ServerSettings::default()
     };
     let mut blob = settings.encode().unwrap();
-    let section = settings.sections()[ServerSettings::TRACKERS];
+    let section = settings.sections().unwrap()[ServerSettings::TRACKERS];
     assert_eq!(section.len, 2 * 60);
     put_table(
         &mut blob,
@@ -205,8 +205,8 @@ fn nonzero_gap_between_sections_round_trips() {
         ..ServerSettings::default()
     };
     let canonical = settings.encode().unwrap();
-    let main = settings.section(ServerSettings::MAIN);
-    let trackers = settings.section(ServerSettings::TRACKERS);
+    let main = settings.section(ServerSettings::MAIN).unwrap();
+    let trackers = settings.section(ServerSettings::TRACKERS).unwrap();
     let mut blob = canonical[..ServerSettings::HEADER_LEN].to_vec();
     blob.extend_from_slice(&main);
     blob.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef, 0x01]);

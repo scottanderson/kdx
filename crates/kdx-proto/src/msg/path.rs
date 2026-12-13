@@ -1,6 +1,7 @@
 //! File paths, as used by the file messages.
 
-use super::{len_u8, need, u16_at, DecodeError, EncodeError};
+use super::{DecodeError, EncodeError};
+use crate::wire::{len_u8, Reader, Writer};
 
 /// A path of names below the user's base folder; empty for the root.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -33,30 +34,26 @@ impl FilePath {
         if buf.is_empty() {
             return Ok((Self::default(), 0));
         }
-        need(buf, 2)?;
-        let count = usize::from(u16_at(buf, 0));
+        let mut r = Reader::new(buf);
+        let count = usize::from(r.u16()?);
         if count == 0 || count > Self::MAX_NAMES {
             return Err(DecodeError::Invalid("path name count"));
         }
-        let mut at = 2;
         let mut names = Vec::with_capacity(count);
         for _ in 0..count {
-            need(buf, at + 3)?;
-            let len = usize::from(buf[at + 2]);
+            r.skip(2)?;
+            let len = usize::from(r.u8()?);
             if len == 0 {
                 return Err(DecodeError::Invalid("empty path name"));
             }
-            need(buf, at + 3 + len)?;
-            names.push(buf[at + 3..at + 3 + len].to_vec());
-            at += 3 + len;
+            names.push(r.vec(len)?);
         }
-        Ok((Self(names), at))
+        Ok((Self(names), r.pos()))
     }
 
     /// Decodes a path that is followed by more fields, where the root is a count of 0.
     pub fn decode_delimited(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
-        need(buf, 2)?;
-        if u16_at(buf, 0) == 0 {
+        if Reader::new(buf).u16()? == 0 {
             return Ok((Self::default(), 2));
         }
         Self::decode_prefix(buf)
@@ -78,15 +75,16 @@ impl FilePath {
         if self.0.len() > Self::MAX_NAMES {
             return Err(EncodeError::TooLong("path"));
         }
-        let mut out = (self.0.len() as u16).to_be_bytes().to_vec();
+        let count = u16::try_from(self.0.len()).map_err(|_| EncodeError::TooLong("path"))?;
+        let mut w = Writer::new();
+        w.u16(count);
         for name in &self.0 {
             if name.is_empty() {
                 return Err(EncodeError::TooLong("empty path name"));
             }
-            out.extend_from_slice(&[0, 0, len_u8(name, "path name")?]);
-            out.extend_from_slice(name);
+            w.u16(0).u8(len_u8(name, "path name")?).bytes(name);
         }
-        Ok(out)
+        Ok(w.finish())
     }
 }
 

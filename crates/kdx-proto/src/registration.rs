@@ -2,7 +2,8 @@
 //!
 //! The layout, cipher, and checksum are in `docs/protocol/udp.md`.
 
-use crate::msg::{len_u8, need, pad4, u16_at, u32_at, DecodeError, EncodeError};
+use crate::msg::{DecodeError, EncodeError};
+use crate::wire::{len_u8, Reader, Writer};
 
 /// A registration datagram, decrypted.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -43,57 +44,63 @@ impl Registration {
     /// The checksum field's bytes while the CRC runs.
     const CHECKSUM_PLACEHOLDER: [u8; 4] = [0xca, 0xd3, 0x1e, 0xcc];
     const LENS_AT: usize = 0x33;
+    const MIN_LEN: usize = Self::HEADER_LEN + 1;
 
     /// Decrypts and checks a datagram as Tracker 1.110 does.
     pub fn decode(datagram: &[u8]) -> Result<Self, DecodeError> {
-        need(datagram, Self::HEADER_LEN + 1)?;
+        Reader::new(datagram).need(Self::MIN_LEN)?;
         let mut buf = datagram.to_vec();
         crypt(&mut buf);
-        if buf[..4] != Self::PROTOCOL {
+        let mut r = Reader::new(&buf);
+        if r.array()? != Self::PROTOCOL {
             return Err(DecodeError::Invalid("registration protocol"));
         }
-        if u16_at(&buf, 4) != Self::VERSION {
+        if r.u16()? != Self::VERSION {
             return Err(DecodeError::Invalid("registration version"));
         }
-        let lens: [u8; 13] = buf[Self::LENS_AT..Self::HEADER_LEN]
-            .try_into()
-            .expect("13 bytes");
+        let flags = r.u16()?;
+        let stored = r.u32()?;
+        let server_id = r.array()?;
+        let server_port = r.u32()?;
+        let users = r.at(0x1c).skip(8)?.u16()?;
+        let lens: [u8; 13] = r.seek(Self::LENS_AT)?.array()?;
         if lens.iter().all(|&len| len == 0) {
             return Err(DecodeError::Invalid("registration string lengths"));
         }
-        let end = Self::HEADER_LEN + lens.iter().map(|&len| usize::from(len)).sum::<usize>();
-        need(&buf, end)?;
-        let stored = u32_at(&buf, 8);
-        buf[8..0x0c].copy_from_slice(&Self::CHECKSUM_PLACEHOLDER);
+        let strings_len: usize = lens.iter().map(|&len| usize::from(len)).sum();
+        r.need(Self::HEADER_LEN.saturating_add(strings_len))?;
+        let mut strings = Vec::with_capacity(lens.len());
+        for len in lens {
+            strings.push(r.vec(usize::from(len))?);
+        }
+        let padding = r.rest().to_vec();
+        if let Some(field) = buf.get_mut(8..0x0c) {
+            field.copy_from_slice(&Self::CHECKSUM_PLACEHOLDER);
+        }
         if checksum(&buf) != stored {
             return Err(DecodeError::Invalid("registration checksum"));
         }
 
-        let mut at = Self::HEADER_LEN;
-        let mut strings = lens.iter().map(|&len| {
-            let s = buf[at..at + usize::from(len)].to_vec();
-            at += usize::from(len);
-            s
-        });
-        let mut next = || strings.next().expect("13 lengths");
+        let mut strings = strings.into_iter();
+        let mut next = || strings.next().unwrap_or_default();
         Ok(Self {
-            flags: u16_at(&buf, 6),
-            server_id: buf[0x0c..0x18].try_into().expect("12 bytes"),
-            server_port: u32_at(&buf, 0x18),
-            users: u16_at(&buf, 0x24),
+            flags,
+            server_id,
+            server_port,
+            users,
             string0: next(),
             login: next(),
             name: next(),
             description: next(),
             string4: next(),
             groups: std::array::from_fn(|_| next()),
-            padding: buf[end..].to_vec(),
+            padding,
         })
     }
 
     /// Encodes, pads with zeros past [`Self::padding`], checksums, and encrypts the datagram.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let strings = [
+        let strings: Vec<_> = [
             (&self.string0, "registration string 0"),
             (&self.login, "registration login"),
             (&self.name, "server name"),
@@ -101,23 +108,30 @@ impl Registration {
             (&self.string4, "registration string 4"),
         ]
         .into_iter()
-        .chain(self.groups.iter().map(|g| (g, "group name")));
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..4].copy_from_slice(&Self::PROTOCOL);
-        out[4..6].copy_from_slice(&Self::VERSION.to_be_bytes());
-        out[6..8].copy_from_slice(&self.flags.to_be_bytes());
-        out[8..0x0c].copy_from_slice(&Self::CHECKSUM_PLACEHOLDER);
-        out[0x0c..0x18].copy_from_slice(&self.server_id);
-        out[0x18..0x1c].copy_from_slice(&self.server_port.to_be_bytes());
-        out[0x24..0x26].copy_from_slice(&self.users.to_be_bytes());
-        for (i, (s, what)) in strings.enumerate() {
-            out[Self::LENS_AT + i] = len_u8(s, what)?;
-            out.extend_from_slice(s);
+        .chain(self.groups.iter().map(|g| (g, "group name")))
+        .collect();
+        let mut w = Writer::new();
+        w.bytes(&Self::PROTOCOL)
+            .u16(Self::VERSION)
+            .u16(self.flags)
+            .bytes(&Self::CHECKSUM_PLACEHOLDER)
+            .bytes(&self.server_id)
+            .u32(self.server_port)
+            .zeros_to(0x24)
+            .u16(self.users)
+            .zeros_to(Self::LENS_AT);
+        for (s, what) in &strings {
+            w.u8(len_u8(s, what)?);
         }
-        out.extend_from_slice(&self.padding);
-        out.resize(pad4(out.len()), 0);
+        w.zeros_to(Self::HEADER_LEN);
+        for (s, _) in &strings {
+            w.bytes(s);
+        }
+        let mut out = w.bytes(&self.padding).pad4().finish();
         let sum = checksum(&out);
-        out[8..0x0c].copy_from_slice(&sum.to_be_bytes());
+        if let Some(field) = out.get_mut(8..0x0c) {
+            field.copy_from_slice(&sum.to_be_bytes());
+        }
         crypt(&mut out);
         Ok(out)
     }
@@ -128,9 +142,8 @@ impl Registration {
 /// Bytes past the last whole word are left as they are.
 pub fn crypt(buf: &mut [u8]) {
     let mut s: u32 = 0xa5a1_6c4a;
-    for word in buf.chunks_exact_mut(4) {
-        let value = u32::from_be_bytes([word[0], word[1], word[2], word[3]]) ^ s;
-        word.copy_from_slice(&value.to_be_bytes());
+    for word in buf.as_chunks_mut::<4>().0 {
+        *word = (u32::from_be_bytes(*word) ^ s).to_be_bytes();
         s = s.wrapping_mul(0x41d2_8485).wrapping_add(0x322b);
     }
 }
