@@ -22,3 +22,9 @@ Choose one for `kdx-daemon`:
 
 Write the decision under Open decisions in `docs/PLAN.md`, then implement the
 providers for it in `kdx-daemon`.
+
+## Comments
+
+- 2026-12-10: `kdx-daemon` keeps a format of its own for now, behind the
+  providers, so this decision stays open: providers built on `kdx-formats`
+  can be added beside them in `kdx-daemon`.

@@ -208,7 +208,7 @@ it does async I/O.
 | `kdx-client` | library | for writing KDX clients (`Connection`, `Client`) |
 | `kdx-cli` | programs | `kdx`, the command-line client, and `kdx-probe` |
 | `kdx-server` | library | for writing KDX servers; so far, the session, accounts, chat, news, files, transfers, administration, and limits |
-| `kdx-daemon` | program | the server built on `kdx-server` (placeholder) |
+| `kdx-daemon` | program | the server built on `kdx-server`, with its records on disk |
 | `kdx-tracker` | library, with its own program | the tracker; the program is small, so it stays in the library's crate |
 | `kdx-dissect` | program | pcap to text |
 
