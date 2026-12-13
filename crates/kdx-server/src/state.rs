@@ -2,21 +2,24 @@
 
 use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, RwLock};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use bytes::Bytes;
 use kdx_proto::msg::admin::HistoryRecord;
 use kdx_proto::msg::chat::{ChatRecord, PUBLIC_CHAT};
+use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::user::UserDeparted;
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{broadcast, watch};
 
 use crate::config::ServerConfig;
 use crate::event::ServerEvent;
 use crate::history::History;
+use crate::limits::{self, ConnectionFlood, Rejection};
 use crate::news::Newsgroup;
 use crate::providers::Providers;
+use crate::queue::{self, Outgoing};
 
 /// A connection in the user list, as the server sees it.
 ///
@@ -48,6 +51,8 @@ pub struct User {
     pub session_key: AccountKey,
     /// The value of 118: 1 if the client says it is registered, 2 if not, 0 before.
     pub registration: u8,
+    /// The flood protection of the account's class: how many requests start the warnings, or 0 for no limit.
+    pub flood_limit: u8,
 }
 
 impl User {
@@ -76,6 +81,7 @@ impl User {
             active: now,
             session_key: AccountKey([0; AccountKey::LEN]),
             registration: 0,
+            flood_limit: limits::DEFAULT_FLOOD_LIMIT,
         }
     }
 
@@ -102,19 +108,10 @@ impl User {
     }
 }
 
-/// What a session gets from the rest of the server.
-#[derive(Debug)]
-pub(crate) enum Outgoing {
-    /// A notification.
-    Message(MessageType, Bytes),
-    /// Close the connection after what is queued.
-    Close,
-}
-
 #[derive(Debug)]
 struct Entry {
     user: User,
-    tx: mpsc::UnboundedSender<Outgoing>,
+    tx: queue::Sender,
     /// The transfer connections attached to this user.
     transfers: Vec<Transfer>,
     /// Whether the user opened the connection monitor with 140 Open Connection Monitor.
@@ -126,7 +123,7 @@ struct Entry {
 #[derive(Debug)]
 struct Transfer {
     user_id: u32,
-    tx: mpsc::UnboundedSender<Outgoing>,
+    tx: queue::Sender,
 }
 
 /// A chat, from the chat list or private, with what lasts only while the server runs.
@@ -167,9 +164,20 @@ pub(crate) struct Inner {
     pub newsgroups: Vec<Newsgroup>,
     /// The server history.
     pub history: History,
+    /// The connections from each address, for the flood block.
+    flood: ConnectionFlood,
 }
 
 impl Inner {
+    /// The connections from `ip`, with their transfer connections.
+    fn connections_from(&self, ip: std::net::IpAddr) -> usize {
+        self.users
+            .iter()
+            .filter(|e| e.user.address.ip() == ip)
+            .map(|e| 1 + e.transfers.len())
+            .sum()
+    }
+
     fn entry(&self, user_id: u32) -> Option<&Entry> {
         self.users.iter().find(|e| e.user.user_id == user_id)
     }
@@ -252,6 +260,7 @@ pub struct SharedState {
     inner: Mutex<Inner>,
     events: broadcast::Sender<ServerEvent>,
     started: SystemTime,
+    clock: Instant,
     closing: watch::Sender<bool>,
     shutdown: watch::Sender<bool>,
     /// Held from a snapshot of records to the end of its save, so the providers get the snapshots in order.
@@ -296,6 +305,7 @@ impl SharedState {
             }),
             events: broadcast::channel(256).0,
             started,
+            clock: Instant::now(),
             closing: watch::channel(false).0,
             shutdown: watch::channel(false).0,
             saving: tokio::sync::Mutex::new(()),
@@ -393,9 +403,38 @@ impl SharedState {
     /// Adds a new connection to the user list, and returns its ID and queue.
     ///
     /// IDs count up from 1 as 16-bit numbers, and skip the ones in use.
-    pub(crate) fn connect(&self, address: SocketAddr) -> (u32, mpsc::UnboundedReceiver<Outgoing>) {
-        let (tx, rx) = mpsc::unbounded_channel();
+    ///
+    /// The server refuses the connection if its address is flooding, already
+    /// has 6 connections, or is banned, in that order.
+    pub(crate) fn connect(
+        &self,
+        address: SocketAddr,
+    ) -> Result<(u32, queue::Receiver, queue::Full), Rejection> {
         let mut inner = self.lock();
+        let ip = address.ip();
+        let refused = if !inner.flood.admit(ip, self.seconds()) {
+            Some(Rejection::Flooding)
+        } else if inner.connections_from(ip) >= limits::MAX_CONNECTIONS_PER_ADDRESS {
+            Some(Rejection::TooManyConnections)
+        } else if limits::is_banned(
+            &mut self
+                .config
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .address_rules,
+            ip,
+            crate::time::now(),
+        ) {
+            Some(Rejection::Banned)
+        } else {
+            None
+        };
+        if let Some(reason) = refused {
+            drop(inner);
+            self.emit(ServerEvent::Rejected { address, reason });
+            return Err(reason);
+        }
+        let (tx, rx, full) = queue::channel();
         let user_id = loop {
             inner.next_user_id = inner.next_user_id.wrapping_add(1).max(1);
             let id = u32::from(inner.next_user_id);
@@ -412,7 +451,21 @@ impl SharedState {
             monitoring: false,
             login_failed: false,
         });
-        (user_id, rx)
+        Ok((user_id, rx, full))
+    }
+
+    /// Seconds since the server started, for the flood limits.
+    pub(crate) fn seconds(&self) -> u64 {
+        self.clock.elapsed().as_secs()
+    }
+
+    /// Adds `rule` to the end of the address rules, and keeps the settings.
+    pub(crate) async fn add_rule(&self, rule: AddressRule) {
+        let _saving = self.saving.lock().await;
+        let config = self.update_config(|c| c.address_rules.push(rule));
+        if let Err(err) = self.providers.settings.save(&config).await {
+            tracing::warn!("can't keep the new address rule: {err}");
+        }
     }
 
     /// Marks a connection as logged in, with the account's details in `user`.
@@ -466,7 +519,7 @@ impl SharedState {
             let address = entry.user.address.to_string().into_bytes();
             self.record_about(&entry.user, kind, &address);
             for transfer in entry.transfers {
-                let _ = transfer.tx.send(Outgoing::Close);
+                transfer.tx.send(Outgoing::Close);
             }
             let departed = UserDeparted {
                 user_id,
@@ -542,7 +595,7 @@ impl SharedState {
             let payload = Bytes::from(payload);
             for &member in &inner.history.members {
                 if let Some(entry) = inner.entry(member) {
-                    let _ = entry.tx.send(Outgoing::Message(
+                    entry.tx.send(Outgoing::Message(
                         MessageType::SERVER_HISTORY_ADDED,
                         payload.clone(),
                     ));
@@ -572,7 +625,7 @@ impl SharedState {
     /// Sends a notification to one user.
     pub(crate) fn send_to(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
         if let Some(entry) = self.lock().entry(user_id) {
-            let _ = entry.tx.send(Outgoing::Message(kind, payload.into()));
+            entry.tx.send(Outgoing::Message(kind, payload.into()));
         }
     }
 
@@ -582,7 +635,7 @@ impl SharedState {
         let inner = self.lock();
         for &user_id in user_ids {
             if let Some(entry) = inner.entry(user_id) {
-                let _ = entry.tx.send(Outgoing::Message(kind, payload.clone()));
+                entry.tx.send(Outgoing::Message(kind, payload.clone()));
             }
         }
     }
@@ -603,7 +656,7 @@ impl SharedState {
         let inner = self.lock();
         for entry in &inner.users {
             if entry.user.logged_in && filter(&entry.user) {
-                let _ = entry.tx.send(Outgoing::Message(kind, payload.clone()));
+                entry.tx.send(Outgoing::Message(kind, payload.clone()));
             }
         }
     }
@@ -612,7 +665,7 @@ impl SharedState {
     pub(crate) fn close(&self, user_id: u32) {
         let inner = self.lock();
         if let Some(entry) = inner.entry(user_id) {
-            let _ = entry.tx.send(Outgoing::Close);
+            entry.tx.send(Outgoing::Close);
         }
     }
 
@@ -638,7 +691,7 @@ mod tests {
             user.record.nick = nick.to_vec();
             inner.users.push(Entry {
                 user,
-                tx: mpsc::unbounded_channel().0,
+                tx: queue::channel().0,
                 transfers: Vec::new(),
                 monitoring: false,
                 login_failed: false,

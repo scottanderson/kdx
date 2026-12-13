@@ -76,7 +76,7 @@ fn unpadded_trailing_icon_round_trips() {
 fn ignored_54_and_allow_flag_take_any_value() {
     let settings = ServerSettings {
         allow_deny: vec![AddressRule {
-            allow_raw: 7,
+            allow_raw: 6,
             address: b"10.0.0.*".to_vec(),
             ..AddressRule::default()
         }],
@@ -86,8 +86,8 @@ fn ignored_54_and_allow_flag_take_any_value() {
     blob[ServerSettings::HEADER_LEN + 0x54] = 0x7f;
     let decoded = ServerSettings::decode(&blob).unwrap();
     assert_eq!(decoded.main.ignored_54, 0x7f);
-    assert_eq!(decoded.allow_deny[0].allow_raw, 7);
-    assert!(!decoded.allow_deny[0].allow());
+    assert_eq!(decoded.allow_deny[0].allow_raw, 6);
+    assert!(!decoded.allow_deny[0].allow(), "bit 0 is clear");
     assert_eq!(decoded.encode().unwrap(), blob);
 }
 
