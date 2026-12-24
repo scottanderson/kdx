@@ -82,3 +82,6 @@ issue. These changes are already captured, so the sweep can skip them:
   `AddressRule::flags`, and the `ignored_*` fields; the ports became `u32`.
   [173 Set Server Settings Done](../../../docs/protocol/messages/administration.md#m173)
   is empty, and the server sends it even when it rejects the blob.
+- 2026-12-24: A capture that ties each field to its control and holds the
+  first allow/deny record on the wire is
+  [capture-gaps 13](../../capture-gaps/issues/13-server-settings-sweep.md).
