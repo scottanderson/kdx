@@ -61,11 +61,14 @@ password `rs-test-pw`; the rest are admin.
 | Port | Messages |
 |---|---|
 | 33090 | [508 Delete Account](../../../../docs/protocol/messages/accounts.md#m508) refused with 0x1000c |
+| 46880 | [513 Account List](../../../../docs/protocol/messages/accounts.md#m513) after `rs-test2` was changed |
 | 47988 | [509 Get Account](../../../../docs/protocol/messages/accounts.md#m509), then [511 Set Account](../../../../docs/protocol/messages/accounts.md#m511) renaming `rs-test` to `rs-test2` |
+| 47992 | [510 Account Info](../../../../docs/protocol/messages/accounts.md#m510) for `rs-test2` |
 | 50184 | [510 Account Info](../../../../docs/protocol/messages/accounts.md#m510) for `rs-nopw`, which has no password |
 | 50188 | [508 Delete Account](../../../../docs/protocol/messages/accounts.md#m508) and [515 Account Deleted](../../../../docs/protocol/messages/accounts.md#m515) |
 | 58284 | [507 Create Account](../../../../docs/protocol/messages/accounts.md#m507) for `rs-test` |
 | 58290 | [510 Account Info](../../../../docs/protocol/messages/accounts.md#m510) for `rs-test` |
+| 58302 | [513 Account List](../../../../docs/protocol/messages/accounts.md#m513) with `rs-test` in class 1 |
 | 58336 | [550 Change Own Password](../../../../docs/protocol/messages/accounts.md#m550) and [551 Change Own Password Done](../../../../docs/protocol/messages/accounts.md#m551) |
 
 `linux-files-<port>.c2s.bin` and `linux-files-<port>.s2c.bin` come from

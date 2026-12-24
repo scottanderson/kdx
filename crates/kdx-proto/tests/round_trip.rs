@@ -108,6 +108,24 @@ fn change_own_password_round_trips() {
 }
 
 #[test]
+fn class_list_comments_follow_the_name() {
+    // The client reads comments after the name in 506, though the server sends none.
+    let class = AccountClass {
+        name: b"User".to_vec(),
+        comments: b"hi".to_vec(),
+        ..AccountClass::default()
+    };
+    let wire = AccountClass::encode_list(std::slice::from_ref(&class)).unwrap();
+    assert_eq!(wire[4 + 0x2d], 2);
+    assert_eq!(&wire[4 + 0x30..4 + 0x36], b"Userhi");
+    let back = AccountClass::decode_list(&wire).unwrap();
+    assert_eq!(
+        (back[0].name.as_slice(), back[0].comments.as_slice()),
+        (&b"User"[..], &b"hi"[..])
+    );
+}
+
+#[test]
 fn padding_and_unknown_bytes_round_trip() {
     let mut seen = std::collections::BTreeSet::new();
     for (name, c2s, s2c) in [
@@ -376,7 +394,7 @@ fn nonzero_gaps_round_trip() {
         wire,
         &at(
             4,
-            &[0x18..0x25, 0x26..0x28, 0x29..0x2c, 0x2f..0x30, 0x31..0x34],
+            &[0x18..0x25, 0x26..0x28, 0x29..0x2c, 0x2e..0x30, 0x31..0x34],
         ),
         |p| AccountClass::encode_list(&AccountClass::decode_list(p).unwrap()).unwrap(),
     );

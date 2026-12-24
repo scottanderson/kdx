@@ -97,7 +97,7 @@ fn set_account_class() {
             class,
             AccountClass {
                 privileges: class.privileges,
-                time: 0,
+                modified: 0,
                 flood_protection: 0x50,
                 index: 0,
                 color: Color {
@@ -123,7 +123,7 @@ fn set_account_class() {
 
         // The 506 after it holds the saved class, with the time set by the server.
         let saved = &AccountClass::decode_list(list).unwrap()[0];
-        assert_ne!(saved.time, 0);
+        assert_ne!(saved.modified, 0);
         assert_eq!(saved.privileges, class.privileges);
         assert_eq!(saved.name, class.name);
     }

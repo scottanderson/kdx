@@ -756,8 +756,8 @@ impl ChangeOwnPassword {
 pub struct AccountClass {
     /// Privileges of the class's users.
     pub privileges: Privileges,
-    /// A time in milliseconds.
-    pub time: u64,
+    /// When the class was last saved, in milliseconds; the server sets it on 504.
+    pub modified: u64,
     /// Bytes 0x18 to 0x24; the server never stores them.
     pub ignored_18: [u8; 0x0d],
     /// Flood protection in commands per 2 minutes; 0 for off, and 0 in 506.
@@ -770,12 +770,14 @@ pub struct AccountClass {
     pub index: u8,
     /// The color of the class's users in the user list.
     pub color: Color,
-    /// The byte after the editor login length; meaning unknown.
-    pub ignored_after_lengths: u8,
+    /// Byte 0x2e of 506, where 503 has the editor login length; 0 as sent, and no reader looks at it.
+    pub ignored_2e: u8,
+    /// Byte 0x37 of 503 and 504, and 0x2f of 506; 0 as sent, and no reader looks at it.
+    pub ignored_37: u8,
     /// Class name.
     pub name: Vec<u8>,
-    /// A second string; empty in the lab, and not in 506.
-    pub second: Vec<u8>,
+    /// Comments, stored as given; the server sends none in 506.
+    pub comments: Vec<u8>,
     /// The login of whoever last saved the class; the server sets it on 504, and it is not in 506.
     pub editor: Vec<u8>,
     /// Bytes after the strings (to the next multiple of 4 in 506), uninitialized on the wire; empty in a new record.
@@ -835,7 +837,7 @@ impl AccountClass {
         };
         r.need(index_at.saturating_add(8))?;
         let privileges = Privileges::read(r)?;
-        let time = r.at(0x10).u64()?;
+        let modified = r.at(0x10).u64()?;
         let ignored_18 = r.array()?;
         let flood_protection = r.at(0x25).u8()?;
         let speed_limit = r.u16()?;
@@ -843,26 +845,27 @@ impl AccountClass {
         let index = r.at(index_at).u8()?;
         let color = Color::read(r)?;
         let name_len = r.u8()?;
-        let [second_len, editor_len] = r.array()?;
-        let ignored_after_lengths = r.u8()?;
-        // 506 sends only the name, with 0 for the other two lengths.
-        let [second_len, editor_len] = if info {
-            [second_len, editor_len].map(usize::from)
+        let comments_len = r.u8()?;
+        let editor_len = r.u8()?;
+        let (editor_len, ignored_2e) = if info {
+            (usize::from(editor_len), 0)
         } else {
-            [0, 0]
+            (0, editor_len)
         };
+        let ignored_37 = r.u8()?;
         Ok(Self {
             privileges,
-            time,
+            modified,
             ignored_18,
             flood_protection,
             speed_limit,
             ignored_28,
             index,
             color,
-            ignored_after_lengths,
+            ignored_2e,
+            ignored_37,
             name: r.vec(usize::from(name_len))?,
-            second: r.vec(second_len)?,
+            comments: r.vec(usize::from(comments_len))?,
             editor: r.vec(editor_len)?,
             padding: r.padding(),
         })
@@ -870,7 +873,7 @@ impl AccountClass {
 
     fn write(&self, w: &mut Writer, info: bool) -> Result<(), EncodeError> {
         w.bytes(&self.privileges.encode())
-            .u64(self.time)
+            .u64(self.modified)
             .bytes(&self.ignored_18)
             .u8(self.flood_protection)
             .u16(self.speed_limit);
@@ -879,16 +882,18 @@ impl AccountClass {
         }
         w.u8(self.index)
             .bytes(&self.color.encode())
-            .u8(len_u8(&self.name, "class name")?);
+            .u8(len_u8(&self.name, "class name")?)
+            .u8(len_u8(&self.comments, "class comments")?);
         if info {
-            w.u8(len_u8(&self.second, "second string")?)
-                .u8(len_u8(&self.editor, "editor login")?);
+            w.u8(len_u8(&self.editor, "editor login")?);
         } else {
-            w.zeros(2);
+            w.u8(self.ignored_2e);
         }
-        w.u8(self.ignored_after_lengths).bytes(&self.name);
+        w.u8(self.ignored_37)
+            .bytes(&self.name)
+            .bytes(&self.comments);
         if info {
-            w.bytes(&self.second).bytes(&self.editor);
+            w.bytes(&self.editor);
         }
         w.bytes(&self.padding);
         Ok(())
@@ -912,20 +917,20 @@ pub struct Account {
     pub modified: u64,
     /// Last login time in milliseconds; 0 if never.
     pub last_login: u64,
-    /// Bytes 0x58 to 0x75; meaning unknown.
+    /// Bytes 0x58 to 0x75; 0 as the server sends them, and no reader looks at them.
     pub ignored_58: [u8; 0x1e],
     /// Class index.
     pub class_index: u8,
     /// The color in the user list, used with Color Overrides Class.
     pub color: Color,
-    /// Bytes 0x7e and 0x7f; meaning unknown.
+    /// Bytes 0x7e and 0x7f; 0 as the server sends them, and no reader looks at them.
     pub ignored_7e: [u8; 2],
     /// Login.
     pub login: Vec<u8>,
     /// Account name.
     pub name: Vec<u8>,
-    /// A third string, stored as given; empty in the lab.
-    pub third: Vec<u8>,
+    /// Comments, stored as given.
+    pub comments: Vec<u8>,
     /// In 511, the login of the account to change; in 510, the login of whoever last saved it.
     pub editor: Vec<u8>,
     /// Bytes after the strings up to the next multiple of 4, uninitialized on the wire; empty in a new record.
@@ -947,7 +952,7 @@ impl std::fmt::Debug for Account {
             .field("ignored_7e", &self.ignored_7e)
             .field("login", &self.login)
             .field("name", &self.name)
-            .field("third", &self.third)
+            .field("comments", &self.comments)
             .field("editor", &self.editor)
             .field("padding", &self.padding)
             .finish()
@@ -976,7 +981,7 @@ impl Account {
         let ignored_58 = r.at(0x58).array()?;
         let class_index = r.at(0x76).u8()?;
         let color = Color::read(&mut r)?;
-        let [login, name, third, editor] = r.at(0x7a).array::<4>()?.map(usize::from);
+        let [login, name, comments, editor] = r.at(0x7a).array::<4>()?.map(usize::from);
         let ignored_7e = r.array()?;
         r.at(Self::HEADER_LEN);
         Ok(Self {
@@ -992,7 +997,7 @@ impl Account {
             ignored_7e,
             login: r.vec(login)?,
             name: r.vec(name)?,
-            third: r.vec(third)?,
+            comments: r.vec(comments)?,
             editor: r.vec(editor)?,
             padding: r.rest().to_vec(),
         })
@@ -1012,13 +1017,13 @@ impl Account {
             .bytes(&self.color.encode())
             .u8(len_u8(&self.login, "login")?)
             .u8(len_u8(&self.name, "account name")?)
-            .u8(len_u8(&self.third, "third string")?)
+            .u8(len_u8(&self.comments, "account comments")?)
             .u8(len_u8(&self.editor, "editor login")?)
             .bytes(&self.ignored_7e)
             .at(Self::HEADER_LEN)
             .bytes(&self.login)
             .bytes(&self.name)
-            .bytes(&self.third)
+            .bytes(&self.comments)
             .bytes(&self.editor)
             .bytes(&self.padding)
             .pad4()
@@ -1029,21 +1034,21 @@ impl Account {
 /// An entry of 513 Account List.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccountListEntry {
-    /// Time of the account's last change in milliseconds, not its creation.
-    pub created: u64,
+    /// Modification time in milliseconds.
+    pub modified: u64,
     /// Last login time in milliseconds; 0 if never.
     pub last_login: u64,
     /// Bytes 0x10 to 0x17; 0 as sent.
     pub ignored_10: [u8; 8],
-    /// Bit 0 if the account turns on a privilege of its class, and bit 1 if it turns one off.
+    /// [`Self::TURNS_ON`] and [`Self::TURNS_OFF`].
     pub overrides: u32,
     /// Bytes 0x1c to 0x1f; 0 as sent.
     pub ignored_1c: [u8; 4],
     /// Class index.
     pub class_index: u8,
-    /// The color of the account's users: the class's, or the account's with Color Overrides Class.
+    /// The color in the user list: the account's with Color Overrides Class, else its class's.
     pub color: Color,
-    /// Bytes 0x26 and 0x27; meaning unknown.
+    /// Bytes 0x26 and 0x27; 0 as sent.
     pub ignored_26: [u8; 2],
     /// Login.
     pub login: Vec<u8>,
@@ -1056,15 +1061,19 @@ pub struct AccountListEntry {
 impl AccountListEntry {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x28;
+    /// In `overrides`, bit 0: the account turns on a privilege that its class does not grant.
+    pub const TURNS_ON: u32 = 1;
+    /// In `overrides`, bit 1: the account turns off a privilege that its class grants.
+    pub const TURNS_OFF: u32 = 2;
 
     /// Decodes the payload of 513 Account List.
     pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
         Reader::new(buf).counted(|r| {
             r.need(Self::HEADER_LEN)?;
-            let created = r.u64()?;
+            let modified = r.u64()?;
             let last_login = r.u64()?;
             let ignored_10 = r.array()?;
-            let overrides = r.at(0x18).u32()?;
+            let overrides = r.u32()?;
             let ignored_1c = r.array()?;
             let class_index = r.at(0x20).u8()?;
             let color = Color::read(r)?;
@@ -1073,7 +1082,7 @@ impl AccountListEntry {
             let ignored_26 = r.array()?;
             r.at(Self::HEADER_LEN);
             Ok(Self {
-                created,
+                modified,
                 last_login,
                 ignored_10,
                 overrides,
@@ -1092,7 +1101,7 @@ impl AccountListEntry {
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
         let mut w = Writer::new();
         w.counted(list, "account list", |w, account| {
-            w.u64(account.created)
+            w.u64(account.modified)
                 .u64(account.last_login)
                 .bytes(&account.ignored_10)
                 .u32(account.overrides)

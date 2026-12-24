@@ -39,14 +39,14 @@ fn normalize(kind: MessageType, payload: &[u8]) -> String {
     let fields = match kind {
         MessageType::ACCOUNT_CLASS_INFO => {
             let mut class = AccountClass::decode_info(payload).unwrap();
-            class.time = 0;
+            class.modified = 0;
             class.padding.clear();
             format!("{class:?}")
         }
         MessageType::ACCOUNT_CLASS_LIST => {
             let mut list = AccountClass::decode_list(payload).unwrap();
             for class in &mut list {
-                class.time = 0;
+                class.modified = 0;
             }
             format!("{list:?}")
         }
@@ -61,7 +61,7 @@ fn normalize(kind: MessageType, payload: &[u8]) -> String {
         MessageType::ACCOUNT_LIST => {
             let mut list = AccountListEntry::decode_list(payload).unwrap();
             for account in &mut list {
-                account.created = 0;
+                account.modified = 0;
                 account.last_login = 0;
             }
             format!("{list:?}")

@@ -17,7 +17,7 @@ pub fn classes(time: u64) -> Vec<AccountClass> {
     const GUEST: [u8; 9] = [0x28, 0x30, 0x00, 0x03, 0x80, 0x00, 0x00, 0x08, 0x02];
     let class = |index: u8, name: String, bits: &[u8], flood: u8, color: Color| AccountClass {
         privileges: privileges(bits),
-        time,
+        modified: time,
         flood_protection: flood,
         index,
         color,
