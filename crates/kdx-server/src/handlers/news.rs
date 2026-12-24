@@ -202,7 +202,7 @@ fn as_seen(user: &User, message: &NewsMessage) -> NewsMessage {
 /// 607 Get News Messages.
 ///
 /// A user whose class may post but not read gets the header alone, with the
-/// post permission and no messages.
+/// post permission and no messages, and no history record.
 pub(super) fn messages(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     let NewsgroupId(group_id) = NewsgroupId::decode(payload).map_err(invalid)?;
@@ -229,11 +229,12 @@ pub(super) fn messages(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             ..NewsMessages::default()
         }
     } else if user.in_classes(group.post_classes) {
-        NewsMessages {
+        let header = NewsMessages {
             group_id,
             permissions: NEWS_POST,
             ..NewsMessages::default()
-        }
+        };
+        return Ok(Reply::Message(MessageType::NEWS_MESSAGES, header.encode()?));
     } else {
         return Err(Refusal(code::ACCESS_DENIED));
     };

@@ -290,7 +290,8 @@ comes before the other three. <!-- [O `captures/kdx-news.pcapng` frame 138] -->
 The server computes the permissions from the user's privileges and the group's
 class bitmaps. <!-- [S `FUN_0805d2e8`; O `captures/kdx-news.pcapng` frames 77,
 204] --> If the user can post but not read, the reply is only the 16-byte
-header, with permissions 1 and count 0. <!-- [S] -->
+header, with permissions 1 and count 0, and the server writes no history
+record. Otherwise it writes history record 0x25f. <!-- [S] -->
 
 The server checks the request in this order: <!-- [S `FUN_0805d2e8`] -->
 

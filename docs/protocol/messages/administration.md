@@ -683,7 +683,8 @@ These write a detail: <!-- [S] -->
   [607 Get News Messages](news.md#m607) and
   [611 Post News Message](news.md#m611): the newsgroup's name. So does
   [612 Delete News Message](news.md#m612) when the group exists and the user
-  may use it.
+  may use it. [607 Get News Messages](news.md#m607) writes no record if the
+  user may only post. <!-- [S `FUN_0805d2e8`] -->
 
 [609 Get News Message](news.md#m609) writes no record. The server writes the
 records of [184 to 191](#m184) at these times: <!-- [S] -->
