@@ -99,6 +99,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         }
         let mut group = Newsgroup {
             group_id,
+            last_message_id: 1,
             ..Newsgroup::default()
         };
         apply(&mut group, &sent);

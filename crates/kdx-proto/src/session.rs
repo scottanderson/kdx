@@ -7,7 +7,7 @@
 
 use std::num::NonZeroU32;
 
-use twofish::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
+use twofish::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use twofish::Twofish;
 
 use crate::account::AccountKey;
@@ -94,22 +94,20 @@ impl Header {
     }
 
     /// Like [`Self::from_bytes`], but allows any length, as transfer data headers need.
-    pub fn from_bytes_unbounded(bytes: &[u8; Self::LEN]) -> Result<Self, SessionError> {
-        let word = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
-        let mut len = [0; 8];
-        len[2..].copy_from_slice(&bytes[10..16]);
+    pub const fn from_bytes_unbounded(bytes: &[u8; Self::LEN]) -> Result<Self, SessionError> {
+        let [t0, t1, t2, t3, k0, k1, k2, k3, reserved, flags, l0, l1, l2, l3, l4, l5] = *bytes;
         let header = Self {
-            txid: word(0),
-            kind: MessageType(word(4)),
-            flags: bytes[9],
-            len: u64::from_be_bytes(len),
+            txid: u32::from_be_bytes([t0, t1, t2, t3]),
+            kind: MessageType(u32::from_be_bytes([k0, k1, k2, k3])),
+            flags,
+            len: u64::from_be_bytes([0, 0, l0, l1, l2, l3, l4, l5]),
         };
         if header.txid == 0 {
             Err(SessionError::ZeroTxid)
         } else if header.kind.0 == 0 {
             Err(SessionError::ZeroType)
-        } else if bytes[8] != 0 {
-            Err(SessionError::Reserved(bytes[8]))
+        } else if reserved != 0 {
+            Err(SessionError::Reserved(reserved))
         } else {
             Ok(header)
         }
@@ -117,7 +115,9 @@ impl Header {
 
     /// Length of the encrypted payload that follows this header.
     pub const fn padded_len(&self) -> u64 {
-        self.len.div_ceil(BLOCK_LEN as u64) * BLOCK_LEN as u64
+        self.len
+            .div_ceil(BLOCK_LEN as u64)
+            .saturating_mul(BLOCK_LEN as u64)
     }
 }
 
@@ -242,7 +242,7 @@ pub const fn padding_fill(txid: u32) -> [u8; 4] {
 
 /// Rounds a payload length up to whole cipher blocks.
 pub const fn padded_len(len: usize) -> usize {
-    len.div_ceil(BLOCK_LEN) * BLOCK_LEN
+    len.div_ceil(BLOCK_LEN).saturating_mul(BLOCK_LEN)
 }
 
 /// Applies the `%KDX` header scramble that runs before encryption.
@@ -306,10 +306,10 @@ impl Scramble {
         set_words(
             header,
             [
-                rotate(w2 ^ m2, -r2),
-                rotate(w0 ^ m0, -r0),
-                rotate(w1 ^ m1, -r1),
-                rotate(w3 ^ m3, -r3),
+                unrotate(w2 ^ m2, r2),
+                unrotate(w0 ^ m0, r0),
+                unrotate(w1 ^ m1, r1),
+                unrotate(w3 ^ m3, r3),
             ],
         );
     }
@@ -320,18 +320,22 @@ const fn rotate(word: u32, by: i32) -> u32 {
     word.rotate_left(by.rem_euclid(32) as u32)
 }
 
-/// Views a 16-byte slice as a cipher block.
-pub(crate) fn block_mut(bytes: &mut [u8]) -> &mut Block<Twofish> {
-    bytes.try_into().expect("16-byte block")
+/// Reverses [`rotate`].
+const fn unrotate(word: u32, by: i32) -> u32 {
+    word.rotate_right(by.rem_euclid(32) as u32)
 }
 
 fn words(block: &[u8; BLOCK_LEN]) -> [u32; 4] {
-    std::array::from_fn(|i| u32::from_be_bytes(block[i * 4..i * 4 + 4].try_into().unwrap()))
+    let mut words = [0; 4];
+    for (word, chunk) in words.iter_mut().zip(block.as_chunks().0) {
+        *word = u32::from_be_bytes(*chunk);
+    }
+    words
 }
 
 fn set_words(block: &mut [u8; BLOCK_LEN], words: [u32; 4]) {
-    for (chunk, word) in block.chunks_exact_mut(4).zip(words) {
-        chunk.copy_from_slice(&word.to_be_bytes());
+    for (chunk, word) in block.as_chunks_mut().0.iter_mut().zip(words) {
+        *chunk = word.to_be_bytes();
     }
 }
 
@@ -346,7 +350,7 @@ impl SessionCipher {
     /// Creates the cipher for a `%KDX` session authenticated with `key`.
     pub fn new(key: &AccountKey) -> Self {
         Self {
-            twofish: Twofish::new_from_slice(&key.0).expect("32-byte key"),
+            twofish: Twofish::new(&key.0.into()),
             scramble: Scramble::Kdx,
         }
     }
@@ -364,12 +368,19 @@ impl SessionCipher {
             ..header
         };
         let padded = padded_len(payload.len());
-        let mut out = Vec::with_capacity(Header::LEN + padded);
-        out.extend_from_slice(&self.seal_header(header));
         let fill = padding_fill(header.txid);
-        out.extend((0..padded).map(|i| fill[i % 4]));
-        out[Header::LEN..Header::LEN + payload.len()].copy_from_slice(payload);
-        self.encrypt_blocks(&mut out[Header::LEN..]);
+        let mut out = Vec::with_capacity(Header::LEN.saturating_add(padded));
+        out.extend_from_slice(&self.seal_header(header));
+        out.extend_from_slice(payload);
+        out.extend(
+            fill.iter()
+                .cycle()
+                .skip(payload.len() & 3)
+                .take(padded.saturating_sub(payload.len())),
+        );
+        if let Some((_, body)) = out.split_at_mut_checked(Header::LEN) {
+            self.encrypt_blocks(body);
+        }
         out
     }
 
@@ -377,7 +388,7 @@ impl SessionCipher {
     pub fn seal_header(&self, header: Header) -> [u8; Header::LEN] {
         let mut block = header.to_bytes();
         self.scramble.apply(&mut block);
-        self.twofish.encrypt_block(block_mut(&mut block));
+        self.twofish.encrypt_block((&mut block).into());
         block
     }
 
@@ -397,24 +408,26 @@ impl SessionCipher {
 
     fn decrypt_header(&self, block: &[u8; Header::LEN]) -> [u8; Header::LEN] {
         let mut plain = *block;
-        self.twofish.decrypt_block(block_mut(&mut plain));
+        self.twofish.decrypt_block((&mut plain).into());
         self.scramble.reverse(&mut plain);
         plain
     }
 
     /// Encrypts whole blocks in place; `data.len()` must be a multiple of [`BLOCK_LEN`].
     pub fn encrypt_blocks(&self, data: &mut [u8]) {
-        assert_eq!(data.len() % BLOCK_LEN, 0, "partial block");
-        for block in data.chunks_exact_mut(BLOCK_LEN) {
-            self.twofish.encrypt_block(block_mut(block));
+        let (blocks, partial) = data.as_chunks_mut::<BLOCK_LEN>();
+        assert!(partial.is_empty(), "partial block");
+        for block in blocks {
+            self.twofish.encrypt_block(block.into());
         }
     }
 
     /// Decrypts whole blocks in place; `data.len()` must be a multiple of [`BLOCK_LEN`].
     pub fn decrypt_blocks(&self, data: &mut [u8]) {
-        assert_eq!(data.len() % BLOCK_LEN, 0, "partial block");
-        for block in data.chunks_exact_mut(BLOCK_LEN) {
-            self.twofish.decrypt_block(block_mut(block));
+        let (blocks, partial) = data.as_chunks_mut::<BLOCK_LEN>();
+        assert!(partial.is_empty(), "partial block");
+        for block in blocks {
+            self.twofish.decrypt_block(block.into());
         }
     }
 

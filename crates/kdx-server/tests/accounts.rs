@@ -122,15 +122,17 @@ async fn accounts_can_be_made_changed_and_deleted() {
         key: [0; 32],
         ..account.clone()
     };
+    tokio::time::sleep(Duration::from_millis(5)).await;
     boss.set_account(&renamed).await.unwrap();
-    let logins: Vec<Vec<u8>> = boss
-        .accounts()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|a| a.login)
-        .collect();
+    let list = boss.accounts().await.unwrap();
+    let logins: Vec<&[u8]> = list.iter().map(|a| &a.login[..]).collect();
     assert_eq!(logins, [&b"admin"[..], b"alicia", b"guest"], "byte order");
+    let saved = boss.account(b"alicia").await.unwrap();
+    assert!(saved.modified > saved.created);
+    assert_eq!(
+        list[1].created, saved.modified,
+        "513 lists the modification time"
+    );
     login(addr, b"alicia", b"new")
         .await
         .expect("a zero key keeps the password");
@@ -298,4 +300,26 @@ async fn a_renamed_account_keeps_its_users() {
         .await
         .expect("the user follows the new login");
     login(addr, b"pal", b"next").await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn create_and_set_class_ignore_the_editor_length() {
+    let addr = start().await;
+    let mut boss = admin(addr).await;
+    let mut account = member(b"short", b"pw", &[]).encode().unwrap();
+    account[0x7d] = 0xff;
+    boss.request(MessageType::CREATE_ACCOUNT, &account)
+        .await
+        .expect("507 does not count the editor login");
+    assert_eq!(boss.account(b"short").await.unwrap().editor, b"admin");
+
+    let mut class = boss_class(&mut boss, USER_CLASS)
+        .await
+        .encode_set()
+        .unwrap();
+    class[0x36] = 0xff;
+    boss.request(MessageType::SET_ACCOUNT_CLASS, &class)
+        .await
+        .expect("504 does not count the editor login");
+    assert_eq!(boss_class(&mut boss, USER_CLASS).await.editor, b"admin");
 }

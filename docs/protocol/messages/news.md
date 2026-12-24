@@ -63,8 +63,9 @@ The server counts up from a stored value until it finds an unused group ID. On
 a new server, the first new group gets ID 2. <!-- [S `FUN_0805c8f8`] [O frame 63] -->
 It keeps the three bitmaps at 0x18, 0x1c, and 0x20, and the archive size,
 clamped to 4 to 1024 KiB. It cuts the name to 0x3f bytes and the description to
-0x7f bytes. The new group has no messages and time 0. Then the server saves
-the newsgroups. <!-- [S `FUN_0805c8f8`] -->
+0x7f bytes. The new group has no messages and time 0, and its last message ID
+is 1, so its first post gets ID 2. Then the server saves the newsgroups.
+<!-- [S `FUN_0805c8f8`] -->
 The client's editor has Name, Description, Archive Size, and the class access
 list. It sends [600 Create Newsgroup](#m600) or [604 Set Newsgroup](#m604), and
 then [605 Get Newsgroup List](#m605).
@@ -113,7 +114,7 @@ Struct `DeleteNewsgroup` (4 bytes):<a id="sDeleteNewsgroup"></a>
 A payload shorter than 4 bytes gets [1 Status](status.md#m1) 0x10002, and an
 unknown group gets 0x1000c. If it succeeds, the reply is [1
 Status](status.md#m1) 0x259 (frame 84), and the server writes history record
-0x25a. The group's messages go with it, and no user gets a notice. Then the
+0x259. The group's messages go with it, and no user gets a notice. Then the
 server saves the newsgroups. <!-- [S `FUN_0805caf4`] -->
 
 ## <a id="m602"></a>602 Get Newsgroup
