@@ -1,8 +1,7 @@
 //! Chat: 201 Delete Chat through 222 Get Chat DCC Addresses.
 
-use super::{
-    len_u8, need, pad4, padding, strings, u16_at, u32_at, u64_at, DecodeError, EncodeError,
-};
+use super::{DecodeError, EncodeError};
+use crate::wire::{len_u32, len_u8, Reader, Writer};
 
 /// The ID of Public Chat, which always exists.
 pub const PUBLIC_CHAT: u32 = 1;
@@ -18,8 +17,9 @@ impl ChatId {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
-        Ok(Self(u32_at(buf, 0)))
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
+        Ok(Self(r.u32()?))
     }
 
     /// Encodes the payload.
@@ -43,10 +43,11 @@ impl JoinChat {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            chat_id: u32_at(buf, 0),
-            key: u32_at(buf, 4),
+            chat_id: r.u32()?,
+            key: r.u32()?,
         })
     }
 
@@ -97,40 +98,34 @@ impl ChatWindowInfo {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let count = usize::from(u16_at(buf, 0x16));
-        let ids_end = Self::HEADER_LEN + 4 * count;
-        need(buf, ids_end)?;
-        let members = (0..count)
-            .map(|i| u32_at(buf, Self::HEADER_LEN + 4 * i))
-            .collect();
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let time = r.u64()?;
+        let chat_id = r.at(8).u32()?;
+        let key = r.at(0x0c).u32()?;
+        let ignored_10 = r.at(0x10).array()?;
+        let flags = r.at(0x14).u16()?;
+        let count = usize::from(r.at(0x16).u16()?);
+        let ignored_18 = r.at(0x18).array()?;
         let [irc_server_len, irc_channel_len, name_len, topic_len, topic_setter_len] =
-            [0x1e, 0x1f, 0x20, 0x21, 0x22].map(|at| usize::from(buf[at]));
-        let ([name, topic, topic_setter, irc_server, irc_channel], _) = strings(
-            buf,
-            ids_end,
-            [
-                name_len,
-                topic_len,
-                topic_setter_len,
-                irc_server_len,
-                irc_channel_len,
-            ],
-        )?;
+            r.at(0x1e).array::<5>()?.map(usize::from);
+        let ignored_23 = r.at(0x23).u8()?;
+        r.at(Self::HEADER_LEN);
+        let members = (0..count).map(|_| r.u32()).collect::<Result<_, _>>()?;
         Ok(Self {
-            time: u64_at(buf, 0),
-            chat_id: u32_at(buf, 8),
-            key: u32_at(buf, 0x0c),
-            ignored_10: buf[0x10..0x14].try_into().expect("4 bytes"),
-            flags: u16_at(buf, 0x14),
-            ignored_18: buf[0x18..0x1e].try_into().expect("6 bytes"),
-            ignored_23: buf[0x23],
+            time,
+            chat_id,
+            key,
+            ignored_10,
+            flags,
+            ignored_18,
+            ignored_23,
             members,
-            name,
-            topic,
-            topic_setter,
-            irc_server,
-            irc_channel,
+            name: r.vec(name_len)?,
+            topic: r.vec(topic_len)?,
+            topic_setter: r.vec(topic_setter_len)?,
+            irc_server: r.vec(irc_server_len)?,
+            irc_channel: r.vec(irc_channel_len)?,
         })
     }
 
@@ -138,22 +133,26 @@ impl ChatWindowInfo {
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let count =
             u16::try_from(self.members.len()).map_err(|_| EncodeError::TooLong("members"))?;
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..8].copy_from_slice(&self.time.to_be_bytes());
-        out[8..0x0c].copy_from_slice(&self.chat_id.to_be_bytes());
-        out[0x0c..0x10].copy_from_slice(&self.key.to_be_bytes());
-        out[0x10..0x14].copy_from_slice(&self.ignored_10);
-        out[0x14..0x16].copy_from_slice(&self.flags.to_be_bytes());
-        out[0x16..0x18].copy_from_slice(&count.to_be_bytes());
-        out[0x18..0x1e].copy_from_slice(&self.ignored_18);
-        out[0x1e] = len_u8(&self.irc_server, "IRC server")?;
-        out[0x1f] = len_u8(&self.irc_channel, "IRC channel")?;
-        out[0x20] = len_u8(&self.name, "chat name")?;
-        out[0x21] = len_u8(&self.topic, "chat topic")?;
-        out[0x22] = len_u8(&self.topic_setter, "topic setter")?;
-        out[0x23] = self.ignored_23;
-        for id in &self.members {
-            out.extend_from_slice(&id.to_be_bytes());
+        let mut w = Writer::new();
+        w.u64(self.time)
+            .u32(self.chat_id)
+            .u32(self.key)
+            .at(0x10)
+            .bytes(&self.ignored_10)
+            .u16(self.flags)
+            .u16(count)
+            .at(0x18)
+            .bytes(&self.ignored_18)
+            .at(0x1e)
+            .u8(len_u8(&self.irc_server, "IRC server")?)
+            .u8(len_u8(&self.irc_channel, "IRC channel")?)
+            .u8(len_u8(&self.name, "chat name")?)
+            .u8(len_u8(&self.topic, "chat topic")?)
+            .u8(len_u8(&self.topic_setter, "topic setter")?)
+            .u8(self.ignored_23)
+            .at(Self::HEADER_LEN);
+        for &id in &self.members {
+            w.u32(id);
         }
         for s in [
             &self.name,
@@ -162,9 +161,9 @@ impl ChatWindowInfo {
             &self.irc_server,
             &self.irc_channel,
         ] {
-            out.extend_from_slice(s);
+            w.bytes(s);
         }
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -187,12 +186,13 @@ impl ChatUserChange {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            chat_id: u32_at(buf, 0),
-            user_id: u32_at(buf, 4),
-            ignored_08: buf[8],
-            ignored_09: buf[9..0x0c].try_into().expect("3 bytes"),
+            chat_id: r.u32()?,
+            user_id: r.u32()?,
+            ignored_08: r.u8()?,
+            ignored_09: r.array()?,
         })
     }
 
@@ -228,12 +228,13 @@ impl ChatText {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
         Ok(Self {
-            chat_id: u32_at(buf, 0),
-            user_id: u32_at(buf, 4),
-            ignored: buf[8..0x0c].try_into().expect("4 bytes"),
-            text: buf[Self::HEADER_LEN..].to_vec(),
+            chat_id: r.u32()?,
+            user_id: r.u32()?,
+            ignored: r.array()?,
+            text: r.at(Self::HEADER_LEN).rest().to_vec(),
         })
     }
 
@@ -242,12 +243,13 @@ impl ChatText {
         if self.text.len() > Self::MAX_TEXT_LEN {
             return Err(EncodeError::TooLong("chat text"));
         }
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..4].copy_from_slice(&self.chat_id.to_be_bytes());
-        out[4..8].copy_from_slice(&self.user_id.to_be_bytes());
-        out[8..0x0c].copy_from_slice(&self.ignored);
-        out.extend_from_slice(&self.text);
-        Ok(out)
+        Ok(Writer::new()
+            .u32(self.chat_id)
+            .u32(self.user_id)
+            .bytes(&self.ignored)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.text)
+            .finish())
     }
 }
 
@@ -272,27 +274,33 @@ impl SetChatTopic {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let ([topic], end) = strings(buf, Self::HEADER_LEN, [usize::from(buf[0x0a])])?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let chat_id = r.u32()?;
+        let ignored_04 = r.array()?;
+        let topic_len = r.at(0x0a).u8()?;
+        let ignored_0b = r.u8()?;
         Ok(Self {
-            chat_id: u32_at(buf, 0),
-            ignored_04: buf[4..0x0a].try_into().expect("6 bytes"),
-            ignored_0b: buf[0x0b],
-            topic,
-            rest: buf[end..].to_vec(),
+            chat_id,
+            ignored_04,
+            ignored_0b,
+            topic: r.at(Self::HEADER_LEN).vec(usize::from(topic_len))?,
+            rest: r.rest().to_vec(),
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..4].copy_from_slice(&self.chat_id.to_be_bytes());
-        out[4..0x0a].copy_from_slice(&self.ignored_04);
-        out[0x0a] = len_u8(&self.topic, "topic")?;
-        out[0x0b] = self.ignored_0b;
-        out.extend_from_slice(&self.topic);
-        out.extend_from_slice(&self.rest);
-        Ok(out)
+        Ok(Writer::new()
+            .u32(self.chat_id)
+            .bytes(&self.ignored_04)
+            .at(0x0a)
+            .u8(len_u8(&self.topic, "topic")?)
+            .u8(self.ignored_0b)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.topic)
+            .bytes(&self.rest)
+            .finish())
     }
 }
 
@@ -321,33 +329,43 @@ impl ChatTopicChanged {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [usize::from(buf[0x18]), usize::from(buf[0x19])];
-        let ([topic, nick], _) = strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let time = r.u64()?;
+        let chat_id = r.at(8).u32()?;
+        let user_id = r.at(0x0c).u32()?;
+        let ignored_10 = r.at(0x10).array()?;
+        let topic_len = r.at(0x18).u8()?;
+        let nick_len = r.u8()?;
+        let ignored_1a = r.at(0x1a).array()?;
+        r.at(Self::HEADER_LEN);
         Ok(Self {
-            time: u64_at(buf, 0),
-            chat_id: u32_at(buf, 8),
-            user_id: u32_at(buf, 0x0c),
-            ignored_10: buf[0x10..0x18].try_into().expect("8 bytes"),
-            ignored_1a: buf[0x1a..0x1c].try_into().expect("2 bytes"),
-            topic,
-            nick,
+            time,
+            chat_id,
+            user_id,
+            ignored_10,
+            ignored_1a,
+            topic: r.vec(usize::from(topic_len))?,
+            nick: r.vec(usize::from(nick_len))?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..8].copy_from_slice(&self.time.to_be_bytes());
-        out[8..0x0c].copy_from_slice(&self.chat_id.to_be_bytes());
-        out[0x0c..0x10].copy_from_slice(&self.user_id.to_be_bytes());
-        out[0x10..0x18].copy_from_slice(&self.ignored_10);
-        out[0x18] = len_u8(&self.topic, "topic")?;
-        out[0x19] = len_u8(&self.nick, "nick")?;
-        out[0x1a..0x1c].copy_from_slice(&self.ignored_1a);
-        out.extend_from_slice(&self.topic);
-        out.extend_from_slice(&self.nick);
-        Ok(out)
+        Ok(Writer::new()
+            .u64(self.time)
+            .u32(self.chat_id)
+            .u32(self.user_id)
+            .at(0x10)
+            .bytes(&self.ignored_10)
+            .at(0x18)
+            .u8(len_u8(&self.topic, "topic")?)
+            .u8(len_u8(&self.nick, "nick")?)
+            .bytes(&self.ignored_1a)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.topic)
+            .bytes(&self.nick)
+            .finish())
     }
 }
 
@@ -374,20 +392,21 @@ impl ChatInvite {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let count = usize::from(u16_at(buf, 8));
-        let ids_end = Self::HEADER_LEN + 4 * count;
-        need(buf, ids_end)?;
-        let user_ids = (0..count)
-            .map(|i| u32_at(buf, Self::HEADER_LEN + 4 * i))
-            .collect();
-        let ([message], _) = strings(buf, ids_end, [usize::from(buf[0x0f])])?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let chat_id = r.u32()?;
+        let ignored_04 = r.at(4).array()?;
+        let count = usize::from(r.at(8).u16()?);
+        let ignored_0a = r.at(0x0a).array()?;
+        let message_len = r.at(0x0f).u8()?;
+        r.at(Self::HEADER_LEN);
+        let user_ids = (0..count).map(|_| r.u32()).collect::<Result<_, _>>()?;
         Ok(Self {
-            chat_id: u32_at(buf, 0),
-            ignored_04: buf[4..8].try_into().expect("4 bytes"),
-            ignored_0a: buf[0x0a..0x0f].try_into().expect("5 bytes"),
+            chat_id,
+            ignored_04,
+            ignored_0a,
             user_ids,
-            message,
+            message: r.vec(usize::from(message_len))?,
         })
     }
 
@@ -396,17 +415,20 @@ impl ChatInvite {
         if self.user_ids.len() > Self::MAX_INVITEES {
             return Err(EncodeError::TooLong("invitees"));
         }
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..4].copy_from_slice(&self.chat_id.to_be_bytes());
-        out[4..8].copy_from_slice(&self.ignored_04);
-        out[8..0x0a].copy_from_slice(&(self.user_ids.len() as u16).to_be_bytes());
-        out[0x0a..0x0f].copy_from_slice(&self.ignored_0a);
-        out[0x0f] = len_u8(&self.message, "invite message")?;
-        for id in &self.user_ids {
-            out.extend_from_slice(&id.to_be_bytes());
+        let count =
+            u16::try_from(self.user_ids.len()).map_err(|_| EncodeError::TooLong("invitees"))?;
+        let mut w = Writer::new();
+        w.u32(self.chat_id)
+            .bytes(&self.ignored_04)
+            .u16(count)
+            .bytes(&self.ignored_0a)
+            .at(0x0f)
+            .u8(len_u8(&self.message, "invite message")?)
+            .at(Self::HEADER_LEN);
+        for &id in &self.user_ids {
+            w.u32(id);
         }
-        out.extend_from_slice(&self.message);
-        Ok(out)
+        Ok(w.bytes(&self.message).finish())
     }
 }
 
@@ -439,37 +461,49 @@ impl ChatInvitation {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [usize::from(buf[0x18]), usize::from(buf[0x19])];
-        let ([message, name], _) = strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let chat_id = r.u32()?;
+        let key = r.u32()?;
+        let user_id = r.u32()?;
+        let ignored_0c = r.at(0x0c).u32()?;
+        let ignored_10 = r.at(0x10).u16()?;
+        let ignored_12 = r.at(0x12).array()?;
+        let message_len = r.at(0x18).u8()?;
+        let name_len = r.u8()?;
+        let ignored_1a = r.at(0x1a).array()?;
+        r.at(Self::HEADER_LEN);
         Ok(Self {
-            chat_id: u32_at(buf, 0),
-            key: u32_at(buf, 4),
-            user_id: u32_at(buf, 8),
-            ignored_0c: u32_at(buf, 0x0c),
-            ignored_10: u16_at(buf, 0x10),
-            ignored_12: buf[0x12..0x18].try_into().expect("6 bytes"),
-            ignored_1a: buf[0x1a..0x1c].try_into().expect("2 bytes"),
-            message,
-            name,
+            chat_id,
+            key,
+            user_id,
+            ignored_0c,
+            ignored_10,
+            ignored_12,
+            ignored_1a,
+            message: r.vec(usize::from(message_len))?,
+            name: r.vec(usize::from(name_len))?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.chat_id.to_be_bytes());
-        out[4..8].copy_from_slice(&self.key.to_be_bytes());
-        out[8..0x0c].copy_from_slice(&self.user_id.to_be_bytes());
-        out[0x0c..0x10].copy_from_slice(&self.ignored_0c.to_be_bytes());
-        out[0x10..0x12].copy_from_slice(&self.ignored_10.to_be_bytes());
-        out[0x12..0x18].copy_from_slice(&self.ignored_12);
-        out[0x18] = len_u8(&self.message, "invite message")?;
-        out[0x19] = len_u8(&self.name, "chat name")?;
-        out[0x1a..0x1c].copy_from_slice(&self.ignored_1a);
-        out.extend_from_slice(&self.message);
-        out.extend_from_slice(&self.name);
-        Ok(out)
+        Ok(Writer::new()
+            .u32(self.chat_id)
+            .u32(self.key)
+            .u32(self.user_id)
+            .u32(self.ignored_0c)
+            .at(0x10)
+            .u16(self.ignored_10)
+            .bytes(&self.ignored_12)
+            .at(0x18)
+            .u8(len_u8(&self.message, "invite message")?)
+            .u8(len_u8(&self.name, "chat name")?)
+            .bytes(&self.ignored_1a)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.message)
+            .bytes(&self.name)
+            .finish())
     }
 }
 
@@ -500,51 +534,56 @@ impl ChatListEntry {
 
     /// Decodes the payload of 215 Chat List.
     pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
-        need(buf, 4)?;
-        let count = u32_at(buf, 0) as usize;
-        let mut at = 4;
+        let mut list_reader = Reader::new(buf);
+        let count = list_reader.len32()?;
+        let mut rest = list_reader.rest();
         let mut list = Vec::with_capacity(count.min(buf.len()));
         for _ in 0..count {
-            let entry = &buf[at..];
-            need(entry, Self::HEADER_LEN)?;
-            let lens = [usize::from(entry[0x12]), usize::from(entry[0x13])];
-            let ([name, description], end) = strings(entry, Self::HEADER_LEN, lens)?;
-            let (padding, padded) = padding(entry, end);
+            let mut r = Reader::new(rest);
+            r.need(Self::HEADER_LEN)?;
+            let chat_id = r.u32()?;
+            let key = r.u32()?;
+            let ignored = r.at(8).array()?;
+            let flags = r.at(0x0e).u16()?;
+            let member_count = r.at(0x10).u16()?;
+            let name_len = r.at(0x12).u8()?;
+            let description_len = r.u8()?;
+            r.at(Self::HEADER_LEN);
             list.push(Self {
-                chat_id: u32_at(entry, 0),
-                key: u32_at(entry, 4),
-                ignored: entry[8..0x0e].try_into().expect("6 bytes"),
-                flags: u16_at(entry, 0x0e),
-                member_count: u16_at(entry, 0x10),
-                name,
-                description,
-                padding,
+                chat_id,
+                key,
+                ignored,
+                flags,
+                member_count,
+                name: r.vec(usize::from(name_len))?,
+                description: r.vec(usize::from(description_len))?,
+                padding: r.padding(),
             });
-            at += padded;
+            rest = r.rest();
         }
         Ok(list)
     }
 
     /// Encodes the payload of 215 Chat List.
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let count = u32::try_from(list.len()).map_err(|_| EncodeError::TooLong("chat list"))?;
-        let mut out = count.to_be_bytes().to_vec();
+        let mut w = Writer::new();
+        w.u32(len_u32(list.len(), "chat list")?);
         for entry in list {
-            let mut fixed = [0; Self::HEADER_LEN];
-            fixed[0..4].copy_from_slice(&entry.chat_id.to_be_bytes());
-            fixed[4..8].copy_from_slice(&entry.key.to_be_bytes());
-            fixed[8..0x0e].copy_from_slice(&entry.ignored);
-            fixed[0x0e..0x10].copy_from_slice(&entry.flags.to_be_bytes());
-            fixed[0x10..0x12].copy_from_slice(&entry.member_count.to_be_bytes());
-            fixed[0x12] = len_u8(&entry.name, "chat name")?;
-            fixed[0x13] = len_u8(&entry.description, "chat description")?;
-            out.extend_from_slice(&fixed);
-            out.extend_from_slice(&entry.name);
-            out.extend_from_slice(&entry.description);
-            out.extend_from_slice(&entry.padding);
-            out.resize(pad4(out.len()), 0);
+            let start = w.len();
+            w.u32(entry.chat_id)
+                .u32(entry.key)
+                .bytes(&entry.ignored)
+                .u16(entry.flags)
+                .u16(entry.member_count)
+                .u8(len_u8(&entry.name, "chat name")?)
+                .u8(len_u8(&entry.description, "chat description")?)
+                .at(start.saturating_add(Self::HEADER_LEN))
+                .bytes(&entry.name)
+                .bytes(&entry.description)
+                .bytes(&entry.padding)
+                .pad4();
         }
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -569,39 +608,40 @@ impl DccAddress {
 
     /// Decodes the payload of 223 Chat DCC Addresses: entries until the end.
     pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
-        let mut at = 0;
+        let mut rest = buf;
         let mut list = Vec::new();
-        while at < buf.len() {
-            let entry = &buf[at..];
-            need(entry, Self::HEADER_LEN)?;
-            let ([address], end) = strings(entry, Self::HEADER_LEN, [usize::from(entry[0x0e])])?;
-            let (padding, padded) = padding(entry, end);
+        while !rest.is_empty() {
+            let mut r = Reader::new(rest);
+            r.need(Self::HEADER_LEN)?;
+            let user_id = r.u32()?;
+            let ignored_04 = r.array()?;
+            let address_len = r.at(0x0e).u8()?;
+            let ignored_0f = r.u8()?;
             list.push(Self {
-                user_id: u32_at(entry, 0),
-                ignored_04: entry[4..0x0e].try_into().expect("10 bytes"),
-                ignored_0f: entry[0x0f],
-                address,
-                padding,
+                user_id,
+                ignored_04,
+                ignored_0f,
+                address: r.at(Self::HEADER_LEN).vec(usize::from(address_len))?,
+                padding: r.padding(),
             });
-            at += padded;
+            rest = r.rest();
         }
         Ok(list)
     }
 
     /// Encodes the payload of 223 Chat DCC Addresses.
     pub fn encode_list(list: &[Self]) -> Result<Vec<u8>, EncodeError> {
-        let mut out = Vec::new();
+        let mut w = Writer::new();
         for entry in list {
-            let start = out.len();
-            out.extend_from_slice(&entry.user_id.to_be_bytes());
-            out.extend_from_slice(&entry.ignored_04);
-            out.push(len_u8(&entry.address, "DCC address")?);
-            out.push(entry.ignored_0f);
-            out.extend_from_slice(&entry.address);
-            out.extend_from_slice(&entry.padding);
-            out.resize(start + pad4(out.len() - start), 0);
+            w.u32(entry.user_id)
+                .bytes(&entry.ignored_04)
+                .u8(len_u8(&entry.address, "DCC address")?)
+                .u8(entry.ignored_0f)
+                .bytes(&entry.address)
+                .bytes(&entry.padding)
+                .pad4();
         }
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -647,53 +687,66 @@ impl ChatRecord {
 
     /// Decodes the record at the start of `buf`, returning it and its length.
     pub fn decode_with_len(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [0x2a, 0x2b, 0x2c, 0x2d].map(|at| usize::from(buf[at]));
-        let ([name, description, irc_server, irc_channel], end) =
-            strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let chat_id = r.u32()?;
+        let key = r.u32()?;
+        let ignored_08 = r.at(8).array()?;
+        let join_classes = r.at(0x14).u32()?;
+        let send_classes = r.at(0x18).u32()?;
+        let topic_classes = r.at(0x1c).u32()?;
+        let ignored_20 = r.at(0x20).array()?;
+        let flags = r.at(0x28).u16()?;
+        let [name, description, irc_server, irc_channel] =
+            r.at(0x2a).array::<4>()?.map(usize::from);
+        let ignored_2e = r.at(0x2e).array()?;
+        r.at(Self::HEADER_LEN);
         let record = Self {
-            chat_id: u32_at(buf, 0),
-            key: u32_at(buf, 4),
-            ignored_08: buf[8..0x14].try_into().expect("12 bytes"),
-            join_classes: u32_at(buf, 0x14),
-            send_classes: u32_at(buf, 0x18),
-            topic_classes: u32_at(buf, 0x1c),
-            ignored_20: buf[0x20..0x28].try_into().expect("8 bytes"),
-            flags: u16_at(buf, 0x28),
-            ignored_2e: buf[0x2e..0x30].try_into().expect("2 bytes"),
-            name,
-            description,
-            irc_server,
-            irc_channel,
+            chat_id,
+            key,
+            ignored_08,
+            join_classes,
+            send_classes,
+            topic_classes,
+            ignored_20,
+            flags,
+            ignored_2e,
+            name: r.vec(name)?,
+            description: r.vec(description)?,
+            irc_server: r.vec(irc_server)?,
+            irc_channel: r.vec(irc_channel)?,
         };
-        Ok((record, end))
+        Ok((record, r.pos()))
     }
 
     /// Encodes the record.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.chat_id.to_be_bytes());
-        out[4..8].copy_from_slice(&self.key.to_be_bytes());
-        out[8..0x14].copy_from_slice(&self.ignored_08);
-        out[0x14..0x18].copy_from_slice(&self.join_classes.to_be_bytes());
-        out[0x18..0x1c].copy_from_slice(&self.send_classes.to_be_bytes());
-        out[0x1c..0x20].copy_from_slice(&self.topic_classes.to_be_bytes());
-        out[0x20..0x28].copy_from_slice(&self.ignored_20);
-        out[0x28..0x2a].copy_from_slice(&self.flags.to_be_bytes());
-        out[0x2a] = len_u8(&self.name, "chat name")?;
-        out[0x2b] = len_u8(&self.description, "chat description")?;
-        out[0x2c] = len_u8(&self.irc_server, "irc_server string")?;
-        out[0x2d] = len_u8(&self.irc_channel, "irc_channel string")?;
-        out[0x2e..0x30].copy_from_slice(&self.ignored_2e);
+        let mut w = Writer::new();
+        w.u32(self.chat_id)
+            .u32(self.key)
+            .bytes(&self.ignored_08)
+            .at(0x14)
+            .u32(self.join_classes)
+            .u32(self.send_classes)
+            .u32(self.topic_classes)
+            .bytes(&self.ignored_20)
+            .at(0x28)
+            .u16(self.flags)
+            .u8(len_u8(&self.name, "chat name")?)
+            .u8(len_u8(&self.description, "chat description")?)
+            .u8(len_u8(&self.irc_server, "irc_server string")?)
+            .u8(len_u8(&self.irc_channel, "irc_channel string")?)
+            .bytes(&self.ignored_2e)
+            .at(Self::HEADER_LEN);
         for s in [
             &self.name,
             &self.description,
             &self.irc_server,
             &self.irc_channel,
         ] {
-            out.extend_from_slice(s);
+            w.bytes(s);
         }
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -712,10 +765,11 @@ impl ChatDeleted {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            chat_id: u32_at(buf, 0),
-            user_id: u32_at(buf, 4),
+            chat_id: r.u32()?,
+            user_id: r.u32()?,
         })
     }
 
