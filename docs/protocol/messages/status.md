@@ -32,7 +32,7 @@ Struct `StatusDetail` (16 bytes):<a id="sStatusDetail"></a>
 | 0x00 | 4 | `u32` | `module` | The module tag of the code that gave the error, as packed ASCII: `0x54524e` is `TRN`, and 0x46 is the path code. |
 | 0x04 | 4 | `u32` | `line` | The source line of the code that gave the error. |
 | 0x08 | 4 | `u32` | `extra` | A value from the code that gave the error. |
-| 0x0c | 4 | `u32` | `ignored` | 0 as sent. |
+| 0x0c | 4 | `u32` | `ignored` | 0 as sent, and unused. <!-- [S `FUN_08086640`, `FUN_08086760`, client `FUN_080eb4c4`] --> |
 
 The error form is 24 bytes: `code`, `request_type_or_value`, and one
 `StatusDetail` in `detail`. For example: <!-- [O] -->

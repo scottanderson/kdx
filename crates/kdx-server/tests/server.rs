@@ -241,7 +241,7 @@ async fn a_later_identity_goes_to_everyone() {
             UserRecord::decode(&event(client, MessageType::USER_CHANGED).await).unwrap();
         assert_eq!(record.nick, b"newname");
         assert_eq!(record.info, b"back soon");
-        assert_eq!(record.flags, 0x04, "the client sets only bit 2");
+        assert_eq!(record.flags, UserRecord::FADE, "the client sets only bit 2");
     }
 }
 
@@ -262,7 +262,7 @@ async fn the_hidden_marker_is_removed_from_the_info() {
     let client = login(addr, b"", b"", &record).await.unwrap();
     let me = &client.users[0];
     assert_eq!(me.info, b"hello");
-    assert_eq!(me.flags, 0x06);
+    assert_eq!(me.flags, UserRecord::FADE | UserRecord::MARKER);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -171,7 +171,7 @@ Message types the protocol reference does not cover yet are listed in
 
 | Address | What |
 |---|---|
-| `0x08085328` | create connection object (magic `0x2aa24aec`, sub-protocol, sub-version) |
+| `0x08085328` | create connection object (magic `0x2aa24aec`, sub-protocol, sub-version, hello nonce from time and random bytes) |
 | `0x0808529c` | set challenge table (default "All your base…") |
 | `0x08085500` | set login name + 32-byte account key (also runs the Twofish key schedule) |
 | `0x08085a04` | handshake state machine |
@@ -200,11 +200,12 @@ Message types the protocol reference does not cover yet are listed in
 | `0x080528c8` | session read loop: drops replies, updates idle time, calls the dispatcher |
 | `0x0804fdac` | message dispatcher (type → handler); catch at `0x0805090c` sends Status (1) |
 | `0x08086640` / `0x080865c0` | send Status (1): error form / success form |
+| `0x08086760` | decode Status (1) |
 | `0x08049d14` | message type → name (jump table at `0x080abc6c`) |
 | `0x08066d04` | error code → text (codes at `0x080b1dc0`, text at `0x080b1f00`) |
 | `0x0804ad64` | broadcast a message to all users |
 | `0x0805c87c` | send a message to the users whose class is in a class bitmap ([613 News Message Posted](../docs/protocol/messages/news.md#m613)) |
-| `0x0804af04` | encode a user record |
+| `0x0804af04` / `0x0804b304` | encode a user record / handle [100 Set Identity](../docs/protocol/messages/session.md#m100) (hidden marker check) |
 | `0x0804b114` | post-login: sends [105 Server Info](../docs/protocol/messages/session.md#m105), [107 Server Greeting](../docs/protocol/messages/session.md#m107), [106 Server Icon](../docs/protocol/messages/session.md#m106), [213 Must Join Chat](../docs/protocol/messages/chat.md#m213) |
 | `0x08061d80` | write a server history record and push [183 Server History Added](../docs/protocol/messages/administration.md#m183) |
 | `0x080969f8` / `0x08069880` / `0x08096b4c` | file path: decode / validate / join to a host path |
@@ -265,6 +266,10 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x0804c01c` | send [118 (unnamed)](../docs/protocol/messages/session.md#m118) (license report) on a timer |
 | `KDXClientBETA5-Lnx` | `0x0804d654` | build the [100 Set Identity](../docs/protocol/messages/session.md#m100) user record |
 | `KDXClientBETA5-Lnx` | `0x080542b4` | draw a user list row: account color strip, background (gradient with flag bit 2), text color |
+| `KDXClientBETA5-Lnx` | `0x080561c0` / `0x08056a54` | [102 User Changed](../docs/protocol/messages/session.md#m102) handler (color timer for flag bit 1) / add a user from a record |
+| `KDXClientBETA5-Lnx` | `0x0804c444` / `0x080672ec` | user icon: decode / encode (kind 1 or 3) |
+| `KDXClientBETA5-Lnx` | `0x0808bbb8` / `0x0808e90c` | icon bitmap of [106 Server Icon](../docs/protocol/messages/session.md#m106): decode / encode |
+| `KDXClientBETA5-Lnx` | `0x080eb4c4` | decode Status (1) |
 | `KDXClientBETA5-Lnx` | `0x0808fae4` / `0x0808f77c` / `0x0808efcc` | DCC listener / accept / login callback |
 | `KDXClientBETA5-Lnx` | `0x0808f3e0` / `0x0808eefc` / `0x0808ff64` | DCC primary connection loop / send [117 SKPK](../docs/protocol/messages/session.md#m117) / handle [117 SKPK](../docs/protocol/messages/session.md#m117) |
 | `KDXClientBETA5-Lnx` | `0x08092240` / `0x08094074` / `0x08094218` | voice: open secondary connection / handle [1000 Start Voice](../docs/protocol/messages/voice.md#m1000) / handle [1001 Start Voice (R)](../docs/protocol/messages/voice.md#m1001) |

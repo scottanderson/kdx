@@ -2,8 +2,8 @@
 
 For hex and field notation, see [Conventions](README.md#conventions).
 
-This page describes the strings, times, paths, and user and chat records that
-many messages share.
+This page describes the strings, times, paths, user and chat records, and icons
+that many messages share.
 
 ## Strings
 
@@ -224,39 +224,142 @@ Struct `UserRecord` (dynamic):<a id="sUserRecord"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `user_id` | The server assigns it. 0 in [100 Set Identity](messages/session.md#m100). |
-| 0x04 | 1 | `u8` | `status` | The value that [110 Set Mini User Icon](messages/session.md#m110) sets. |
-| 0x05 | 5 | `u8[5]` | `ignored_05` | 0 as sent. |
+| 0x04 | 1 | `u8` | `mini_icon` | The index of the user's mini icon, which [110 Set Mini User Icon](messages/session.md#m110) sets. |
+| 0x05 | 5 | `u8[5]` | `ignored_05` | 0 as sent, and unused; see below. |
 | 0x0a | 2 | `u16` | `client_port` | The port of the client's DCC listener, 10600 by default, or 0 if it has none. <!-- [S client `FUN_0804d654`; O] 10600 in the capture --> |
 | 0x0c | 2 | `u16` | `icon_len` |  |
 | 0x0e | 3 | [`Color`](#sColor) | `text_color` | The [color](#colors) of the nick and info text in the user list. The client chooses it. <!-- [S client `FUN_0804d654`, `FUN_080542b4`] --> `00 00 00` in the capture. <!-- [O] --> |
 | 0x11 | 3 | [`Color`](#sColor) | `background_color` | The background of the user's row in the user list. The client chooses it. <!-- [S client `FUN_0804d654`, `FUN_080542b4`] --> `ff cc 00` in the capture. <!-- [O] --> |
 | 0x14 | 3 | [`Color`](#sColor) | `account_color` | The strip at the left of the row: the server sets the class's color, or the account's under Color Overrides Class. <!-- [S `FUN_0804af04`, `FUN_08054900`, client `FUN_080542b4`] --> |
 | 0x17 | 1 | `u8` | `flags` | Bit 2, from the client: a gradient from `background_color` to `text_color` at the right of the row. <!-- [S client `FUN_080542b4`] --> Bit 1: see below. |
-| 0x18 | 1 | `u8` | `extra_len` |  |
+| 0x18 | 1 | `u8` | `extra_len` | 0 as sent. |
 | 0x19 | 1 | `u8` | `nick_len` |  |
 | 0x1a | 1 | `u8` | `info_len` |  |
-| 0x1b | 1 | `u8` | `ignored_1b` | 0 as sent. |
-| 0x1c | `icon_len` | `u8[]` | `icon` | Less than 0x709 bytes. |
-|  | `extra_len` | `u8[]` | `extra` | The server skips it. |
-|  | `nick_len` | `str` | `nick` |  |
+| 0x1b | 1 | `u8` | `ignored_1b` | 0 as sent, and unused. |
+| 0x1c | `icon_len` | `u8[]` | `icon` | A [`UserIcon`](#sUserIcon), less than 0x709 bytes. |
+|  | `extra_len` | `u8[]` | `extra` | Empty as sent. The server and the client skip it. |
+|  | `nick_len` | `str` | `nick` | The client keeps at most 0x3f bytes. <!-- [S client `FUN_08056a54`] --> |
 |  | `info_len` | `str` | `info` | At most 0x7f bytes. |
-|  | pad4 | `u8[]` | `padding` | The server adds it in [101 User List](messages/session.md#m101). The client sends none. |
+|  | pad4 | `u8[]` | `padding` | Zeros from the server. The client sends none. |
 
 - The client sends [100 Set Identity](messages/session.md#m100) without padding:
   565 bytes in the capture. The server pads each record of [101 User
   List](messages/session.md#m101) with zeros to a multiple of 4: 568 bytes. <!--
   [O] --> `kdx_proto::msg::UserRecord` encodes both again.
+- The server clears the record's first 0x1c bytes and the last word of the
+  padded record before it writes the fields, so the padding is always zero in
+  [101 User List](messages/session.md#m101), [102 User
+  Changed](messages/session.md#m102), and [103 User
+  Joined](messages/session.md#m103). <!-- [S `FUN_0804af04`] --> The 1 to 3
+  bytes after the records in `linux-server-settings` frames 199 and 201 are
+  zero. <!-- [O] -->
+- The client builds the record in memory that it clears first, so `ignored_05`
+  and `ignored_1b` are 0 from both sides. It writes 0 in `extra_len`, and the
+  server writes 0 in `extra_len` and sends no `extra`. <!-- [S client
+  `FUN_0804d654`, `FUN_0804af04`] --> No reader looks at `ignored_05`,
+  `ignored_1b`, or `extra`: the server reads only `mini_icon`, `client_port`,
+  `icon_len`, the two colors from the client, flag bit 2, and the strings. The
+  client also reads `user_id`, `account_color`, and the whole `flags` byte. <!--
+  [S `FUN_0804b304`, client `FUN_080561c0`, client `FUN_08056a54`] -->
 - The client sends 0 in `account_color`, and the server sends `ff 00 00` for
   admin. <!-- [O] -->
-- The icon is a bitmap with 2 bits per pixel, about 0x200 bytes in the
-  capture. <!-- [O] -->
 - The server [filters](#filtered-text) the info text.
 - If the filtered info text ends with 0xac, the server hashes its last 0x17
-  bytes (FNV, seed 0x496c). If the result is 0x9652a79d, the bytes are a hidden
-  marker: the server removes them and sets flag bit 1. The marker probably
-  identifies the client. <!-- [S `FUN_0804b304`; I] --> The filter runs first,
-  so the marker must end with a whole UTF-8 sequence, such as `e2 82 ac` (€).
-  <!-- [S `FUN_08081f60`] -->
+  bytes (FNV-1, seed 0x496c). If the result is 0x9652a79d, the bytes are a
+  hidden marker: the server removes them and sets flag bit 1. It clears the bit
+  for any other info text. <!-- [S `FUN_0804b304`] --> The filter runs first, so
+  the marker must end with a whole UTF-8 sequence, such as `e2 82 ac` (€). <!--
+  [S `FUN_08081f60`] -->
+
+The client reads flag bit 1 only in [102 User
+Changed](messages/session.md#m102). With the bit set, it starts a timer that
+changes the user's row every 100 ms, probably: the background and the strip go
+round the color wheel in steps of 0x20, and the text takes the inverse color.
+<!-- [S client `FUN_080561c0`, `FUN_08056c78`, `FUN_08096d98`] --> A [102 User
+Changed](messages/session.md#m102) without the bit, for any user, stops the
+timer. The client reads no other bit of `flags` than bits 1 and 2, and the
+server sets no other bit. <!-- [S client `FUN_080542b4`, `FUN_0804b304`] -->
+
+No client build that we have sends the marker. All server builds from 0.949 to
+1.620 check it, but no client build has the hash constants, and no extracted
+file of the archives in `vendor/MANIFEST.md` holds 0x17 bytes that end with 0xac
+and give the hash. <!-- [S] a scan of every file under vendor/haxial/ --> So the
+marker is probably a string that a user types at the end of the info text, and
+that only Haxial knew. <!-- [I] --> Its bytes are not decidable from the builds,
+because many strings give the same hash. <!-- [I] -->
+
+## Icons
+
+### User icon
+
+<!-- [S client `FUN_0804c444`, `FUN_080672ec`; O `captures/first-connect.pcapng`
+frame 22] -->
+
+The `icon` of a [user record](#user-record) is a 32×32 bitmap with a palette.
+
+Struct `UserIcon` (dynamic):<a id="sUserIcon"></a>
+
+| Off | Size | Type | Field | Notes |
+|---|---|---|---|---|
+| 0x00 | 1 | `u8` | `kind` | 1 or 2: 4 bits per pixel. 3 or 4: 8 bits per pixel. The client rejects other values. |
+| 0x01 | 1 | `u8` | `more_colors_count` | The number of palette colors after `first_color`. |
+| 0x02 | 3 | [`Color`](#sColor) | `first_color` | Palette index 0. |
+| 0x05 | `more_colors_count` | [`Color`](#sColor)`[]` | `more_colors` | Palette indexes 1 and up. |
+|  | rest | `u8[]` | `pixels` | 32 rows, 0x10 bytes each with 4 bits per pixel, or 0x20 bytes with 8. |
+
+- The client draws a 4-bit row from the high nibble of each byte to the low
+  nibble. <!-- [S client `FUN_080cda2c`] -->
+- The client reads 0x200 or 0x400 bytes of `pixels`, and ignores any bytes
+  after them. It rejects an icon that is too short. <!-- [S client
+  `FUN_0804c444`] -->
+- The client's encoder draws the user's picture into 32×32 pixels and counts
+  its colors. With 16 colors or fewer it writes kind 1, and with more it writes
+  kind 3. <!-- [S client `FUN_080672ec`] --> Client 1.600 for Windows does the
+  same. <!-- [S `FUN_00412bb0`, `FUN_00402c50`] --> Neither writes kinds 2
+  and 4, and both readers treat them as 1 and 3. So their meaning is not
+  decidable from these builds.
+- The icon in `first-connect` frame 22 is 523 bytes: kind 1,
+  `more_colors_count` 2 (white, `ff cc 00`, and black), and 0x200 bytes of
+  pixels. <!-- [O] -->
+
+The server does not look into the icon. It only checks that `icon_len` is less
+than 0x709. <!-- [S `FUN_0804b304`] -->
+
+### Icon bitmap
+
+<!-- [S client `FUN_0808bbb8`, `FUN_0808e90c`; O
+`captures/linux-server-settings.pcapng` frames 83, 221] -->
+
+[106 Server Icon](messages/session.md#m106) and the icon section of the server
+settings use a bitmap with its own size.
+
+Struct `IconBitmap` (dynamic):<a id="sIconBitmap"></a>
+
+| Off | Size | Type | Field | Notes |
+|---|---|---|---|---|
+| 0x00 | 1 | `u8` | `format` | 1. The client rejects other values. |
+| 0x01 | 1 | `u8` | `width` | In pixels, not 0. |
+| 0x02 | 1 | `u8` | `height` | In pixels, not 0. |
+| 0x03 | 1 | `u8` | `depth` | Bits per pixel: 4 or 8. The client rejects other values. |
+| 0x04 | 1 | `u8` | `ignored_04` | 0 as sent, and unused. |
+| 0x05 | 1 | `u8` | `more_colors_count` | The number of palette colors after `first_color`. |
+| 0x06 | 3 | [`Color`](#sColor) | `first_color` | Palette index 0. |
+| 0x09 | `more_colors_count` | [`Color`](#sColor)`[]` | `more_colors` | Palette indexes 1 and up. |
+|  | pad4 | `u8[]` | `padding` | Uninitialized memory from the client. |
+|  | rest | `u8[]` | `pixels` | `height` rows. |
+
+- A row with 4 bits per pixel is `(width + 7) / 8 × 4` bytes, and a row with 8
+  bits per pixel is `width` rounded up to a multiple of 4. <!-- [S client
+  `FUN_0808bbb8`] -->
+- The client's encoder cuts the picture to at most 0x98 × 0x28 pixels. With 16
+  colors or fewer it writes depth 4, and with more it writes depth 8. It takes
+  the memory for the bitmap without clearing it, so up to 3 bytes of `padding`
+  are uninitialized. <!-- [S client `FUN_0808e90c`, `FUN_08108ba0`] -->
+- In `linux-server-settings` frame 83, the server icon is 524 bytes: `01 20 20
+  04 00 01`, a 32×32 bitmap with 4 bits per pixel and two colors, black and `ff
+  cc 00`, then 0x200 bytes of pixels. <!-- [O] -->
+
+The server sends the stored bytes as they are. <!-- [S `FUN_0804b114`] -->
 
 ## Chat record
 

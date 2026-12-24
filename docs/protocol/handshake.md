@@ -66,7 +66,7 @@ Struct `Hello` (dynamic):<a id="sHello"></a>
 | 0x0d | 1 | `u8` | `sub_version` | The sender's role; see below. |
 | 0x0e | 1 | `u8` | `pad_len` | 0 as sent. <!-- [S; O] --> |
 | 0x0f | 1 | `u8` | `name_len` | 0 to 31. The receiver keeps at most 31 bytes. <!-- [S `FUN_08085a04`] --> |
-| 0x10 | 4 | `u8[4]` | `ignored` | 0 as sent. <!-- [S `FUN_08085a04`; O] --> |
+| 0x10 | 4 | `u8[4]` | `ignored` | 0 as sent, and unused. <!-- [S `FUN_080872f4`, `FUN_08085a04`, `FUN_080876e8`; O] --> |
 | 0x14 | 2 | `u16` | `skipped_len` | 0 as sent. <!-- [S; O] --> |
 | 0x16 | 2 | `u16` | `challenge` | The offset in the receiver's challenge table of the 0x14 bytes that its proof must echo; see [Challenge tables](#challenge-tables). <!-- [S; O] --> |
 | 0x18 | 12 | `u8[12]` | `nonce` | A value for each connection; see below. |
@@ -94,9 +94,27 @@ a lower one gives 0x40072, and a higher one 0x40073. <!-- [S server
 accepts `%HGC` only with sub-version 0x40; see
 [gconsole.md](gconsole.md#handshake). <!-- [S `FUN_0804b824`; O] -->
 
-The nonce seems to come from the time, because the two sides' nonces share
-bytes. <!-- [O] --> If the peer echoes our own nonce, we have connected to
-ourselves, and we reject the connection with 0x40074. <!-- [S] -->
+Each side makes its nonce when it creates the connection, from the
+[time](encodings.md#times) and random bytes. It writes the time as a u64, and
+then puts random bytes over part of it: <!-- [S `FUN_08085328`, client
+`FUN_080ea08c`] -->
+
+- Bytes 0x00 and 0x01: random.
+- Bytes 0x02 to 0x05: bytes 2 to 5 of the time.
+- Byte 0x06: byte 6 of the time, with its low 2 bits XORed with random bits.
+- Bytes 0x07 to 0x0b: random.
+
+So the nonces of two connections made at about the same time share bytes 2 to
+6, as in `win-view-display` frames 99 and 101: `03a3854ac1`. <!-- [O] --> The
+random bytes come from the library's random pool. <!-- [S `FUN_0807ab20`] -->
+Server 1.620, Client 1.620 beta 5, and Tracker 1.110 have the same code. <!--
+[S tracker `FUN_080878a4`] -->
+
+The side that sends its hello first, the client, rejects the connection with
+0x40074 if the peer's nonce is the same as its own, because it has connected to
+itself. <!-- [S `FUN_08085a04`] --> The side that answers changes the last 4
+bytes of its own nonce if the whole nonce would be the same, before it sends its
+hello. <!-- [S `FUN_080872f4`] -->
 
 ## PROOF
 
@@ -181,8 +199,10 @@ The peer's hello decides the type of connection: <!-- [S `FUN_0804b824`,
 - An empty name: the server uses `guest`.
 - `0x00` and then a 32-bit ID (name_len 5): the connection attaches to the
   session that has that ID. It uses that session's key, and must come from the
-  same IP address. This opens a file transfer connection; see
-  [transfers.md](transfers.md). <!-- [S `FUN_0805270c`; O] -->
+  same IP address. This opens a transfer connection, for files or for view
+  display; see [transfers.md](transfers.md). <!-- [S `FUN_0805270c`; O
+  `captures/linux-files.pcapng` frame 61; O `captures/win-view-display.pcapng`
+  frame 99] -->
 - Any other name: an account login. The server checks the proof with the key
   that it stores for the account. The login fails if the account does not
   exist, if its record is shorter than 0x80 bytes, or if it does not have Can

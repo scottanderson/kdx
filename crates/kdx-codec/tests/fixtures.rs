@@ -235,33 +235,18 @@ fn without_download_padding(stream: &[u8], key: &AccountKey, scramble: Scramble)
 
 #[test]
 fn transfer_padding() {
-    // Server 1.620 pads 414 data with some other value; Client 1.620 pads 417 data with the fill.
-    for (name, dir, kind, padded_with_fill) in [
-        (
-            "linux-files-51076",
-            "s2c",
-            MessageType::DOWNLOAD_FILE_DATA,
-            false,
-        ),
-        (
-            "linux-files-54196",
-            "s2c",
-            MessageType::DOWNLOAD_FILE_DATA,
-            false,
-        ),
-        (
-            "linux-files-50904",
-            "c2s",
-            MessageType::UPLOAD_FILE_DATA,
-            true,
-        ),
+    // Data after a lone header is padded from the connection's txid counter, one less than the next new txid.
+    for (name, dir, kind) in [
+        ("linux-files-51076", "s2c", MessageType::DOWNLOAD_FILE_DATA),
+        ("linux-files-54196", "s2c", MessageType::DOWNLOAD_FILE_DATA),
+        ("linux-files-50904", "c2s", MessageType::UPLOAD_FILE_DATA),
     ] {
         let key = key(name);
         let stream = read(name, dir);
         let cipher = SessionCipher::new(&key);
         let (_, hello_len) = Hello::decode(&stream).unwrap();
         let mut at = hello_len + Proof::LEN;
-        let mut seen = false;
+        let mut messages = Vec::new();
         while at < stream.len() {
             let header = cipher
                 .open_data_header(stream[at..at + 16].try_into().unwrap())
@@ -269,17 +254,23 @@ fn transfer_padding() {
             at += Header::LEN;
             let mut data = stream[at..at + header.padded_len() as usize].to_vec();
             at += header.padded_len() as usize;
+            cipher.decrypt_blocks(&mut data);
+            messages.push((header, data));
+        }
+        let mut seen = false;
+        for (i, (header, data)) in messages.iter().enumerate() {
             if header.kind != kind || header.len.is_multiple_of(16) {
                 continue;
             }
-            cipher.decrypt_blocks(&mut data);
-            let fill = padding_fill(header.txid);
+            let next = &messages[i + 1].0;
+            let fill = padding_fill(next.txid.wrapping_sub(1));
             let pad = &data[header.len as usize..];
-            let filled = pad
-                .iter()
-                .enumerate()
-                .all(|(i, &b)| b == fill[(header.len as usize + i) % 4]);
-            assert_eq!(filled, padded_with_fill, "{name}.{dir}");
+            assert!(
+                pad.iter()
+                    .enumerate()
+                    .all(|(i, &b)| b == fill[(header.len as usize + i) % 4]),
+                "{name}.{dir}"
+            );
             seen = true;
         }
         assert!(seen, "no padded {kind} in {name}.{dir}");

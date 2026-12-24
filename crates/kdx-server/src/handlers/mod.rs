@@ -300,7 +300,7 @@ pub(crate) fn error(code: u32, request: MessageType) -> Vec<u8> {
         module: 0,
         line: 0,
         extra: 0,
-        value_14: 0,
+        ignored: 0,
     }
     .encode()
 }
