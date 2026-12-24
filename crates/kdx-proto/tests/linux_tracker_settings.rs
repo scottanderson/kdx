@@ -37,16 +37,13 @@ fn tracker(settings: &ServerSettings, groups: &[u8]) {
     assert_eq!(entry.comments, b"comments");
     assert_eq!(entry.address, b"127.0.0.1");
     assert_eq!(entry.login, b"trk-login");
-    assert_eq!(entry.groups, groups);
-    for empty in [
-        &entry.str_18,
-        &entry.str_19,
-        &entry.str_1b,
-        &entry.str_1c,
-        &entry.str_1d,
-        &entry.str_1e,
-        &entry.str_1f,
-    ] {
+    assert_eq!(entry.ignored_00, [0; 20]);
+    assert_eq!(entry.groups[0], groups);
+    let [_, rest @ ..] = &entry.groups;
+    for empty in [&entry.password_key, &entry.ignored_19]
+        .into_iter()
+        .chain(rest)
+    {
         assert!(empty.is_empty());
     }
 }

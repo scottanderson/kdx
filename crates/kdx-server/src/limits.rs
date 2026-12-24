@@ -383,9 +383,9 @@ mod tests {
 
     #[test]
     fn the_first_rule_that_matches_decides() {
-        let rule = |address: &[u8], allow_raw, expires| AddressRule {
+        let rule = |address: &[u8], flags, expires| AddressRule {
             expires,
-            allow_raw,
+            flags,
             address: address.to_vec(),
             ..AddressRule::default()
         };

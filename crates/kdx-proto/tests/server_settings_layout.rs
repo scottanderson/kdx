@@ -16,7 +16,7 @@ fn tracker() -> TrackerEntry {
     TrackerEntry {
         name: b"Tracker".to_vec(),
         address: b"tracker.example".to_vec(),
-        groups: b"Lab".to_vec(),
+        groups: [b"Lab".to_vec(), vec![], vec![], vec![], vec![], vec![]],
         ..TrackerEntry::default()
     }
 }
@@ -71,12 +71,13 @@ fn unpadded_trailing_icon_round_trips() {
     assert_eq!(decoded.encode().unwrap(), blob);
 }
 
-/// Byte 0x54 of the main section and the allow/deny `u16` are kept as they are.
+/// Byte 0x54 of the main section and the allow/deny flags are kept as they are;
+/// bit 0 of the flags allows.
 #[test]
 fn ignored_54_and_allow_flag_take_any_value() {
     let settings = ServerSettings {
         allow_deny: vec![AddressRule {
-            allow_raw: 6,
+            flags: 6,
             address: b"10.0.0.*".to_vec(),
             ..AddressRule::default()
         }],
@@ -86,8 +87,8 @@ fn ignored_54_and_allow_flag_take_any_value() {
     blob[ServerSettings::HEADER_LEN + 0x54] = 0x7f;
     let decoded = ServerSettings::decode(&blob).unwrap();
     assert_eq!(decoded.main.ignored_54, 0x7f);
-    assert_eq!(decoded.allow_deny[0].allow_raw, 6);
-    assert!(!decoded.allow_deny[0].allow(), "bit 0 is clear");
+    assert_eq!(decoded.allow_deny[0].flags, 6);
+    assert!(!decoded.allow_deny[0].allow());
     assert_eq!(decoded.encode().unwrap(), blob);
 }
 
@@ -135,10 +136,10 @@ fn tracker_entry_strings_follow_the_twelve_lengths() {
     assert_eq!(entry.comments, b"bb");
     assert_eq!(entry.address, b"ccc");
     assert_eq!(entry.login, b"dddd");
-    assert_eq!(entry.str_18, b"eeeee");
-    assert_eq!(entry.str_19, b"ffffff");
-    assert_eq!(entry.groups, b"ggggggg");
-    assert_eq!(entry.str_1f, b"llllllllllll");
+    assert_eq!(entry.password_key, b"eeeee");
+    assert_eq!(entry.ignored_19, b"ffffff");
+    assert_eq!(entry.groups[0], b"ggggggg");
+    assert_eq!(entry.groups[5], b"llllllllllll");
     assert_eq!(entry.encode().unwrap(), record);
 }
 
@@ -239,4 +240,24 @@ fn trailing_pad_round_trips() {
         assert!(decoded.trailing.is_empty());
         assert_eq!(decoded.encode().unwrap(), blob);
     }
+}
+
+#[test]
+fn a_tracker_hides_its_password_key() {
+    let key = kdx_proto::AccountKey::from_password(b"tracker-pw");
+    let entry = TrackerEntry {
+        address: b"tracker.example".to_vec(),
+        password_key: key.0.to_vec(),
+        ..TrackerEntry::default()
+    };
+    let shown = format!("{entry:?}");
+    assert!(shown.contains("tracker.example"));
+    assert!(!shown.contains(&format!("{:?}", &key.0[..])));
+    assert!(shown.contains("password_key: \"<redacted>\""));
+    assert_eq!(entry.as_key(), Some(key));
+    let short = TrackerEntry {
+        password_key: b"eeeee".to_vec(),
+        ..TrackerEntry::default()
+    };
+    assert_eq!(short.as_key(), None);
 }

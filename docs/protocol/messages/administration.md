@@ -302,17 +302,33 @@ Struct `ServerSettings` (dynamic):<a id="sServerSettings"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `char[4]` | `protocol` | not stored. `"%KDX"` (0x254b4458). <!-- [S `FUN_08060268`] --> |
 | 0x04 | 4 | `char[4]` | `sub_protocol` | not stored. `"SSTG"` (0x53535447). <!-- [S `FUN_08060268`] --> |
-| 0x08 | 2 | `u16` | `version` | 1 |
-| 0x0a | 2 | `u8[2]` | `ignored` |  |
-| 0x0c | 88 | [`SettingsSection`](#sSettingsSection)`[11]` | `sections` | not stored. Derived on encode from Rust `layout` and Rust `placeholders`; see below. |
-| 0x64 | 11 | `u8[11]` | `value_64` | `01 01 01 01 00 01 00 02 00 00 00` in a [171 Server Settings Info](#m171); see below for a [172 Set Server Settings](#m172). |
+| 0x08 | 2 | `u16` | `version` | 1. A reader drops a blob with another value. <!-- [S `FUN_08060268`, client `FUN_0808bf08`] --> |
+| 0x0a | 2 | `u8[2]` | `ignored` | Unused. 0 from the server and the client. <!-- [S `FUN_0805f754`, client `FUN_0808c878`] --> |
+| 0x0c | 88 | [`SettingsSection`](#sSettingsSection)`[11]` | `sections` | not stored. An offset and a length for each section. Derived from Rust `layout` and Rust `placeholders`. <!-- [S `FUN_08060268`, `FUN_0805f754`] --> |
+| 0x64 | 11 | `u8[11]` | `section_versions` | One format byte for each section; see below. |
 | 0x6f | 1 | `u8` | `tracker_count` | The number of records in section 1. See below. |
 | 0x70 | rest | `u8[]` | `main` | Section 0, then Rust `trackers`, Rust `allow_deny`, Rust `greeting`, Rust `icon`, Rust `chats`, Rust `other`, Rust `trailing`. |
 
-In a [172 Set Server Settings](#m172), byte 0x6b of `value_64` is 0, and so
-is byte 0x69 if the icon is absent. The `sections` table is not stored. On
-encode it comes from the sections and Rust `layout`. An empty section gets an
-offset where Rust `placeholders` says so, and else 0 and 0.
+Each byte of `section_versions` belongs to the section with the same index, so
+byte 0x64 is section 0 and byte 0x6b is section 7. A reader skips a section
+whose byte is not 1, or 2 for section 7. <!-- [S `FUN_08060268`, client
+`FUN_0808bf08`] --> When the server skips the greeting section this way, it
+removes its greeting. <!-- [S `FUN_08060268`] --> The server writes 1 for
+sections 0 to 3 and 5, and 2 for section 7: `01 01 01 01 00 01 00 02 00 00 00`.
+<!-- [S `FUN_0805f754`; O] -->
+Client 1.620 beta 5 writes 1 for sections 0 to 3, and 1 for section 5 only when
+it sends an icon. <!-- [S client `FUN_0808c878`] --> So in a
+[172 Set Server Settings](#m172), byte 0x6b is 0, and so is byte 0x69 if the
+icon is absent. <!-- [O] --> No build writes or reads the bytes of sections 4,
+6, and 8 to 10. <!-- [S `FUN_0805f754`, `FUN_08060268`, client `FUN_0808bf08`,
+client `FUN_0808c878`] -->
+
+The bytes from 0x70 on hold section 0 and then the other sections. Rust
+`main` keeps section 0, and the Rust fields that the row names keep the others.
+
+The `sections` table is not stored. On encode it comes from the sections,
+Rust `layout`, and Rust `placeholders`. An empty section gets an offset where
+Rust `placeholders` says so, and else 0 and 0.
 
 The server writes `tracker_count` as the number of records in section 1.
 <!-- [S `FUN_0805f754`] --> On read, the server reads that many records.
@@ -342,8 +358,17 @@ the bytes it has. <!-- [I] -->
 | 2 | `allow_deny` | [`AddressRule`](#sAddressRule) records back to back. |
 | 3 | `greeting` | The layout of [107 Server Greeting](session.md#m107). |
 | 5 | `icon` | The bytes of [106 Server Icon](session.md#m106). |
-| 7 | `chats` | Probably [219 Chat Info](chat.md#m219) records back to back; empty in every [171 Server Settings Info](#m171) captured. <!-- [I] --> |
-| 4, 6, 8 to 10 | `other` | Never seen non-empty. |
+| 7 | `chats` | [`ChatRecord`](../encodings.md#sChatRecord) records, each padded to 4. Only in the settings file; see below. |
+| 4, 6, 8 to 10 | `other` | Unused: no build writes or reads them. |
+
+Section 7 holds the chats that the server keeps when it restarts: each chat
+whose flags bit 0 (private) is clear, as a chat record padded with zeros to a
+multiple of 4. <!-- [S `FUN_0805a2f0`, `FUN_0805a340`] --> The server writes
+the section only to its settings file, `KDXServer.stg`, and reads it from there
+only when byte 0x6b is 2. <!-- [S `FUN_0805f638`, `FUN_08060d9c`,
+`FUN_0805a4d4`] --> In a [171 Server Settings Info](#m171) the section is empty,
+at the offset of the end of the blob, and the server ignores it in a
+[172 Set Server Settings](#m172). <!-- [S `FUN_0805f754`, `FUN_08060268`; O] -->
 
 Struct `SettingsSection` (8 bytes):<a id="sSettingsSection"></a>
 
@@ -352,48 +377,66 @@ Struct `SettingsSection` (8 bytes):<a id="sSettingsSection"></a>
 | 0x00 | 4 | `u32` | `offset` | From the start of the blob. |
 | 0x04 | 4 | `u32` | `len` | 0 for an empty or absent section. |
 
+A reader limits each offset and length to the length of the blob, and skips
+a section that does not fit in it. <!-- [S `FUN_08060268`, client
+`FUN_0808bf08`] -->
+
 The main section is entry 0. It starts at 0x70 and is 0x68 bytes in the
 captures. Its offsets below are from its own start; add 0x70 to get the offset
-in the blob. The rows that cite a capture show what it holds; the meanings of
-the other named fields are probable. <!-- [I] -->
+in the blob. Server 1.620 and Client 1.620 beta 5 both read and write each
+named field, except where the text after the table says otherwise. Neither
+reads the `ignored` fields, and both write 0 there. <!-- [S `FUN_08060268`,
+`FUN_0805f754`, client `FUN_0808bf08`, client `FUN_0808c878`] -->
 
 Struct `MainSettings` (dynamic):<a id="sMainSettings"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 18 | `u8[18]` | `ignored_00` |  |
-| 0x12 | 2 | `u16` | `file_transfer_port` | 0 when not set. |
-| 0x14 | 2 | `u8[2]` | `ignored_14` |  |
-| 0x16 | 2 | `u16` | `alternate_port` | 0 when not set. |
+| 0x00 | 8 | `i16[4]` | `window_bounds` | Only in the settings file; 0 on the wire. See below. |
+| 0x08 | 8 | `u8[8]` | `ignored_08` | Unused. |
+| 0x10 | 4 | `u32` | `file_transfer_port` | 0 when off. |
+| 0x14 | 4 | `u32` | `alternate_port` | 0 when off. |
 | 0x18 | 4 | `u32` | `history_kinds` | Server History, "Record Server History to File"; one bit for each kind, see below. |
 | 0x1c | 4 | `u32` | `history_max_file_size` | "Start new file when size exceeds", in bytes; 0x100000 by default. |
-| 0x20 | 3 | `u8[3]` | `ignored_20` |  |
+| 0x20 | 3 | `u8[3]` | `ignored_20` | Unused. The high bytes of a `u32` whose low byte is `flags`. |
 | 0x23 | 1 | `u8` | `flags` | Bit 0: register with trackers. Bit 1: the greeting is on. 0x93 in the blob. 0x02 or 0x03 in a capture; see below. |
-| 0x24 | 2 | `u8[2]` | `ignored_24` |  |
-| 0x26 | 2 | `u16` | `port` | 10700 by default. 0x96 in the blob, `29 cc` in every [171 Server Settings Info](#m171) and [172 Set Server Settings](#m172) captured. <!-- [O `captures/linux-tracker.pcapng` frames 18, 20, 209, 252] --> |
-| 0x28 | 4 | `u8[4]` | `ignored_28` |  |
-| 0x2c | 12 | `u8[12]` | `ignored_2c` | Differs per server directory; probably an identifier. <!-- [I] --> |
+| 0x24 | 4 | `u32` | `port` | 10700 by default. 0x94 in the blob, `00 00 29 cc` in every [171 Server Settings Info](#m171) and [172 Set Server Settings](#m172) captured. <!-- [O] --> |
+| 0x28 | 4 | `u8[4]` | `ignored_28` | Unused. |
+| 0x2c | 12 | `u8[12]` | `server_id` | Only in the settings file; 0 on the wire. See below. |
 | 0x38 | 4 | `u32` | `total_outgoing_speed_limit` | Bytes per second. 0x5000, or 0 when off. 0xa8 in the blob. |
-| 0x3c | 22 | `u8[22]` | `ignored_3c` |  |
+| 0x3c | 22 | `u8[22]` | `ignored_3c` | Unused. |
 | 0x52 | 1 | `u8` | `name_len` | 0xc2 in the blob. 0x0a in the [172 Set Server Settings](#m172) that sets the name `Lab Server`; see below. |
 | 0x53 | 1 | `u8` | `description_len` |  |
-| 0x54 | 1 | `u8` | `ignored_54` | 0. The server neither reads nor writes it. <!-- [S `FUN_08060268`, `FUN_0805f754`] --> |
+| 0x54 | 1 | `u8` | `ignored_54` | Unused. The server neither reads nor writes it. |
 | 0x55 | 1 | `u8` | `address_len` |  |
-| 0x56 | 6 | `u8[6]` | `ignored_56` |  |
-| 0x5c | `name_len` | `str` | `name` | 0xcc in the blob. |
-|  | `description_len` | `str` | `description` |  |
-|  | `address_len` | `str` | `address` |  |
+| 0x56 | 6 | `u8[6]` | `ignored_56` | Unused. |
+| 0x5c | `name_len` | `str` | `name` | 0xcc in the blob. At most 0x3f bytes. |
+|  | `description_len` | `str` | `description` | At most 0xff bytes. |
+|  | `address_len` | `str` | `address` | At most 0x7f bytes. |
 |  | pad4 | `u8[]` | `padding` | Zeros; kept when they are not or when the section ends first. |
 
-The bits of `history_kinds` are: bit 0 login, 1 disconnected, 2 download,
-3 upload, 4 delete, 5 file list, 6 other file, 7 modify account, 8 other
-account, 9 server settings, 10 other.
+The server reads the main section only if it is at least 0x5c bytes long and
+holds its three strings. It cuts the strings to the lengths in the table. <!--
+[S `FUN_08060268`] -->
 
-The [172 Set Server Settings](#m172) that sets the 10-byte name `Lab Server` has
-`name_len` 0x0a. The server answers it with
-[173 Set Server Settings Done](#m173), and the next login's
-[105 Server Info](session.md#m105) reads that name back in full.
-<!-- [O `captures/linux-server-settings.pcapng` frames 40, 41, 80] -->
+The ports are `u32` values. <!-- [S `FUN_08060268`, `FUN_0805f754`, client
+`FUN_0808bf08`] --> The server takes a `port` of 0, or of 0xffff and more, as
+10700, and a File Transfer or alternate port of 0xffff and more as 0, which is
+off. When a [172 Set Server Settings](#m172) changes a port, the server opens
+its listener again and logs the change, as in "Alternate port number change
+to". <!-- [S `FUN_08060268`, `FUN_0805f34c`] --> The server keeps `port` at
+settings +0x258, `alternate_port` at +0x25c, and `file_transfer_port` at
+settings +0x260. The client shows a File Transfer or alternate port only when
+it is not 0. <!-- [S client `FUN_0808bf08`] -->
+
+The server reads only byte 0x23 of the flags word. Bit 0 is Register with
+Trackers, at settings +0x27c, and bit 1 turns the greeting on, at settings
++0x27d. <!-- [S `FUN_08060268`] --> The server sends
+[107 Server Greeting](session.md#m107) at login only when bit 1 is set, it has
+a greeting, and the account does not have Don't Show Greeting. <!-- [S
+`FUN_0804b114`] --> It clears
+bit 0 when the name is empty, or when section 1 has no tracker with an
+address. <!-- [S `FUN_08060268`] -->
 
 `flags` is 0 in the first [171 Server Settings Info](#m171) of a new server, so
 the greeting is off. <!-- [O `captures/linux-server-settings.pcapng` frame 36]
@@ -405,64 +448,130 @@ the greeting is off. <!-- [O `captures/linux-server-settings.pcapng` frame 36]
 [171 Server Settings Info](#m171) and [172 Set Server Settings](#m172).
 <!-- [O `captures/linux-tracker.pcapng` frames 18, 20, 209, 252] -->
 
+The bits of `history_kinds` are: bit 0 login, 1 disconnected, 2 download,
+3 upload, 4 delete, 5 file list, 6 other file, 7 modify account, 8 other
+account, 9 server settings, 10 other. The client has one check box for each of
+the 11 bits. <!-- [S client `FUN_0808bf08`, client `FUN_0808c878`] --> The
+server reads a `history_max_file_size` of 0 as 0x100000, and clamps any other
+value to the range 0x4000 to 0x40000000. <!-- [S `FUN_08060268`] -->
+
+The client edits `total_outgoing_speed_limit` and `history_max_file_size` in
+units of 1024 bytes: it shows each value shifted right by 10 and sends the
+number typed times 1024. It sends 0 for a speed limit whose check box is off.
+<!-- [S client `FUN_0808bf08`, client `FUN_0808c878`] --> Before it sends the
+address, the client adds `:` and the port if the address has no `:` and the
+port is not 10700. <!-- [S client `FUN_0808c878`] -->
+
+The [172 Set Server Settings](#m172) that sets the 10-byte name `Lab Server` has
+`name_len` 0x0a. The server answers it with
+[173 Set Server Settings Done](#m173), and the next login's
+[105 Server Info](session.md#m105) reads that name back in full.
+<!-- [O `captures/linux-server-settings.pcapng` frames 40, 41, 80] -->
+
+The server reads `window_bounds` and `server_id` only from its settings file,
+and writes them only to that file. It leaves them 0 in a
+[171 Server Settings Info](#m171), and ignores them in a
+[172 Set Server Settings](#m172). The client does not write them. <!-- [S
+`FUN_0805f754`, `FUN_08060268`, client `FUN_0808c878`; O] --> `server_id` is the
+`server_id` that the server sends in each tracker registration
+([`Registration`](../udp.md#sRegistration)), three random words made on the
+first run. <!-- [S `FUN_080535b4`, `FUN_08060e4c`] --> Server 1.620 for Linux
+does nothing else with `window_bounds`. Server 1.600 for Windows reads and
+writes it in the same place, and at start-up gives its window these bounds when
+the value at 0x00 is less than the one at 0x04 and the value at 0x02 is less
+than the one at 0x06. <!-- [S server `FUN_00413d00`, server `FUN_00412f60`,
+server `FUN_00409390`] --> So the four values are probably top, left, bottom,
+and right. <!-- [I] -->
+
 The layouts of the tracker and allow/deny records are from the server's parser
-and builder. <!-- [S `FUN_08061c10`, `FUN_08060268`, `FUN_0805f754`] -->
-`captures/linux-tracker.pcapng` has a tracker record from both sides: in the
-[172 Set Server Settings](#m172) messages that Client 1.620 sent at frames 20
-and 252, and in the server's own [171 Server Settings Info](#m171) at
-frame 209. The rows that cite it show what it holds, and the other seven strings
-are empty there. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252]
---> No capture has an allow/deny record. The meanings of the other strings are
-probable. <!-- [I] -->
+and builder, and the client's. <!-- [S `FUN_08061c10`, `FUN_08060268`,
+`FUN_0805f754`, client `FUN_0808ac18`, client `FUN_0808ae34`, client
+`FUN_0808bf08`, client `FUN_0808c878`] --> `captures/linux-tracker.pcapng` has
+a tracker record from both sides: in the [172 Set Server Settings](#m172)
+messages that Client 1.620 sent at frames 20 and 252, and in the server's own
+[171 Server Settings Info](#m171) at frame 209. The rows that cite it show what
+it holds, and the other strings are empty there. <!-- [O
+`captures/linux-tracker.pcapng` frames 20, 209, 252] --> No capture has an
+allow/deny record.
 
 Struct `TrackerEntry` (dynamic):<a id="sTrackerEntry"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 20 | `u8[20]` | `ignored_00` |  |
+| 0x00 | 20 | `u8[20]` | `ignored_00` | Unused; see below. 0 in frames 20, 209 and 252. <!-- [O] --> |
 | 0x14 | 1 | `u8` | `name_len` |  |
 | 0x15 | 1 | `u8` | `comments_len` |  |
 | 0x16 | 1 | `u8` | `address_len` |  |
 | 0x17 | 1 | `u8` | `login_len` |  |
-| 0x18 | 1 | `u8` | `str_18_len` |  |
-| 0x19 | 1 | `u8` | `str_19_len` |  |
-| 0x1a | 1 | `u8` | `groups_len` |  |
-| 0x1b | 1 | `u8` | `str_1b_len` |  |
-| 0x1c | 1 | `u8` | `str_1c_len` |  |
-| 0x1d | 1 | `u8` | `str_1d_len` |  |
-| 0x1e | 1 | `u8` | `str_1e_len` |  |
-| 0x1f | 1 | `u8` | `str_1f_len` |  |
+| 0x18 | 1 | `u8` | `password_key_len` | 32, or the client ignores the key. |
+| 0x19 | 1 | `u8` | `ignored_19_len` |  |
+| 0x1a | 6 | `u8[6]` | `groups_len` |  |
 | 0x20 | `name_len` | `str` | `name` | `lab` in frames 20, 209 and 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
 |  | `comments_len` | `str` | `comments` | `comments` in frames 20, 209 and 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
 |  | `address_len` | `str` | `address` | `127.0.0.1` in frames 20, 209 and 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
 |  | `login_len` | `str` | `login` | `trk-login` in frames 20, 209 and 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
-|  | `str_18_len` | `str` | `str_18` |  |
-|  | `str_19_len` | `str` | `str_19` |  |
-|  | `groups_len` | `str` | `groups` | As typed in the dialog: `Lab, Lab2` in frames 20 and 209, `Lab` in 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
-|  | `str_1b_len` | `str` | `str_1b` |  |
-|  | `str_1c_len` | `str` | `str_1c` |  |
-|  | `str_1d_len` | `str` | `str_1d` |  |
-|  | `str_1e_len` | `str` | `str_1e` |  |
-|  | `str_1f_len` | `str` | `str_1f` |  |
+|  | `password_key_len` | `u8[]` | `password_key` | The account key of the tracker password. |
+|  | `ignored_19_len` | `str` | `ignored_19` | Unused. |
+|  | `groups_len` | `str[6]` | `groups` | One line of the Groups field each: `Lab, Lab2` in frames 20 and 209, `Lab` in 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
 |  | pad4 | `u8[]` | `padding` | Zeros; kept when they are not or when the section ends first. |
+
+These are the strings of the Edit Tracker dialog: Name, Comments, Address,
+Login, Password, and Groups. <!-- [S client `FUN_0808b290`, client
+`FUN_0808b4d4`] --> The client writes one group for each line of its Groups
+field, and joins the groups with line feeds (0x0a) when it reads them back.
+<!-- [S client `FUN_0808ae34`, client `FUN_0808ac18`] --> `Lab, Lab2` is one
+line, so it is one group. <!-- [O] --> If `name` is empty, the client shows the
+address as the name. <!-- [S client `FUN_0808ac18`] --> The server sends the
+`login` and the `groups` in each registration, to the tracker at `address`;
+see [Registration](../udp.md#sRegistration). <!-- [S `FUN_08060e4c`] -->
+
+Client 1.620 beta 5 reads `password_key` only when it is 32 bytes, and else
+uses the key of the empty password. It keeps the key that it makes from the
+Password field, but does not write it, so its
+[172 Set Server Settings](#m172) messages leave the key empty. <!-- [S client
+`FUN_0808ac18`, client `FUN_0808ae34`, client `FUN_0808b4d4`] --> The server
+keeps the key as it is, and does nothing else with it. No build reads
+`ignored_19`, and the client writes it empty. <!-- [S `FUN_08061c10`,
+`FUN_08060e4c`, client `FUN_0808ac18`, client `FUN_0808ae34`] -->
+
+No build reads `ignored_00`. The client writes it as zeros. The server writes
+0x00 to 0x07 as zeros, and keeps 0x08 to 0x13 from the record it read and writes
+them back. <!-- [S client `FUN_0808ae34`, `FUN_08061c10`, `FUN_0805f754`] -->
 
 Struct `AddressRule` (dynamic):<a id="sAddressRule"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 8 | `u64` | `expires` | Milliseconds since 1900; 0 for never. |
-| 0x08 | 8 | `u8[8]` | `ignored_08` |  |
-| 0x10 | 2 | `u16` | `allow_raw` | Bit 0 set: allow. Clear: deny. The server copies it as it is. <!-- [S `FUN_08061398`] --> |
-| 0x12 | 6 | `u8[6]` | `ignored_12` |  |
+| 0x08 | 8 | `u8[8]` | `ignored_08` | Unused. 0 as sent. |
+| 0x10 | 2 | `u16` | `flags` | Bit 0: allow. Clear: deny. The server keeps the other bits as they are. <!-- [S `FUN_08061398`] --> |
+| 0x12 | 6 | `u8[6]` | `ignored_12` | Unused. The server sends 0. |
 | 0x18 | 1 | `u8` | `address_len` |  |
 | 0x19 | 1 | `u8` | `name_len` |  |
 | 0x1a | 1 | `u8` | `comments_len` |  |
-| 0x1b | 1 | `u8` | `str_1b_len` | The builder leaves it 0; the parser counts it in the record length. |
-| 0x1c | `address_len` | `str` | `address` |  |
-|  | `name_len` | `str` | `name` |  |
-|  | `comments_len` | `str` | `comments` |  |
-|  | `str_1b_len` | `str` | `str_1b` |  |
+| 0x1b | 1 | `u8` | `ignored_1b_len` | The parser counts it in the record length; both builders write 0. |
+| 0x1c | `address_len` | `str` | `address` | The client keeps at most 0x7f bytes. |
+|  | `name_len` | `str` | `name` | The client keeps at most 0x3f bytes. |
+|  | `comments_len` | `str` | `comments` | The client keeps at most 0xff bytes. |
+|  | `ignored_1b_len` | `str` | `ignored_1b` | Unused. |
 |  | pad4 | `u8[]` | `padding` | Zeros; kept when they are not or when the section ends first. |
+
+When a client connects, the server takes the first rule that has not expired
+and whose `address` matches the client's address. It refuses the connection if
+the rule's `flags` bit 0 is clear, and logs "Rejected connection from banned".
+It never refuses 127.0.0.1, and it deletes rules that have expired. <!-- [S
+`FUN_08061398`, `FUN_08052ad0`, `FUN_080614cc`] --> A ban adds a deny rule with
+the user's address, their nick as `name`, and a note as `comments`: a ban from
+[150 Disconnect User](#m150) says who banned the user, and a flood ban lasts 2
+hours and says "Auto-banned this bastard for flooding." <!-- [S `FUN_0804c42c`,
+`FUN_0804fc40`, `FUN_08061274`] -->
+
+In the client's allow/deny dialog, `address` must be a numeric IP address, and
+an empty `name` gets the address. A check box sets `flags` bit 0, and another
+gives `expires` a date. <!-- [S client `FUN_0808d97c`] --> The client keeps
+the three `u16` values at 0x12 to 0x16 and writes them back, but sets none of
+them. The server reads only 0x10, and writes 0 at 0x12 to 0x17. <!-- [S client
+`FUN_0808bf08`, client `FUN_0808c878`, `FUN_08060268`, `FUN_0805f754`] -->
 
 These are the section table entries in the captures without a tracker, as
 offset and length: <!-- [O] -->
@@ -484,9 +593,17 @@ in the [172 Set Server Settings](#m172) at frame 20 and the
 At frame 252 the groups are shorter, entry 1 is 0xd8, 0x40, and the greeting is
 at 0x118. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> The
 greeting section has the layout of [107 Server Greeting](session.md#m107), and
-the icon section holds the bytes of [106 Server Icon](session.md#m106). A [172
-Set Server Settings](#m172) without the icon gives the icon section length 0
-and byte 0x69 the value 0, and the server then keeps its icon: in
+the icon section holds the bytes of [106 Server Icon](session.md#m106). The
+client sends the greeting as 4 zero bytes and the text, and the section length
+counts them but not the padding. <!-- [S client `FUN_0808c878`; O] -->
+
+A section that the server reads replaces what it had: the tracker list, the
+allow/deny list, the greeting, or the icon. A greeting section shorter than 5
+bytes removes the greeting, and so does a byte 0x67 that is not 1. An icon
+section of length 0 with byte 0x69 set to 1 removes the icon. The server keeps
+at most 0x4000 bytes of icon and 0xffff bytes of greeting. <!-- [S
+`FUN_08060268`] --> A [172 Set Server Settings](#m172) without an icon has byte
+0x69 0, so the server keeps its icon: in
 `captures/linux-server-settings.pcapng`, frames 56 and 225 sent no icon, and
 the [171 Server Settings Info](#m171) at frame 221 still holds it. <!-- [O] -->
 
@@ -497,7 +614,8 @@ the [171 Server Settings Info](#m171) at frame 221 still holds it. <!-- [O] -->
 frame 116 of `captures/probe.pcapng` byte for byte.
 
 ## <a id="m172"></a>172 Set Server Settings
-Initiator: Client. Privilege: Modify Server Settings (61). <!-- [S `FUN_0805f638`] -->
+Initiator: Client. Privilege: Modify Server Settings (61).
+<!-- [S `FUN_0805f638`] -->
 
 The client reads the settings, then writes them back:
 
@@ -522,44 +640,36 @@ The client sends back a blob in the same layout as [171 Server Settings
 Info](#m171), and the server replies with [173 Set Server Settings
 Done](#m173). <!-- [O] -->
 
+The server reads the sections that the blob holds, as
+[171 Server Settings Info](#m171) describes, and then writes all its settings
+to `KDXServer.stg`. It replies with
+[173 Set Server Settings Done](#m173) even when it rejects the blob, for
+example for a wrong version. It then adds a server history record whose kind
+is the type of the request, and registers with its trackers at once if `flags`
+bit 0 is set, or stops registering if it is clear. <!-- [S `FUN_0805f638`] -->
+[170 Get Server Settings](#m170) adds a record the same way. The
+[183 Server History Added](#m183) messages at frames 38 and 43 of
+`captures/linux-server-settings.pcapng` carry the two records. <!-- [S
+`FUN_0805f598`; O `captures/linux-server-settings.pcapng` frames 38, 43] -->
+
+The parser and the builder handle only the fields on this page. So a control
+of the client's Server Settings window that is not here keeps its value
+somewhere else. <!-- [S `FUN_08060268`, `FUN_0805f754`] -->
+
 The server takes the blob only if it starts with `%KDX` and `SSTG` and its
 version is 1. It takes a section only if the section fits in the blob and its
-byte in `value_64` is 1: byte 0x64 for the main section, 0x65 for the trackers,
-0x66 for the rules, 0x67 for the greeting and 0x69 for the icon. A section that
-it does not take keeps its old value, except the greeting. Whatever the blob
-holds, the server saves its settings, writes history record 0xac, and replies.
-<!-- [S `FUN_0805f638`, `FUN_08060268`] -->
-
-From the main section: <!-- [S `FUN_08060268`] -->
-
-- A port is 32 bits, with `ignored_24` as its high half. A port outside 1 to
-  0xfffe becomes 10700.
-- The alternate port and the file transfer port have `ignored_14` and the last
-  two bytes of `ignored_00` as their high halves. A port of 0xffff or more
-  becomes 0.
-- The name is cut to 0x3f bytes, the description to 0xff, and the address to
-  0x7f. With an empty name, the server stops registering with trackers.
-- A `history_max_file_size` of 0 becomes 0x100000. Other values are kept
-  between 0x4000 and 0x40000000.
-
-The server reads `tracker_count` tracker records. If no tracker it keeps has an
-address, or the blob has no tracker section, it stops registering. It takes
-each rule's `expires`, `allow_raw` and strings. <!-- [S `FUN_08060268`] -->
-
-It keeps the greeting only if the section is there and its text is not empty,
-and otherwise clears it. It keeps an icon of at most 0x4000 bytes. An icon
-section that it takes with length 0 clears the icon. <!-- [S `FUN_08060268`] -->
-Frame 56 of `captures/linux-server-settings.pcapng` has length 0 and byte 0x69
-0, so the server leaves the old icon, which the reply at frame 221 still holds.
-<!-- [O `captures/linux-server-settings.pcapng` frames 56, 221] -->
+byte in `section_versions` is 1. A section that it does not take keeps its old
+value, except the greeting, which it clears. It reads `tracker_count` tracker
+records, and takes each rule's `expires`, `flags`, and strings. <!-- [S
+`FUN_0805f638`, `FUN_08060268`] -->
 
 ## <a id="m173"></a>173 Set Server Settings Done
 Initiator: Server. Reply to [172 Set Server Settings](#m172). <!-- [O] -->
 
 No payload.
 
-The reply is empty. <!-- [O `captures/linux-server-settings.pcapng` frames 41,
-57] -->
+The reply is empty. <!-- [S `FUN_0805f638`; O
+`captures/linux-server-settings.pcapng` frames 41, 57, 226] -->
 
 ## <a id="m174"></a>174 Shutdown Server
 Initiator: Client. Privilege: Shutdown Server (64). <!-- [S `FUN_08061598`] -->
