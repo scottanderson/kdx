@@ -12,7 +12,7 @@ use super::{invalid, Ctx, Handled, Reply};
 use crate::account::{account_color, effective_privileges, merged_privileges};
 use crate::error::{code, Refusal};
 use crate::state::User;
-use crate::{text, time};
+use crate::{limits, text, time};
 
 /// The longest login that 507 Create Account and 511 Set Account take.
 const MAX_LOGIN: usize = 0x3f;
@@ -101,7 +101,7 @@ fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
     ctx.user().ok_or(Refusal(code::ACCESS_DENIED))
 }
 
-/// Gives a logged-in user their account's current class, privileges, color, and name.
+/// Gives a logged-in user their account's current class, privileges, flood limit, color, and name.
 ///
 /// If the color changes, and the others know the user, they all get 102 User Changed.
 async fn refresh(ctx: &Ctx<'_>, user_id: u32) {
@@ -121,6 +121,9 @@ async fn refresh(ctx: &Ctx<'_>, user_id: u32) {
     ctx.state.update_user(user_id, |u| {
         u.class_index = account.class_index;
         u.privileges = privileges;
+        u.flood_limit = class
+            .as_ref()
+            .map_or(limits::DEFAULT_FLOOD_LIMIT, |c| c.flood_protection);
         if class.is_some() {
             let color = account_color(class.as_ref(), &account);
             recolored = u.record.account_color != color;
