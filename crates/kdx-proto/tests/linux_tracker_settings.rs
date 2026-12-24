@@ -82,7 +82,7 @@ fn tracker_records() {
     );
 
     // Section 1 holds the record, and the sections after it move down.
-    let entry = |s: &ServerSettings, i| s.sections()[i];
+    let entry = |s: &ServerSettings, i| s.sections().unwrap()[i];
     for (settings, len, greeting) in [
         (&added, 0x48, 0x120),
         (&stored, 0x48, 0x120),

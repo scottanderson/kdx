@@ -1,6 +1,7 @@
 //! 152 Get User Info and its reply, 153 User Info.
 
-use super::{len_u8, need, pad4, strings, u32_at, u64_at, DecodeError, EncodeError};
+use super::{DecodeError, EncodeError};
+use crate::wire::{len_u8, Reader, Writer};
 
 /// 152 Get User Info.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -15,10 +16,9 @@ impl GetUserInfo {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
-        Ok(Self {
-            user_id: u32_at(buf, 0),
-        })
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
+        Ok(Self { user_id: r.u32()? })
     }
 
     /// Encodes the payload.
@@ -68,45 +68,67 @@ impl UserInfo {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [0x3b, 0x3d, 0x3f, 0x40, 0x41].map(|at| usize::from(buf[at]));
-        let ([address, nick, name_3f, login, name_41], end) = strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let user_id = r.u32()?;
+        let ignored_04 = r.array()?;
+        let login_time = r.at(8).u64()?;
+        let time_10 = r.at(0x10).u64()?;
+        let time_18 = r.at(0x18).u64()?;
+        let ignored_20 = r.at(0x20).array()?;
+        let address_len = r.at(0x3b).u8()?;
+        let ignored_3c = r.u8()?;
+        let nick_len = r.u8()?;
+        let ignored_3e = r.u8()?;
+        let name_3f_len = r.u8()?;
+        let login_len = r.u8()?;
+        let name_41_len = r.u8()?;
+        let ignored_42 = r.at(0x42).array()?;
+        r.at(Self::HEADER_LEN);
+        let mut string = |len: u8| r.vec(usize::from(len));
         Ok(Self {
-            user_id: u32_at(buf, 0),
-            ignored_04: buf[4..8].try_into().expect("4 bytes"),
-            login_time: u64_at(buf, 8),
-            time_10: u64_at(buf, 0x10),
-            time_18: u64_at(buf, 0x18),
-            ignored_20: buf[0x20..0x3b].try_into().expect("27 bytes"),
-            ignored_3c: buf[0x3c],
-            ignored_3e: buf[0x3e],
-            ignored_42: buf[0x42..0x44].try_into().expect("2 bytes"),
-            address,
-            nick,
-            name_3f,
-            login,
-            name_41,
-            padding: buf[end..].to_vec(),
+            user_id,
+            ignored_04,
+            login_time,
+            time_10,
+            time_18,
+            ignored_20,
+            ignored_3c,
+            ignored_3e,
+            ignored_42,
+            address: string(address_len)?,
+            nick: string(nick_len)?,
+            name_3f: string(name_3f_len)?,
+            login: string(login_len)?,
+            name_41: string(name_41_len)?,
+            padding: r.rest().to_vec(),
         })
     }
 
     /// Encodes the payload, padded to 4 with zeros past the stored padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..4].copy_from_slice(&self.user_id.to_be_bytes());
-        out[4..8].copy_from_slice(&self.ignored_04);
-        out[8..0x10].copy_from_slice(&self.login_time.to_be_bytes());
-        out[0x10..0x18].copy_from_slice(&self.time_10.to_be_bytes());
-        out[0x18..0x20].copy_from_slice(&self.time_18.to_be_bytes());
-        out[0x20..0x3b].copy_from_slice(&self.ignored_20);
-        out[0x3b] = len_u8(&self.address, "address")?;
-        out[0x3c] = self.ignored_3c;
-        out[0x3d] = len_u8(&self.nick, "nick")?;
-        out[0x3e] = self.ignored_3e;
-        out[0x3f] = len_u8(&self.name_3f, "name")?;
-        out[0x40] = len_u8(&self.login, "login")?;
-        out[0x41] = len_u8(&self.name_41, "name")?;
-        out[0x42..0x44].copy_from_slice(&self.ignored_42);
+        let mut w = Writer::new();
+        w.u32(self.user_id)
+            .bytes(&self.ignored_04)
+            .at(8)
+            .u64(self.login_time)
+            .at(0x10)
+            .u64(self.time_10)
+            .at(0x18)
+            .u64(self.time_18)
+            .at(0x20)
+            .bytes(&self.ignored_20)
+            .at(0x3b)
+            .u8(len_u8(&self.address, "address")?)
+            .u8(self.ignored_3c)
+            .u8(len_u8(&self.nick, "nick")?)
+            .u8(self.ignored_3e)
+            .u8(len_u8(&self.name_3f, "name")?)
+            .u8(len_u8(&self.login, "login")?)
+            .u8(len_u8(&self.name_41, "name")?)
+            .at(0x42)
+            .bytes(&self.ignored_42)
+            .at(Self::HEADER_LEN);
         for s in [
             &self.address,
             &self.nick,
@@ -115,9 +137,8 @@ impl UserInfo {
             &self.name_41,
             &self.padding,
         ] {
-            out.extend_from_slice(s);
+            w.bytes(s);
         }
-        out.resize(pad4(out.len()), 0);
-        Ok(out)
+        Ok(w.pad4().finish())
     }
 }
