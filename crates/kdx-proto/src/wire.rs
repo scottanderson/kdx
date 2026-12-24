@@ -158,6 +158,15 @@ impl<'a> Reader<'a> {
         self.entries(None, entry)
     }
 
+    /// Reads `count` entries as [`counted`](Self::counted) does, for a count that comes before them.
+    pub(crate) fn counted_by<T>(
+        &mut self,
+        count: usize,
+        entry: impl FnMut(&mut Reader<'a>) -> Result<T, DecodeError>,
+    ) -> Result<Vec<T>, DecodeError> {
+        self.entries(Some(count), entry)
+    }
+
     fn entries<T>(
         &mut self,
         count: Option<usize>,

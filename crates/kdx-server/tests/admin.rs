@@ -244,7 +244,7 @@ async fn user_info_names_the_account_and_its_class() {
     assert_eq!(info.account_name, b"Guest");
     assert_eq!(info.login, b"guest");
     assert_eq!(info.class_name, b"Guest");
-    assert_eq!(info.transfer_count, 0);
+    assert!(info.transfers.is_empty());
     assert!(info.address.starts_with(b"127.0.0.1:"));
     assert!(info.login_time <= info.now);
 

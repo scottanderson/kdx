@@ -29,7 +29,7 @@ pub use privileges::{Privilege, Privileges};
 pub use server_info::ServerInfo;
 pub use status::Status;
 pub use user::UserRecord;
-pub use user_info::UserInfo;
+pub use user_info::{UserInfo, UserTransfer};
 
 /// Errors from decoding a payload.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

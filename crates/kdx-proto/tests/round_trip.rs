@@ -31,7 +31,9 @@ use kdx_proto::msg::tracker::{
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, UploadFile, UploadReply};
 use kdx_proto::msg::user::{MiniUserIconChanged, UserDeparted};
 use kdx_proto::msg::view_display::{ViewDisplayKeyboard, ViewDisplayParams};
-use kdx_proto::msg::{Decoded, FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord};
+use kdx_proto::msg::{
+    Decoded, FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord, UserTransfer,
+};
 use kdx_proto::session::MessageType;
 use kdx_proto::AccountKey;
 
@@ -52,6 +54,7 @@ fn reencode(kind: MessageType, p: &[u8]) -> Option<Vec<u8>> {
     type M = MessageType;
     let out = match kind {
         M::USER_CHANGED | M::USER_JOINED => UserRecord::decode(p).unwrap().0.encode(),
+        M::USER_INFO => UserInfo::decode(p).unwrap().encode(),
         M::CONNECTION_MONITOR_INFO => {
             MonitoredConnection::encode_list(&MonitoredConnection::decode_list(p).unwrap())
         }
@@ -87,6 +90,46 @@ fn reencode(kind: MessageType, p: &[u8]) -> Option<Vec<u8>> {
         _ => return None,
     };
     Some(out.unwrap())
+}
+
+#[test]
+fn user_transfers_follow_the_padding() {
+    let info = UserInfo {
+        nick: b"n".to_vec(),
+        transfers: vec![
+            UserTransfer {
+                bytes_done: 0x1000,
+                bytes_total: 0x3000,
+                rate: 0x400,
+                seconds_left: 8,
+                path: FilePath::new(["a.bin"]),
+                ..UserTransfer::default()
+            },
+            UserTransfer {
+                flags: UserTransfer::UPLOAD,
+                path: FilePath::new(["Uploads", "b"]),
+                ..UserTransfer::default()
+            },
+        ],
+        ..UserInfo::default()
+    };
+    let wire = info.encode().unwrap();
+    assert_eq!(wire[0x3c], 2);
+    let first = &wire[0x48..];
+    assert_eq!(
+        first[..0x10],
+        [0, 0, 0, 0, 0, 0, 0x10, 0, 0, 0, 0, 0, 0, 0, 0x30, 0]
+    );
+    assert_eq!(first[0x14..0x1c], [0, 0, 4, 0, 0, 0, 0, 8]);
+    assert_eq!(first[0x24..0x28], [0, 0x0a, 0, 0]);
+    let second = &wire[0x48 + 0x34..];
+    assert_eq!(second[0x24..0x28], [0, 0x10, 0, 1]);
+    assert_eq!(wire.len(), 0x48 + 0x34 + 0x38);
+    let decoded = UserInfo::decode(&wire).unwrap();
+    assert_eq!(decoded.transfers.len(), 2);
+    assert_eq!(decoded.transfers[1].path, info.transfers[1].path);
+    assert_eq!(decoded.transfers[0].padding, [0; 2]);
+    assert_eq!(decoded.encode().unwrap(), wire);
 }
 
 #[test]
@@ -156,8 +199,8 @@ fn padding_and_unknown_bytes_round_trip() {
         }
     }
     let expected = [
-        102, 103, 143, 209, 401, 410, 502, 503, 508, 509, 510, 513, 515, 601, 602, 607, 608, 609,
-        610, 611, 612, 803, 1100, 1101, 1102, 1103, 1104, 1106,
+        102, 103, 143, 153, 209, 401, 410, 502, 503, 508, 509, 510, 513, 515, 601, 602, 607, 608,
+        609, 610, 611, 612, 803, 1100, 1101, 1102, 1103, 1104, 1106,
     ];
     assert_eq!(seen.into_iter().collect::<Vec<_>>(), expected);
 }
@@ -253,6 +296,19 @@ fn nonzero_gaps_round_trip() {
     .encode()
     .unwrap();
     gaps("153", wire, &[4..8, 0x20..0x3b, 0x45..0x48], |p| {
+        UserInfo::decode(p).unwrap().encode().unwrap()
+    });
+    let wire = UserInfo {
+        transfers: vec![UserTransfer {
+            path: FilePath::new(["ab"]),
+            ..UserTransfer::default()
+        }],
+        ..UserInfo::default()
+    }
+    .encode()
+    .unwrap();
+    let record = at(0x44, &[0x10..0x14, 0x1c..0x24, 0x26..0x27, 0x2f..0x30]);
+    gaps("153 transfer", wire, &record, |p| {
         UserInfo::decode(p).unwrap().encode().unwrap()
     });
     let wire = PrivateMessage {
