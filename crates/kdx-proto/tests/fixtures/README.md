@@ -210,7 +210,7 @@ the session key from 52144's
 | 52144 | the login connection |
 | 36564 | [900 Open View Display](../../../../docs/protocol/messages/view-display.md#m900)<br>[902 View Display Params](../../../../docs/protocol/messages/view-display.md#m902)<br>one [903 View Display Update](../../../../docs/protocol/messages/view-display.md#m903)<br>moves and a click in [904 View Display Mouse](../../../../docs/protocol/messages/view-display.md#m904)<br>`abc` in [905 View Display Keyboard](../../../../docs/protocol/messages/view-display.md#m905) |
 
-`kdx-dissect --audit` re-encodes each payload it decodes and flags the
+`kdx-dissect` re-encodes each payload it decodes and flags the
 types with no codec (`no codec`) or whose bytes don't come back byte for
 byte (`mismatch`, a codec bug). The codecs keep padding and unknown bytes,
 uninitialized ones included. The `captures` test runs it over every capture

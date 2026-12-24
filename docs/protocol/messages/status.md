@@ -34,8 +34,8 @@ Struct `StatusDetail` (16 bytes):<a id="sStatusDetail"></a>
 | 0x08 | 4 | `u32` | `extra` | A value from the code that gave the error. |
 | 0x0c | 4 | `u32` | `ignored` | 0 as sent, and unused. <!-- [S `FUN_08086640`, `FUN_08086760`, client `FUN_080eb4c4`] --> |
 
-The error form is 24 bytes: `code`, `request_type_or_value`, and one
-`StatusDetail` in `detail`. For example: <!-- [O] -->
+The error form is 24 bytes: `code`, `request_type_or_value` (Rust
+`request`), and one `StatusDetail` in `detail`. For example: <!-- [O] -->
 
 - `152:00000003` (there is no user 3) gets `00 01 00 0c 00 00 00 98 00…`, which
   is 0x1000c, item does not exist.
@@ -43,8 +43,8 @@ The error form is 24 bytes: `code`, `request_type_or_value`, and one
   00 98…`, which is 0x1000a, corrupt, from module 0x46 at line 0x98 of the path
   decoder. <!-- [S `FUN_080969f8`] -->
 
-The success form is 8 bytes: `code` is 0, and `request_type_or_value` is the
-value, which is often the request type. <!-- [S `FUN_080865c0`] --> [507 Create
+The success form is 8 bytes: `code` is 0, and `request_type_or_value` (Rust
+`value`) is the value, which is often the request type. <!-- [S `FUN_080865c0`] --> [507 Create
 Account](accounts.md#m507) gets the value 0x1fb, and [511 Set
 Account](accounts.md#m511) gets 0x1ff. <!-- [O `captures/kdx-accounts.pcapng`
 frames 235, 413] --> [201 Delete Chat](chat.md#m201) gets 0xc9, [217 Create

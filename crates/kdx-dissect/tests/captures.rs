@@ -51,7 +51,7 @@ const EXPECTED: &[&str] = &[
     "win-view-display 34156: stopped: no candidate key matches the client's proof; try --password",
 ];
 
-/// The message types `--audit` flags as `no codec`, in order; a `mismatch` is a codec bug.
+/// The message types the dissector flags as `no codec`, in order; a `mismatch` is a codec bug.
 ///
 /// Each one is a gap in an issue under `.scratch/message-formats/`.
 const NO_CODEC: &[MessageType] = &[];
@@ -82,8 +82,7 @@ fn dissect(capture: &str, export: &Path) -> String {
     command
         .arg(root().join(format!("captures/{capture}.pcapng")))
         .arg("--export")
-        .arg(export)
-        .arg("--audit");
+        .arg(export);
     for password in PASSWORDS {
         command.args(["--password", password]);
     }
@@ -96,7 +95,7 @@ fn dissect(capture: &str, export: &Path) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// Each `--audit` finding in `output` as `<type> <how>`.
+/// Each re-encoding finding in `output` as `<type> <how>`.
 fn audit(output: &str) -> BTreeSet<String> {
     let mut kind = "";
     let mut found = BTreeSet::new();
