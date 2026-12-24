@@ -10,7 +10,7 @@ use kdx_proto::msg::chat::{ChatRecord, PUBLIC_CHAT};
 use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::transfer::NotifySpeedLimit;
 use kdx_proto::msg::user::UserDeparted;
-use kdx_proto::msg::{Color, EncodeError, Privilege, Privileges, UserRecord};
+use kdx_proto::msg::{Color, EncodeError, FilePath, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
 use tokio::sync::{broadcast, watch};
 
@@ -148,8 +148,82 @@ struct Transfer {
     user_id: u32,
     tx: queue::Sender,
     closer: Closer,
-    /// While a download runs on it, the download's speed limit in bytes per second, or 0 for none.
-    download: Option<u32>,
+    /// The transfer connection's address.
+    address: SocketAddr,
+    /// When the transfer connection opened.
+    connected: SystemTime,
+    /// The request that the running transfer serves.
+    request: Option<MessageType>,
+    /// The running transfer's file; the root when none runs.
+    path: FilePath,
+    /// The last transfer's progress, which stays after it ends.
+    progress: Progress,
+    /// The last speed limit of a download on the connection, in bytes per second; it stays after the download ends.
+    speed_limit: u32,
+}
+
+impl Transfer {
+    fn is_download(&self) -> bool {
+        self.request == Some(MessageType::DOWNLOAD_FILE)
+    }
+
+    fn view(&self, seconds: u64) -> TransferView {
+        let Progress {
+            done,
+            total,
+            resumed,
+            started,
+        } = self.progress;
+        let elapsed = seconds.saturating_sub(started);
+        let rate = done
+            .saturating_sub(resumed)
+            .checked_div(elapsed)
+            .map_or(0, |rate| rate as u32); // Server 1.620 keeps the low 32 bits.
+        let left = total.wrapping_sub(done);
+        TransferView {
+            transfer_id: self.user_id,
+            address: self.address,
+            connected: self.connected,
+            request: self.request,
+            path: self.path.clone(),
+            done,
+            total,
+            rate,
+            seconds_left: left.checked_div(u64::from(rate)).map_or(0, |s| s as u32),
+            speed_limit: self.speed_limit,
+        }
+    }
+}
+
+/// How far a transfer got, in bytes of both forks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Progress {
+    /// Bytes moved, counting those before the resume point.
+    pub done: u64,
+    /// Bytes in all.
+    pub total: u64,
+    /// Bytes before the resume point.
+    pub resumed: u64,
+    /// When the transfer started, in [`SharedState::seconds`].
+    pub started: u64,
+}
+
+/// A transfer connection as 143 Connection Monitor Info and 153 User Info show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TransferView {
+    /// The transfer connection's user ID.
+    pub transfer_id: u32,
+    pub address: SocketAddr,
+    pub connected: SystemTime,
+    /// The request that the running transfer serves.
+    pub request: Option<MessageType>,
+    pub path: FilePath,
+    pub done: u64,
+    pub total: u64,
+    /// Bytes per second since the start, not counting the bytes before the resume point.
+    pub rate: u32,
+    pub seconds_left: u32,
+    pub speed_limit: u32,
 }
 
 /// A chat, from the chat list or private, with what lasts only while the server runs.
@@ -568,37 +642,106 @@ impl SharedState {
             user_id,
             tx: entry.tx,
             closer: entry.closer,
-            download: None,
+            address: entry.user.address,
+            connected: entry.user.connected,
+            request: None,
+            path: FilePath::default(),
+            progress: Progress::default(),
+            speed_limit: 0,
         });
         true
     }
 
-    /// Marks a download as running on transfer connection `user_id` of `parent`.
+    /// Marks a download of `path` as running on transfer connection `user_id` of `parent`.
     ///
     /// With `alone`, it fails if another transfer connection of `parent` is downloading.
-    pub(crate) fn start_download(&self, parent: u32, user_id: u32, alone: bool) -> bool {
+    pub(crate) fn start_download(
+        &self,
+        parent: u32,
+        user_id: u32,
+        alone: bool,
+        path: &FilePath,
+        progress: Progress,
+    ) -> bool {
+        let seconds = self.seconds();
         let mut inner = self.lock();
         let Some(entry) = inner.entry_mut(parent) else {
             return false;
         };
-        if alone && entry.transfers.iter().any(|t| t.download.is_some()) {
+        if alone && entry.transfers.iter().any(Transfer::is_download) {
             return false;
         }
         let Some(transfer) = entry.transfers.iter_mut().find(|t| t.user_id == user_id) else {
             return false;
         };
-        transfer.download = Some(0);
+        transfer.request = Some(MessageType::DOWNLOAD_FILE);
+        transfer.path = path.clone();
+        transfer.progress = Progress {
+            started: seconds,
+            ..progress
+        };
         true
     }
 
-    /// Marks the download on transfer connection `user_id` as ended.
-    pub(crate) fn end_download(&self, user_id: u32) {
+    /// Marks an upload of `path` as running on transfer connection `user_id`.
+    pub(crate) fn start_upload(&self, user_id: u32, path: &FilePath, progress: Progress) {
+        let seconds = self.seconds();
+        self.update_transfer(user_id, |transfer| {
+            transfer.request = Some(MessageType::UPLOAD_FILE);
+            transfer.path = path.clone();
+            transfer.progress = Progress {
+                started: seconds,
+                ..progress
+            };
+        });
+    }
+
+    /// Counts `len` more bytes moved by the transfer on transfer connection `user_id`.
+    pub(crate) fn add_progress(&self, user_id: u32, len: u64) {
+        self.update_transfer(user_id, |transfer| {
+            transfer.progress.done = transfer.progress.done.saturating_add(len);
+        });
+    }
+
+    /// Marks the transfer on transfer connection `user_id` as ended; its progress stays.
+    pub(crate) fn end_transfer(&self, user_id: u32) {
+        self.update_transfer(user_id, |transfer| {
+            transfer.request = None;
+            transfer.path = FilePath::default();
+        });
+    }
+
+    fn update_transfer(&self, user_id: u32, change: impl FnOnce(&mut Transfer)) {
         let mut inner = self.lock();
-        for transfer in inner.users.iter_mut().flat_map(|e| &mut e.transfers) {
-            if transfer.user_id == user_id {
-                transfer.download = None;
-            }
+        let found = inner
+            .users
+            .iter_mut()
+            .flat_map(|e| &mut e.transfers)
+            .find(|t| t.user_id == user_id);
+        if let Some(transfer) = found {
+            change(transfer);
         }
+    }
+
+    /// The transfer connections of `parent`, in the order they attached.
+    pub(crate) fn transfers(&self, parent: u32) -> Vec<TransferView> {
+        let seconds = self.seconds();
+        self.lock().entry(parent).map_or_else(Vec::new, |entry| {
+            entry.transfers.iter().map(|t| t.view(seconds)).collect()
+        })
+    }
+
+    /// Each user in the list with its transfer connections.
+    pub(crate) fn users_with_transfers(&self) -> Vec<(User, Vec<TransferView>)> {
+        let seconds = self.seconds();
+        self.lock()
+            .users
+            .iter()
+            .map(|e| {
+                let transfers = e.transfers.iter().map(|t| t.view(seconds)).collect();
+                (e.user.clone(), transfers)
+            })
+            .collect()
     }
 
     /// The speed limit of the download on transfer connection `user_id`, or 0 for none.
@@ -607,9 +750,8 @@ impl SharedState {
             .users
             .iter()
             .flat_map(|e| &e.transfers)
-            .find(|t| t.user_id == user_id)
-            .and_then(|t| t.download)
-            .unwrap_or(0)
+            .find(|t| t.user_id == user_id && t.is_download())
+            .map_or(0, |t| t.speed_limit)
     }
 
     /// Sets the speed limit of the running downloads of `parent`, or of every user,
@@ -622,7 +764,7 @@ impl SharedState {
             .users
             .iter()
             .flat_map(|e| &e.transfers)
-            .filter(|t| t.download.is_some())
+            .filter(|t| t.is_download())
             .count();
         let mut changed = Vec::new();
         for entry in &mut inner.users {
@@ -631,13 +773,9 @@ impl SharedState {
             }
             let limit = limits::download_limit(&entry.user, total, running);
             let mut differs = false;
-            for download in entry
-                .transfers
-                .iter_mut()
-                .filter_map(|t| t.download.as_mut())
-            {
-                differs |= *download != limit;
-                *download = limit;
+            for download in entry.transfers.iter_mut().filter(|t| t.is_download()) {
+                differs |= download.speed_limit != limit;
+                download.speed_limit = limit;
             }
             if differs {
                 changed.push((entry.user.user_id, limit));

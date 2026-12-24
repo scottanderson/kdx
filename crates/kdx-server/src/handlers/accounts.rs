@@ -449,8 +449,11 @@ pub(super) async fn change_own_password(ctx: &Ctx<'_>, payload: &[u8]) -> Handle
 
 #[cfg(test)]
 mod tests {
+    use kdx_proto::msg::FilePath;
+
     use super::super::dispatch;
     use super::*;
+    use crate::state::Progress;
     use crate::testing::{self, TestClient};
 
     #[tokio::test]
@@ -482,7 +485,13 @@ mod tests {
         let user = state.user(guest.user_id).unwrap();
         let (own, ..) = state.connect(user.address).unwrap();
         assert!(state.attach(own, guest.user_id));
-        assert!(state.start_download(guest.user_id, own, false));
+        assert!(state.start_download(
+            guest.user_id,
+            own,
+            false,
+            &FilePath::default(),
+            Progress::default()
+        ));
         let ctx = Ctx::new(state, admin.user_id, user.address);
 
         let mut class = accounts.class(user.class_index).await.unwrap().unwrap();

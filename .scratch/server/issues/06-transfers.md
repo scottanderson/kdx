@@ -53,3 +53,15 @@ A file that gets shorter during a download makes Server 1.620 fail with
 0x30074 (`FUN_080512b4`). Our server ends the connection with no error, since
 the codec can't send a message while the data stream is open.
 [Issue 18](18-shorter-download.md) is to find what the original does next.
+
+The server also reports each transfer connection in
+[143 Connection Monitor Info](../../../docs/protocol/messages/monitoring.md#m143)
+and [153 User Info](../../../docs/protocol/messages/administration.md#m153),
+with the counts, rate, speed limit, request type, and path of Server 1.620.
+The counts and the speed limit stay after a transfer ends, so a second
+download at the same limit gets no new
+[419 Notify Speed Limit](../../../docs/protocol/messages/files.md#m419), as
+test `a_second_download_at_the_same_limit_gets_no_419` checks. Tests
+`a_download_shows_in_143_and_153` and `an_upload_shows_in_143_and_153` check
+the records during and after a transfer. `docs/divergences.md` says why they
+never show a send queue.

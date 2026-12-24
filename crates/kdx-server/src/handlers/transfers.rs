@@ -14,7 +14,7 @@ use super::files::{base, blocking, check, parent, requester, store};
 use super::{invalid, Ctx};
 use crate::error::{code, Refusal};
 use crate::files::{self, ActivePartial};
-use crate::state::User;
+use crate::state::{Progress, User};
 
 /// The bit of a request's options that asks for a plain transfer.
 const PLAIN: u8 = 1;
@@ -56,6 +56,8 @@ pub(crate) struct Upload {
     pub reply: UploadReply,
     /// The number of data fork bytes the client sends.
     pub len: u64,
+    /// The progress at the start.
+    pub progress: Progress,
 }
 
 /// Refuses a plain transfer, which needs Disable Encryption and which this server does not support.
@@ -114,7 +116,16 @@ pub(crate) async fn download(
     .await?;
     let offset = resume_at(request.data_offset, size);
     let alone = size > SIMULTANEOUS_LIMIT && !user.can(Privilege::AllowSimultaneousDownloads);
-    if !ctx.state.start_download(ctx.user_id, own, alone) {
+    let progress = Progress {
+        done: offset,
+        total: size,
+        resumed: offset,
+        started: 0,
+    };
+    if !ctx
+        .state
+        .start_download(ctx.user_id, own, alone, &request.path, progress)
+    {
         return Err(Refusal(code::DOWNLOAD_RUNNING));
     }
     let info = DownloadInfo {
@@ -133,7 +144,7 @@ pub(crate) async fn download(
     .ok()
     .filter(|info| info.len() <= MAX_INFO_LEN);
     let Some(info) = info else {
-        ctx.state.end_download(own);
+        ctx.state.end_transfer(own);
         return Err(Refusal(code::UNKNOWN));
     };
     ctx.record_at(MessageType::DOWNLOAD_FILE, &[], &request.path);
@@ -186,6 +197,13 @@ pub(crate) async fn upload(ctx: &Ctx<'_>, payload: &[u8], busy: bool) -> Result<
             ignored: [0; 8],
         },
         len: request.data_size - offset,
+        // The resource fork counts as moved from the start.
+        progress: Progress {
+            done: offset.wrapping_add(request.rsrc_size),
+            total: request.data_size.wrapping_add(request.rsrc_size),
+            resumed: offset.wrapping_add(request.rsrc_size),
+            started: 0,
+        },
     })
 }
 
