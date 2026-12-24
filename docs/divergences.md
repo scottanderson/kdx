@@ -43,3 +43,22 @@ Server 1.620 for Linux follows a symbolic link to its target, wherever the
 target is. <!-- [S `FUN_08095e98`] --> kdx-server keeps each user inside their
 base folder: it refuses a path that a link takes out of the base folder, and
 it shows a link whose target is outside the base folder as an unattached alias.
+
+### Speed limit budgets
+
+Server 1.620 refills the budgets of all limited downloads at once, on one
+timer that runs every 4000 ms while any of them runs. A download that starts
+while the timer runs gets no budget until the next tick.
+<!-- [S `FUN_08050984`, `FUN_08052554`] -->
+kdx-server gives each limited download its own timer, which starts with the
+download and its first budget. The rate stays the same, but a short download
+does not wait for a tick that another download set.
+
+### Protocol errors in a transfer
+
+When a client breaks the protocol on a transfer connection, for example with
+an upload fork of the wrong length, Server 1.620 fails the request with
+0x40074. <!-- [S `FUN_08051dec`] --> It probably goes on reading the
+connection, as it does after an error in any other request. <!-- [I] -->
+kdx-server sends the same error and then closes the connection, because after
+such a fault it can't tell where the client's next message starts.
