@@ -8,7 +8,7 @@ use crate::wire::{Reader, Writer};
 pub struct PrivateMessage {
     /// The target's ID in 300 Send Private Message; the sender's in 301.
     pub user_id: u32,
-    /// Bytes 0x04 to 0x0f; meaning unknown.
+    /// Bytes 0x04 to 0x0f; unused, 0 from the client, and the server forwards them unread.
     pub ignored: [u8; 0x0c],
     /// Message text.
     pub text: Vec<u8>,

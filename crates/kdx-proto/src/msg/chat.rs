@@ -64,19 +64,19 @@ impl JoinChat {
 /// Chat (R), the reply to 200 Create Private Chat.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChatWindowInfo {
-    /// Time in milliseconds.
+    /// When the topic was last set, in milliseconds.
     pub time: u64,
     /// Chat ID.
     pub chat_id: u32,
     /// Key.
     pub key: u32,
-    /// Bytes 0x10 to 0x13; meaning unknown.
+    /// Bytes 0x10 to 0x13; unused, 0 from the server.
     pub ignored_10: [u8; 4],
-    /// Flags: bit 0 private, bit 1 voice.
+    /// Flags: [`ChatRecord::PRIVATE`], [`ChatRecord::VOICE`], and [`ChatRecord::INTERVIEW`].
     pub flags: u16,
-    /// Bytes 0x18 to 0x1d; meaning unknown.
+    /// Bytes 0x18 to 0x1d; unused, 0 from the server.
     pub ignored_18: [u8; 6],
-    /// Byte 0x23; meaning unknown.
+    /// Byte 0x23; 0 from the server, and the client counts it as a string length.
     pub ignored_23: u8,
     /// User IDs of the members, the joiner included.
     pub members: Vec<u32>,
@@ -174,15 +174,19 @@ pub struct ChatUserChange {
     pub chat_id: u32,
     /// The user who joined or left.
     pub user_id: u32,
-    /// Meaning unknown; 0 in 205 and 1 in 206 after 204 Leave Chat.
-    pub ignored_08: u8,
-    /// Bytes 0x09 to 0x0b; meaning unknown.
+    /// [`Self::JOINED`] in 205 and [`Self::DEPARTED`] in 206: the low byte of a little-endian u32.
+    pub kind: u8,
+    /// Bytes 0x09 to 0x0b; the high bytes of `kind`, 0 from the server.
     pub ignored_09: [u8; 3],
 }
 
 impl ChatUserChange {
     /// Payload length.
     pub const LEN: usize = 0x0c;
+    /// The `kind` of 205 Chat User Joined.
+    pub const JOINED: u8 = 0;
+    /// The `kind` of 206 Chat User Departed.
+    pub const DEPARTED: u8 = 1;
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
@@ -191,7 +195,7 @@ impl ChatUserChange {
         Ok(Self {
             chat_id: r.u32()?,
             user_id: r.u32()?,
-            ignored_08: r.u8()?,
+            kind: r.u8()?,
             ignored_09: r.array()?,
         })
     }
@@ -201,7 +205,7 @@ impl ChatUserChange {
         let mut out = [0; Self::LEN];
         out[..4].copy_from_slice(&self.chat_id.to_be_bytes());
         out[4..8].copy_from_slice(&self.user_id.to_be_bytes());
-        out[8] = self.ignored_08;
+        out[8] = self.kind;
         out[9..].copy_from_slice(&self.ignored_09);
         out
     }
@@ -214,8 +218,10 @@ pub struct ChatText {
     pub chat_id: u32,
     /// The sender in 208 Receive Chat Text; the server ignores it in 207.
     pub user_id: u32,
-    /// Bytes 0x08 to 0x0b; meaning unknown.
-    pub ignored: [u8; 4],
+    /// Flags: [`Self::ACTION`] or 0.
+    pub flags: u16,
+    /// Bytes 0x0a and 0x0b; unused, 0 from the client.
+    pub ignored_0a: [u8; 2],
     /// Message text.
     pub text: Vec<u8>,
 }
@@ -225,6 +231,8 @@ impl ChatText {
     pub const HEADER_LEN: usize = 0x0c;
     /// Longest text the server forwards whole: it cuts the payload to 0x1000 bytes.
     pub const MAX_TEXT_LEN: usize = 0x1000 - Self::HEADER_LEN;
+    /// In `flags`, bit 0: the text is an action, as `/me` sends.
+    pub const ACTION: u16 = 1;
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
@@ -233,7 +241,8 @@ impl ChatText {
         Ok(Self {
             chat_id: r.u32()?,
             user_id: r.u32()?,
-            ignored: r.array()?,
+            flags: r.u16()?,
+            ignored_0a: r.array()?,
             text: r.at(Self::HEADER_LEN).rest().to_vec(),
         })
     }
@@ -246,7 +255,8 @@ impl ChatText {
         Ok(Writer::new()
             .u32(self.chat_id)
             .u32(self.user_id)
-            .bytes(&self.ignored)
+            .u16(self.flags)
+            .bytes(&self.ignored_0a)
             .at(Self::HEADER_LEN)
             .bytes(&self.text)
             .finish())
@@ -258,9 +268,9 @@ impl ChatText {
 pub struct SetChatTopic {
     /// Chat ID.
     pub chat_id: u32,
-    /// Bytes 0x04 to 0x09; meaning unknown, 0 from the client.
+    /// Bytes 0x04 to 0x09; unused, 0 from the client.
     pub ignored_04: [u8; 6],
-    /// Byte 0x0b; meaning unknown, 0 from the client.
+    /// Byte 0x0b; unused, 0 from the client.
     pub ignored_0b: u8,
     /// New topic.
     pub topic: Vec<u8>,
@@ -307,15 +317,15 @@ impl SetChatTopic {
 /// 210 Chat Topic Changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChatTopicChanged {
-    /// Time in milliseconds.
+    /// When the topic was set, in milliseconds.
     pub time: u64,
     /// Chat ID.
     pub chat_id: u32,
     /// The user who set the topic.
     pub user_id: u32,
-    /// Bytes 0x10 to 0x17; meaning unknown.
+    /// Bytes 0x10 to 0x17; unused, 0 from the server.
     pub ignored_10: [u8; 8],
-    /// Bytes 0x1a and 0x1b; meaning unknown.
+    /// Bytes 0x1a and 0x1b; unused, 0 from the server.
     pub ignored_1a: [u8; 2],
     /// New topic.
     pub topic: Vec<u8>,
@@ -374,9 +384,9 @@ impl ChatTopicChanged {
 pub struct ChatInvite {
     /// Chat ID.
     pub chat_id: u32,
-    /// Bytes 0x04 to 0x07; meaning unknown.
+    /// Bytes 0x04 to 0x07; unused, 0 from the client.
     pub ignored_04: [u8; 4],
-    /// Bytes 0x0a to 0x0e; meaning unknown.
+    /// Bytes 0x0a to 0x0e; unused, 0 from the client.
     pub ignored_0a: [u8; 5],
     /// User IDs of the invitees.
     pub user_ids: Vec<u32>,
@@ -441,17 +451,17 @@ pub struct ChatInvitation {
     pub key: u32,
     /// The inviter.
     pub user_id: u32,
-    /// Bytes 0x0c and 0x0d; 0 as sent.
+    /// Bytes 0x0c and 0x0d; unused, 0 from the server.
     pub ignored_0c: [u8; 2],
-    /// The number of users that the 211 Chat Invite named.
+    /// The invitee count of the 211 Chat Invite, copied as sent.
     pub invitee_count: u16,
-    /// The number of members of the chat.
+    /// Number of members in the chat.
     pub member_count: u16,
-    /// Bytes 0x12 to 0x17; 0 as sent.
+    /// Bytes 0x12 to 0x17; unused, 0 from the server.
     pub ignored_12: [u8; 6],
-    /// Byte 0x1b; 0 as sent.
+    /// Byte 0x1b; unused, 0 from the server.
     pub ignored_1b: u8,
-    /// The message of the 211 Chat Invite.
+    /// The inviter's message.
     pub message: Vec<u8>,
     /// Chat name.
     pub name: Vec<u8>,
@@ -471,13 +481,11 @@ impl ChatInvitation {
         let key = r.u32()?;
         let user_id = r.u32()?;
         let ignored_0c = r.at(0x0c).array()?;
-        let invitee_count = r.at(0x0e).u16()?;
-        let member_count = r.at(0x10).u16()?;
-        let ignored_12 = r.at(0x12).array()?;
-        let message_len = r.at(0x18).u8()?;
-        let name_len = r.u8()?;
-        let topic_len = r.at(0x1a).u8()?;
-        let ignored_1b = r.at(0x1b).u8()?;
+        let invitee_count = r.u16()?;
+        let member_count = r.u16()?;
+        let ignored_12 = r.array()?;
+        let [message_len, name_len, topic_len] = r.at(0x18).array::<3>()?.map(usize::from);
+        let ignored_1b = r.u8()?;
         r.at(Self::HEADER_LEN);
         Ok(Self {
             chat_id,
@@ -488,9 +496,9 @@ impl ChatInvitation {
             member_count,
             ignored_12,
             ignored_1b,
-            message: r.vec(usize::from(message_len))?,
-            name: r.vec(usize::from(name_len))?,
-            topic: r.vec(usize::from(topic_len))?,
+            message: r.vec(message_len)?,
+            name: r.vec(name_len)?,
+            topic: r.vec(topic_len)?,
         })
     }
 
@@ -501,7 +509,6 @@ impl ChatInvitation {
             .u32(self.key)
             .u32(self.user_id)
             .bytes(&self.ignored_0c)
-            .at(0x0e)
             .u16(self.invitee_count)
             .u16(self.member_count)
             .bytes(&self.ignored_12)
@@ -525,7 +532,7 @@ pub struct ChatListEntry {
     pub chat_id: u32,
     /// Key.
     pub key: u32,
-    /// Bytes 0x08 to 0x0d; meaning unknown.
+    /// Bytes 0x08 to 0x0d; unused, 0 from the server.
     pub ignored: [u8; 6],
     /// Flags: bit 1 voice.
     pub flags: u16,
@@ -535,7 +542,7 @@ pub struct ChatListEntry {
     pub name: Vec<u8>,
     /// Description.
     pub description: Vec<u8>,
-    /// Bytes after the description up to the next multiple of 4, as received; empty in a new entry.
+    /// Bytes after the description up to the next multiple of 4, 0 from the server; empty in a new entry.
     pub padding: Vec<u8>,
 }
 
@@ -603,13 +610,13 @@ impl ChatListEntry {
 pub struct DccAddress {
     /// User ID.
     pub user_id: u32,
-    /// Bytes 0x04 to 0x0d; the server writes zeros.
+    /// Bytes 0x04 to 0x0d; unused, 0 from the server.
     pub ignored_04: [u8; 10],
-    /// Byte 0x0f; the server writes zero.
-    pub ignored_0f: u8,
     /// `ip:port` text of the member's DCC listener.
     pub address: Vec<u8>,
-    /// Bytes after the address up to the next multiple of 4, as received.
+    /// The string that the length at 0x0f counts; no server writes one.
+    pub ignored_0f: Vec<u8>,
+    /// Bytes after the strings up to the next multiple of 4: uninitialized memory from the server.
     pub padding: Vec<u8>,
 }
 
@@ -627,12 +634,13 @@ impl DccAddress {
             let user_id = r.u32()?;
             let ignored_04 = r.array()?;
             let address_len = r.at(0x0e).u8()?;
-            let ignored_0f = r.u8()?;
+            let ignored_0f_len = r.u8()?;
+            r.at(Self::HEADER_LEN);
             list.push(Self {
                 user_id,
                 ignored_04,
-                ignored_0f,
-                address: r.at(Self::HEADER_LEN).vec(usize::from(address_len))?,
+                address: r.vec(usize::from(address_len))?,
+                ignored_0f: r.vec(usize::from(ignored_0f_len))?,
                 padding: r.padding(),
             });
             rest = r.rest();
@@ -647,8 +655,9 @@ impl DccAddress {
             w.u32(entry.user_id)
                 .bytes(&entry.ignored_04)
                 .u8(len_u8(&entry.address, "DCC address")?)
-                .u8(entry.ignored_0f)
+                .u8(len_u8(&entry.ignored_0f, "string at 0x0f")?)
                 .bytes(&entry.address)
+                .bytes(&entry.ignored_0f)
                 .bytes(&entry.padding)
                 .pad4();
         }
@@ -661,9 +670,9 @@ impl DccAddress {
 pub struct ChatRecord {
     /// Chat ID.
     pub chat_id: u32,
-    /// Key.
+    /// Key; 0 from the client.
     pub key: u32,
-    /// Bytes 0x08 to 0x13; meaning unknown.
+    /// Bytes 0x08 to 0x13; unused, 0 from the client and the server.
     pub ignored_08: [u8; 0x0c],
     /// Account classes that may join, most significant bit = class 0.
     pub join_classes: u32,
@@ -671,11 +680,11 @@ pub struct ChatRecord {
     pub send_classes: u32,
     /// Account classes that may set the topic.
     pub topic_classes: u32,
-    /// Bytes 0x20 to 0x27; meaning unknown.
+    /// Bytes 0x20 to 0x27; unused, 0 from the client and the server.
     pub ignored_20: [u8; 8],
-    /// Flags: bit 0 private, bit 1 voice.
+    /// Flags: [`ChatRecord::PRIVATE`], [`ChatRecord::VOICE`], and [`ChatRecord::INTERVIEW`].
     pub flags: u16,
-    /// Bytes 0x2e and 0x2f; meaning unknown.
+    /// Bytes 0x2e and 0x2f; unused, 0 from the client and the server.
     pub ignored_2e: [u8; 2],
     /// Chat name.
     pub name: Vec<u8>,
@@ -690,6 +699,12 @@ pub struct ChatRecord {
 impl ChatRecord {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x30;
+    /// In `flags`, bit 0: only invited users may join.
+    pub const PRIVATE: u16 = 1;
+    /// In `flags`, bit 1: the chat has voice.
+    pub const VOICE: u16 = 2;
+    /// In `flags`, bit 2: Interview Mode.
+    pub const INTERVIEW: u16 = 4;
 
     /// Decodes the record.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {

@@ -373,23 +373,51 @@ Struct `ChatRecord` (dynamic):<a id="sChatRecord"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 4 | `u32` | `chat_id` |  |
-| 0x04 | 4 | `u32` | `key` |  |
-| 0x08 | 12 | `u8[12]` | `ignored_08` |  |
+| 0x00 | 4 | `u32` | `chat_id` | The server ignores it in [217 Create Chat](messages/chat.md#m217). |
+| 0x04 | 4 | `u32` | `key` | 0 from the client. |
+| 0x08 | 12 | `u8[12]` | `ignored_08` | Unused. 0 as sent. |
 | 0x14 | 4 | `u32` | `join_classes` | A bitmap of account classes. The MSB is class 0. |
-| 0x18 | 4 | `u32` | `send_classes` |  |
-| 0x1c | 4 | `u32` | `topic_classes` |  |
-| 0x20 | 8 | `u8[8]` | `ignored_20` |  |
-| 0x28 | 2 | `u16` | `flags` | Bit 0 is private, and bit 1 is voice. |
+| 0x18 | 4 | `u32` | `send_classes` | The same, for [207 Send Chat Text](messages/chat.md#m207). |
+| 0x1c | 4 | `u32` | `topic_classes` | The same, for [209 Set Chat Topic](messages/chat.md#m209). |
+| 0x20 | 8 | `u8[8]` | `ignored_20` | Unused. 0 as sent. |
+| 0x28 | 2 | `u16` | `flags` | Bit 0 is private, bit 1 is voice, and bit 2 is Interview Mode. |
 | 0x2a | 1 | `u8` | `name_len` |  |
 | 0x2b | 1 | `u8` | `description_len` |  |
 | 0x2c | 1 | `u8` | `irc_server_len` |  |
 | 0x2d | 1 | `u8` | `irc_channel_len` |  |
-| 0x2e | 2 | `u8[2]` | `ignored_2e` |  |
+| 0x2e | 2 | `u8[2]` | `ignored_2e` | Unused. 0 as sent. |
 | 0x30 | `name_len` | `str` | `name` | At most 0x3f bytes. |
 |  | `description_len` | `str` | `description` | At most 0x7f bytes. |
 |  | `irc_server_len` | `str` | `irc_server` | At most 0x7f bytes. `host:port`; if there is no port, the client adds `:6667`. <!-- [S client `FUN_080823a0`] --> |
 |  | `irc_channel_len` | `str` | `irc_channel` | At most 0x3f bytes. If the name has no channel prefix, the client adds `#`. <!-- [S] --> |
+
+In
+[217 Create Chat](messages/chat.md#m217) and
+[220 Set Chat](messages/chat.md#m220),
+the server reads the key, the three class bitmaps, the flags, the four lengths
+at 0x2a to 0x2d, and the strings. The name must not be empty.
+[217 Create Chat](messages/chat.md#m217) picks a new random chat ID of at least
+2, and [220 Set Chat](messages/chat.md#m220) finds the chat by its ID.
+For [219 Chat Info](messages/chat.md#m219), the server clears the 0x30-byte
+header and fills in the same fields. It never reads or writes `ignored_08`,
+`ignored_20`, or `ignored_2e`. <!-- [S `FUN_08059944`, `FUN_08059e24`,
+`FUN_08059be8`] -->
+
+The client's chat editor also clears the header. It writes the chat ID (0 for a
+new chat), the class bitmaps, the flags, and the lengths, and leaves the key at
+0. So the client makes each chat with key 0, and its [220 Set
+Chat](messages/chat.md#m220) sets the key to 0 again. The editor has two check
+boxes, and it never sets bit 0. The first check box sets bit 1 and the second
+sets bit 2. <!-- [S client `FUN_080823a0`, `FUN_080846b0`] --> The editor's
+window lists Name, Description, Voice Chat, Interview Mode, IRC Server, and
+Channel in the same order as the editor's fields for them. So bit 1 is Voice
+Chat and bit 2 is Interview Mode. <!-- [S client `0x08141c6c`] --> The server
+uses only bits 0 and 1. With bit 2, the client writes no join, departure, or
+nick change lines in the chat window. <!-- [S client `FUN_08082fe4`,
+`FUN_08083208`, `FUN_08056004`] -->
+
+`captures/linux-chat-rooms.pcapng` frames 42 to 62 and 85 hold zeros in all
+three unused ranges and in the key. <!-- [O] -->
 
 The two IRC strings make the chat an IRC gateway. The client's chat editor calls
 them Make IRC Gateway: IRC Server, Channel. The server only stores them. Each

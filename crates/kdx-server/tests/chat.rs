@@ -162,7 +162,7 @@ async fn private_chats_go_when_empty_and_leaving_is_silent() {
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(record.flags, 1, "the record is private");
+    assert_eq!(record.flags, ChatRecord::PRIVATE, "the record is private");
     boss.join_chat(private.chat_id, private.key).await.unwrap();
 
     // Leaving a chat one is not in, or an unknown one, gets no answer.
@@ -177,7 +177,7 @@ async fn private_chats_go_when_empty_and_leaving_is_silent() {
     let departed = event(&mut boss, MessageType::CHAT_USER_DEPARTED).await;
     let change = ChatUserChange::decode(&departed).unwrap();
     assert_eq!(change.user_id, member.info.user_id);
-    assert_eq!(change.ignored_08, 1);
+    assert_eq!(change.kind, ChatUserChange::DEPARTED);
 
     boss.leave_chat(private.chat_id).await.unwrap();
     let err = boss

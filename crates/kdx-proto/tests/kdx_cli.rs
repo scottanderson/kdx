@@ -30,7 +30,7 @@ fn chat_user_joined_and_departed() {
         ChatUserChange {
             chat_id: PUBLIC_CHAT,
             user_id: 0x14,
-            ignored_08: 0,
+            kind: 0,
             ..ChatUserChange::default()
         }
     );
@@ -39,12 +39,6 @@ fn chat_user_joined_and_departed() {
     // Frame 424, after user 0x14 sent 204 Leave Chat.
     let wire = one(&session, MessageType::CHAT_USER_DEPARTED);
     let departed = ChatUserChange::decode(wire).unwrap();
-    assert_eq!(
-        departed,
-        ChatUserChange {
-            ignored_08: 1,
-            ..joined
-        }
-    );
+    assert_eq!(departed, ChatUserChange { kind: 1, ..joined });
     assert_eq!(departed.encode(), wire);
 }

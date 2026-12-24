@@ -93,7 +93,7 @@ of the wire format. <!-- [S `FUN_080868b4`, `FUN_08086108`] -->
 | Transfer data header, bits 32 to 47 of the length | set when a fork has more than 4 GiB left. A [414 Download File (D)](messages/files.md#m414) from `kdx.erb.pw` had byte 0x0b = 0x01. <!-- [O] not captured --> | unknown |  |
 | Transfer data ([414 Download File (D)](messages/files.md#m414), [417 Upload File (D)](messages/files.md#m417)) | one header covers the whole fork, past the normal caps <!-- [O `captures/kdx-cli.pcapng` frames 133, 190] --> | none seen | [files.md](messages/files.md#m414) |
 | Hello in the handshake | 0x800 <!-- [S `FUN_080876e8`] --> | 0x40075 | [handshake.md](handshake.md#hello) |
-| Chat text in [207 Send Chat Text](messages/chat.md#m207) | 0x1000 <!-- [S `FUN_08058d74`] --> | The server cuts the message, which can split a multi-byte character. | [encodings.md](encodings.md#strings) |
+| Chat text in [207 Send Chat Text](messages/chat.md#m207) | 0x1000 bytes of payload, so 0xff4 bytes of text <!-- [S `FUN_08058d74`] --> | The server cuts the message, which can split a multi-byte character. | [encodings.md](encodings.md#strings) |
 
 The sender also has a path that sends only a header, and then chunks that are
 encrypted separately. <!-- [S `FUN_080868b4`, `FUN_08086a9c`] --> Only the last

@@ -34,9 +34,6 @@ const MAX_NAME: usize = 0x3f;
 /// The longest description and IRC server the server keeps.
 const MAX_DESCRIPTION: usize = 0x7f;
 
-/// Flag bit 1 of a chat: voice.
-const VOICE: u16 = 2;
-
 /// The session's user; every handler here runs for a logged-in user.
 fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
     ctx.user().ok_or(Refusal(code::ACCESS_DENIED))
@@ -103,7 +100,7 @@ pub(super) fn create_private(ctx: &Ctx<'_>) -> Handled {
             join_classes: u32::MAX,
             send_classes: u32::MAX,
             topic_classes: u32::MAX,
-            flags: Room::PRIVATE,
+            flags: ChatRecord::PRIVATE,
             name: name.clone(),
             ..ChatRecord::default()
         },
@@ -174,6 +171,7 @@ pub(super) fn join(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let notice = ChatUserChange {
         chat_id: request.chat_id,
         user_id: ctx.user_id,
+        kind: ChatUserChange::JOINED,
         ..ChatUserChange::default()
     };
     let notice = Bytes::copy_from_slice(&notice.encode());
@@ -223,7 +221,7 @@ pub(super) fn leave(ctx: &Ctx<'_>, payload: &[u8]) -> Reply {
     let notice = ChatUserChange {
         chat_id,
         user_id: ctx.user_id,
-        ignored_08: 1,
+        kind: ChatUserChange::DEPARTED,
         ..ChatUserChange::default()
     };
     ctx.state
@@ -458,7 +456,7 @@ pub(super) fn dcc_addresses(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let members = {
         let inner = ctx.state.lock();
         let room = inner.room(chat_id).ok_or(Refusal(code::NOT_FOUND))?;
-        if room.record.flags & VOICE == 0 || !room.members.contains(&ctx.user_id) {
+        if room.record.flags & ChatRecord::VOICE == 0 || !room.members.contains(&ctx.user_id) {
             return Err(Refusal(code::ACCESS_DENIED));
         }
         room.members.clone()

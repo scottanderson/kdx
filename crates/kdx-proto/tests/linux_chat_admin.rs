@@ -138,6 +138,21 @@ fn chat_invitation() {
 }
 
 #[test]
+fn chat_invitation_strings() {
+    // Synthetic: the server writes the message, the chat name, then the topic.
+    let invitation = ChatInvitation {
+        message: b"m".to_vec(),
+        name: b"nn".to_vec(),
+        topic: b"ttt".to_vec(),
+        ..ChatInvitation::default()
+    };
+    let wire = invitation.encode().unwrap();
+    assert_eq!(wire[0x18..0x1c], [1, 2, 3, 0]);
+    assert_eq!(&wire[ChatInvitation::HEADER_LEN..], b"mnnttt");
+    assert_eq!(ChatInvitation::decode(&wire).unwrap(), invitation);
+}
+
+#[test]
 fn chat_user_joined() {
     let session = peer();
     // Frame 68: the client joins Public Chat.
@@ -148,7 +163,7 @@ fn chat_user_joined() {
         ChatUserChange {
             chat_id: PUBLIC_CHAT,
             user_id: CLIENT,
-            ignored_08: 0,
+            kind: 0,
             ..ChatUserChange::default()
         }
     );
