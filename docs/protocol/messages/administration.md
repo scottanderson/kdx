@@ -421,10 +421,10 @@ At frame 252 the groups are shorter, entry 1 is 0xd8, 0x40, and the greeting is
 at 0x118. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> The
 greeting section has the layout of [107 Server Greeting](session.md#m107), and
 the icon section holds the bytes of [106 Server Icon](session.md#m106). A [172
-Set Server Settings](#m172) can give the icon section length 0, and the server
-then keeps its icon: in `captures/linux-server-settings.pcapng`, frames 56 and
-225 sent no icon, and the [171 Server Settings Info](#m171) at frame 221 still
-holds it.
+Set Server Settings](#m172) without the icon gives the icon section length 0
+and byte 0x69 the value 0, and the server then keeps its icon: in
+`captures/linux-server-settings.pcapng`, frames 56 and 225 sent no icon, and
+the [171 Server Settings Info](#m171) at frame 221 still holds it.
 
 `kdx_proto::msg::server_info::ServerSettings` types sections 0, 1, 2, 3, 5 and
 7 and keeps the others as bytes. It re-encodes all six blobs of
@@ -483,9 +483,11 @@ address, or the blob has no tracker section, it stops registering. It takes
 each rule's `expires`, `allow_raw` and strings. <!-- [S `FUN_08060268`] -->
 
 It keeps the greeting only if the section is there and its text is not empty,
-and otherwise clears it. It keeps an icon of at most 0x4000 bytes, and an icon
-section of length 0 leaves the old icon. <!-- [S `FUN_08060268`; O
-`captures/linux-server-settings.pcapng` frames 56, 221] -->
+and otherwise clears it. It keeps an icon of at most 0x4000 bytes. An icon
+section that it takes with length 0 clears the icon. <!-- [S `FUN_08060268`] -->
+Frame 56 of `captures/linux-server-settings.pcapng` has length 0 and byte 0x69
+0, so the server leaves the old icon, which the reply at frame 221 still holds.
+<!-- [O `captures/linux-server-settings.pcapng` frames 56, 221] -->
 
 ## <a id="m173"></a>173 Set Server Settings Done
 Initiator: Server. Reply to [172 Set Server Settings](#m172). <!-- [O] -->
@@ -523,10 +525,10 @@ Struct `ShutdownServer` (dynamic):<a id="sShutdownServer"></a>
 The server broadcasts [151 Disconnect Message](#m151) with flag 4, the
 requester's user ID and nick, and the message cut to 0xff bytes. It stops
 taking connections, writes history record 0xae, and exits after 5000 ms. There
-is no reply. Mode 1 only exits the
-program. <!-- [S `FUN_0806155c`; O `captures/linux-shutdown.pcapng` frames 47,
-48] --> Before it exits, mode bit 2 runs `/sbin/shutdown -h now`, and bit 1 runs
-`/sbin/shutdown -r now`. <!-- [S `FUN_080916e4`] -->
+is no reply. <!-- [S `FUN_08061598`; O `captures/linux-shutdown.pcapng` frames
+47, 48] --> Mode 1 only exits the program. Before it exits, mode bit 2 runs
+`/sbin/shutdown -h now`, and bit 1 runs `/sbin/shutdown -r now`.
+<!-- [S `FUN_0806155c`, `FUN_080916e4`] -->
 `kdx_proto::msg::admin::ShutdownServer` re-encodes frame 47.
 
 ## <a id="m175"></a>175 Upgrade Server Software
@@ -675,7 +677,7 @@ These write a detail: <!-- [S] -->
 - [507 Create Account](accounts.md#m507),
   [508 Delete Account](accounts.md#m508) and
   [509 Get Account](accounts.md#m509): the login.
-  [511 Set Account](accounts.md#m511): the login before the change.
+- [511 Set Account](accounts.md#m511): the login before the change.
 - [600 Create Newsgroup](news.md#m600),
   [601 Delete Newsgroup](news.md#m601),
   [602 Get Newsgroup](news.md#m602),
@@ -683,7 +685,8 @@ These write a detail: <!-- [S] -->
   [607 Get News Messages](news.md#m607) and
   [611 Post News Message](news.md#m611): the newsgroup's name. So does
   [612 Delete News Message](news.md#m612) when the group exists and the user
-  may use it.
+  may use it. [607 Get News Messages](news.md#m607) writes no record if the
+  user may only post. <!-- [S `FUN_0805d2e8`] -->
 
 [609 Get News Message](news.md#m609) writes no record. The server writes the
 records of [184 to 191](#m184) at these times: <!-- [S] -->

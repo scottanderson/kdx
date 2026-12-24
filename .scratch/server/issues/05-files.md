@@ -51,7 +51,8 @@ same replies as the capture.
 
 Done. `FileStore` serves a folder of base folders, and test `linux_files`
 replays the file and folder access steps of `captures/linux-files.md`. It gets
-the same replies, apart from times and the sizes of folders. The docs gained:
+the same replies, apart from times and the sizes of folders and of unattached
+aliases. The docs gained:
 
 - How the server picks a base folder, and the folders a new server makes.
 - The access check: the governing item, the owner rule, and the class rules.

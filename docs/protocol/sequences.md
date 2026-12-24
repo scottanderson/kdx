@@ -133,7 +133,10 @@ connection, and the user's nick as its name. <!-- [S `FUN_0804fc40`] --> The
 count is one byte, and every message adds to it, replies too. The window
 starts when the server accepts the connection. A user who logs in gets the
 flood protection of the account's class, or 40 if the class does not exist.
-<!-- [S `FUN_0804fc40`, `FUN_080528c8`, `FUN_08052ad0`, `FUN_08054900`] -->
+The user gets it again when [504 Set Account Class](messages/accounts.md#m504)
+changes the class or [511 Set Account](messages/accounts.md#m511) changes the
+account.
+<!-- [S `FUN_0804fc40`, `FUN_080528c8`, `FUN_08052ad0`, `FUN_08054900`, `FUN_080553c8`, `FUN_08055ff4`] -->
 
 The observed case, with [115 Get My Address](messages/session.md#m115) as the
 repeated request:

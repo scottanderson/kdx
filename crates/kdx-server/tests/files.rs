@@ -505,12 +505,14 @@ async fn folder_access_items_can_be_made_changed_and_deleted() {
         .unwrap_err();
     assert_eq!(code(&err), 0x1_000a);
 
-    boss.request(
-        MessageType::SET_FOLDER_ACCESS,
-        &item("lab-item2", "lab-item").encode().unwrap(),
-    )
-    .await
-    .unwrap();
+    // The server skips the string at 0xb0 to find the current name.
+    let renamed = FolderAccess {
+        ignored_b0: b"skipped".to_vec(),
+        ..item("lab-item2", "lab-item")
+    };
+    boss.request(MessageType::SET_FOLDER_ACCESS, &renamed.encode().unwrap())
+        .await
+        .unwrap();
     let get = |name: &str| FolderAccessName(name.into()).encode();
     let err = boss
         .request(MessageType::GET_FOLDER_ACCESS, &get("lab-item"))
@@ -521,7 +523,7 @@ async fn folder_access_items_can_be_made_changed_and_deleted() {
         .request(MessageType::GET_FOLDER_ACCESS, &get("lab-item2"))
         .await
         .unwrap();
-    assert_eq!(stored, item("lab-item2", "lab-item").encode().unwrap());
+    assert_eq!(stored, renamed.encode().unwrap());
 
     let list = boss
         .request(MessageType::GET_FOLDER_ACCESS_LIST, &[])

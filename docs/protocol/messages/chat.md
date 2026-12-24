@@ -318,8 +318,8 @@ setter's nick. The chat's time becomes the current time. <!-- [S `FUN_08058eac`]
 The server checks the request in this order. Most failures get no answer at
 all: <!-- [S `FUN_08058eac`] -->
 
-1. A payload shorter than 0xc bytes, or shorter than 0xc bytes and the topic,
-   is ignored.
+1. A payload shorter than 0xc bytes, or shorter than 0xc bytes plus the topic
+   length at 0x0a, is ignored.
 2. An unknown chat is ignored.
 3. A class that is not in the chat's topic classes gets [1 Status](status.md#m1)
    0x10014. Override (0) skips this check.
@@ -381,11 +381,11 @@ The server checks the request in this order: <!-- [S `FUN_080591ac`] -->
 2. An unknown chat gets 0x1000c.
 3. A requester who is not a member gets 0x10014.
 
-The client invited user 1 to
-`Private 1` (frame 87, 20 bytes), then users 1 and 4 (frame 118, 24 bytes), with
-no message. User 4 had left, so only user 1 got a [212 Chat Invitation](#m212)
-each time (frames 88 and 120). <!-- [O] --> `ChatInvite` in
-`kdx_proto::msg::chat` re-encodes it byte for byte (test `linux_chat_admin`).
+The client invited user 1 to `Private 1` (frame 87, 20 bytes), then users 1
+and 4 (frame 118, 24 bytes), with no message. User 4 had left, so only user 1
+got a [212 Chat Invitation](#m212) each time (frames 88 and 120). <!-- [O] -->
+`ChatInvite` in `kdx_proto::msg::chat` re-encodes it byte for byte (test
+`linux_chat_admin`).
 
 ## <a id="m212"></a>212 Chat Invitation
 Initiator: Server. The server sends this to each invitee of

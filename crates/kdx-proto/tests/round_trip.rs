@@ -444,12 +444,9 @@ fn nonzero_gaps_round_trip() {
     }
     .encode()
     .unwrap();
-    gaps(
-        "1104",
-        wire,
-        &[0x90..0xad, 0xb0..0xb1, 0xb2..0xb8, 0xb9..0xbc],
-        |p| FolderAccess::decode(p).unwrap().encode().unwrap(),
-    );
+    gaps("1104", wire, &[0x90..0xad, 0xb2..0xb8, 0xb9..0xbc], |p| {
+        FolderAccess::decode(p).unwrap().encode().unwrap()
+    });
 
     // Chat.
     gaps(
