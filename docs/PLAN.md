@@ -92,9 +92,7 @@ which build introduced it:
    transfer port, including resume, folders, and the Mac data/resource forks.
 6. Accounts, user classes and permissions, and admin and moderation actions.
 7. Tracker: server registration (UDP plus LCG) and client listing.
-8. Last: voice chat, remote desktop administration, and the IRC bridge. The
-   bridge is server-side only and uses standard IRC, so it needs little
-   protocol work.
+8. Last: voice chat and remote desktop administration.
 
 Status (2026-10-12). "Client works" means the `kdx` CLI did it against Server
 1.620 or Tracker 1.110 in the lab (`captures/kdx-cli.md`,

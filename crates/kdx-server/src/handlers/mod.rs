@@ -17,6 +17,7 @@ mod folder_access;
 mod messages;
 mod news;
 pub(crate) mod transfers;
+mod unserved;
 mod user;
 
 /// A handler's answer.
@@ -161,6 +162,10 @@ const fn allowed_by(kind: MessageType) -> &'static [Privilege] {
             &[P::ModifyFolderAccess]
         }
         T::GET_FOLDER_ACCESS => &[P::ViewFolderAccess],
+        T::SET_VOLUME_INFO => &[P::SeeAllVolumes],
+        T::GENERATE_CATALOG => &[P::ModifyServerSettings],
+        T::OPEN_PROCESS_MONITOR | T::GET_PROCESS_LIST => &[P::ViewProcesses],
+        T::EXIT_TERMINATE_PROCESS => &[P::TerminateProcesses],
         _ => &[],
     }
 }
@@ -258,11 +263,17 @@ pub(crate) async fn dispatch(ctx: &Ctx<'_>, kind: MessageType, payload: &[u8]) -
         T::SET_FILE_FOLDER_INFO => files::set_info(ctx, payload).await,
         T::LAUNCH_FILE => Err(Refusal(code::ACCESS_DENIED)),
         T::EMPTY_TRASH => files::empty_trash(ctx).await,
+        T::SET_VOLUME_INFO => unserved::set_volume_info(payload),
+        T::GENERATE_CATALOG => unserved::generate_catalog(payload),
+        T::FILE_SEARCH => unserved::file_search(payload),
         T::CREATE_FOLDER_ACCESS => folder_access::create(ctx, payload).await,
         T::DELETE_FOLDER_ACCESS => folder_access::delete(ctx, payload).await,
         T::GET_FOLDER_ACCESS => folder_access::get(ctx, payload),
         T::SET_FOLDER_ACCESS => folder_access::set(ctx, payload).await,
         T::GET_FOLDER_ACCESS_LIST => folder_access::list(ctx, payload),
+        T::OPEN_PROCESS_MONITOR | T::GET_PROCESS_LIST => unserved::process_list(),
+        T::CLOSE_PROCESS_MONITOR => Ok(Reply::None),
+        T::EXIT_TERMINATE_PROCESS => unserved::terminate_process(payload),
         _ => {
             tracing::debug!("{}: ignored {kind}", ctx.peer);
             return None;

@@ -71,6 +71,6 @@ The answers to the questions above:
   name's extension. Issue 06 handles the resource fork of a transfer.
 - Moves to the trash go to one trash folder, with a number after a name that
   is already there. Aliases are symbolic links. Volumes are not served:
-  [420 Launch File](../../../docs/protocol/messages/files.md#m420) is refused,
-  and [423 Set Volume Info](../../../docs/protocol/messages/files.md#m423) is
-  ignored. Issue 15 can add them.
+  [420 Launch File](../../../docs/protocol/messages/files.md#m420) and
+  [423 Set Volume Info](../../../docs/protocol/messages/files.md#m423) are
+  refused. [Issue 24](24-volumes.md) can add them.

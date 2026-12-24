@@ -726,6 +726,11 @@ Struct `SetVolumeInfo` (dynamic):<a id="sSetVolumeInfo"></a>
 If it succeeds, there is no reply, and the server writes history record
 0x1a7. <!-- [S] -->
 
+A request shorter than 0x54 bytes, or too short for its four strings, gets
+0x1000a. A name that is not the path of an item on the host gets 0x30066.
+Both errors come before the flags take effect. <!-- [S `FUN_0804f8d0`,
+`FUN_08092ab4`] -->
+
 In Server 1.620 for Linux, both setters are stubs. <!-- [S `FUN_08096530`,
 `FUN_08094e6c`] --> Renaming throws 0x10005 (module 0x46, line 0x87f) before the
 server writes the history record, and the client gets a [1 Status](status.md#m1)
@@ -757,6 +762,9 @@ A second start while a catalog is running gets [1 Status](status.md#m1) 0x30075.
 The server writes history record 0x1c2 and builds an index of all files. [450
 Generate Catalog](#m450) itself gets no reply. The server sends progress in [451
 Generate Catalog (S)](#m451) to the user who started it.
+
+A cancel when no catalog is running, or from a user who did not start it, does
+nothing and gets no reply. <!-- [S `FUN_0805a728`] -->
 
 ### <a id="m451"></a>451 Generate Catalog (S)
 Initiator: Server. Progress for [450 Generate Catalog](#m450).
@@ -801,9 +809,14 @@ Struct `FileSearch` (dynamic):<a id="sFileSearch"></a>
 | 0x55 | 3 | `u8[3]` | `ignored_55` | The client sends zeros, and the server ignores it. |
 | 0x58 | `query_len` | `str` | `query` | At least 3 bytes. |
 
-If there is no catalog, the reply is [1 Status](status.md#m1) 0x640001, as in
-`captures/linux-files.pcapng`. <!-- [O] --> If there is, the server writes
-history record 0x1c4 and replies with [453 File Search (R)](#m453).
+The server checks no privilege. A request shorter than 0x58 bytes gets
+0x10002. <!-- [S `FUN_0805abc0`] --> If there is no catalog, the reply is
+[1 Status](status.md#m1) 0x640001, as in `captures/linux-files.pcapng`.
+<!-- [O] -->
+The server checks for the catalog before the query, so a query shorter than 3
+bytes gets 0x10002 only when there is a catalog. <!-- [S `FUN_0805abc0`] --> With
+a catalog, the server writes history record 0x1c4 and replies with
+[453 File Search (R)](#m453).
 
 ### <a id="m453"></a>453 File Search (R)
 Initiator: Server. Reply to [452 File Search](#m452).
