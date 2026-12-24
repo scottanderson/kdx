@@ -465,9 +465,26 @@ fn nonzero_gaps_round_trip() {
     }
     .encode()
     .unwrap();
-    gaps("1104", wire, &[0x90..0xad, 0xb2..0xb8, 0xb9..0xbc], |p| {
+    gaps("1104", wire, &[0x90..0xad, 0xb9..0xbc], |p| {
         FolderAccess::decode(p).unwrap().encode().unwrap()
     });
+    let mut ignored_b2: [Vec<u8>; 6] = Default::default();
+    ignored_b2[2] = b"xy".to_vec();
+    let item = FolderAccess {
+        name: a(),
+        ignored_b0: b"s".to_vec(),
+        current_name: b"c".to_vec(),
+        ignored_b2,
+        ..FolderAccess::default()
+    };
+    let wire = item.encode().unwrap();
+    assert_eq!(wire[0xad..0xb8], [1, 0, 0, 1, 1, 0, 0, 2, 0, 0, 0]);
+    assert_eq!(&wire[0xb8..], b"ascxy\0\0\0");
+    let decoded = FolderAccess::decode(&wire).unwrap();
+    assert_eq!(
+        (decoded.ignored_b0, decoded.ignored_b2),
+        (item.ignored_b0, item.ignored_b2)
+    );
 
     // Chat.
     gaps(

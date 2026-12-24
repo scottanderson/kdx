@@ -270,6 +270,7 @@ Message types the protocol reference does not cover yet are listed in
 | `0x08057f2c` | same bracket text in two names, for [411 Set File/Folder Info](../docs/protocol/messages/files.md#m411) |
 | `0x080572f0` / `0x08057460` / `0x08057534` | [1100 Create Folder Access](../docs/protocol/messages/folder-access.md#m1100) / [1101 Delete Folder Access](../docs/protocol/messages/folder-access.md#m1101) / [1103 Get Folder Access](../docs/protocol/messages/folder-access.md#m1103) |
 | `0x08057634` / `0x080578d8` | [1105 Set Folder Access](../docs/protocol/messages/folder-access.md#m1105) / [1106 Get Folder Access List](../docs/protocol/messages/folder-access.md#m1106) |
+| `0x0805707c` | make the built-in folder access items `DB`, `UL`, and `[Default]` |
 
 Other binaries, by Ghidra project. The 0.9x Mac builds are PowerPC PEF;
 their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
@@ -303,6 +304,9 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x0808bbb8` / `0x0808e90c` | icon bitmap of [106 Server Icon](../docs/protocol/messages/session.md#m106): decode / encode |
 | `KDXClientBETA5-Lnx` | `0x080eb4c4` | decode Status (1) |
 | `KDXClientBETA5-Lnx` | `0x0808fae4` / `0x0808f77c` / `0x0808efcc` | DCC listener / accept / login callback |
+| `KDXClientBETA5-Lnx` | `0x0805e6d4` | send [1100 Create Folder Access](../docs/protocol/messages/folder-access.md#m1100) or [1105 Set Folder Access](../docs/protocol/messages/folder-access.md#m1105) |
+| `KDXClientBETA5-Lnx` | `0x0805ec20` / `0x0805efc8` | [1104 Folder Access Info](../docs/protocol/messages/folder-access.md#m1104) handler / [1107 Folder Access List](../docs/protocol/messages/folder-access.md#m1107) handler |
+| `KDXClientBETA5-Lnx` | `0x0805d030` | folder access editor: toggle permission bits of one rule |
 | `KDXClientBETA5-Lnx` | `0x0808f3e0` / `0x0808eefc` / `0x0808ff64` | DCC primary connection loop / send [117 SKPK](../docs/protocol/messages/session.md#m117) / handle [117 SKPK](../docs/protocol/messages/session.md#m117) |
 | `KDXClientBETA5-Lnx` | `0x08092240` / `0x08094074` / `0x08094218` | voice: open secondary connection / handle [1000 Start Voice](../docs/protocol/messages/voice.md#m1000) / handle [1001 Start Voice (R)](../docs/protocol/messages/voice.md#m1001) |
 | `KDXClientBETA5-Lnx` | `0x08093ae0` / `0x08093670` / `0x0809455c` | voice: send [1002 Set Voice Format](../docs/protocol/messages/voice.md#m1002) / send [1003 Voice Data](../docs/protocol/messages/voice.md#m1003) / receive [1003 Voice Data](../docs/protocol/messages/voice.md#m1003) (IMA ADPCM) |

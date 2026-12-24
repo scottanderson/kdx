@@ -1354,9 +1354,9 @@ pub struct FolderAccessItem {
     pub flags: u32,
     /// Icon, as in a 401 File List entry; 0 for `[Default]`.
     pub icon: u32,
-    /// Bytes 0x08 to 0x0f; meaning unknown.
+    /// Bytes 0x08 to 0x0f; never read, and 0 from the server.
     pub ignored_08: [u8; 8],
-    /// A copy of byte 0xac of the item's record; meaning unknown.
+    /// Never read; a copy of byte 0xac of the item's record.
     pub ignored_10: u8,
     /// Item name.
     pub name: Vec<u8>,
@@ -1469,7 +1469,7 @@ impl FolderRight {
 /// A folder access record: 1100 Create Folder Access, 1104 Folder Access Info and 1105 Set Folder Access.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FolderAccess {
-    /// Meaning unknown; 0 in the lab.
+    /// Never read; 0 from the clients and the server's built-in items.
     pub ignored_00: u32,
     /// [`Self::BUILT_IN`] and [`Self::OWNER_IN_NAME`].
     pub flags: u32,
@@ -1479,20 +1479,20 @@ pub struct FolderAccess {
     pub class_rules: [u32; 32],
     /// The rule for a user whose login is the item's owner.
     pub owner_rule: u32,
-    /// Bytes 0x90 to 0xac; meaning unknown.
+    /// Bytes 0x90 to 0xac: never read, but 1107 copies byte 0xac.
     pub ignored_90: [u8; 0x1d],
-    /// Bytes 0xb2 to 0xb7; meaning unknown.
-    pub ignored_b2: [u8; 6],
     /// Item name, the tag in a folder name, such as `DB`.
     pub name: Vec<u8>,
     /// Owner login.
     pub owner: Vec<u8>,
     /// Description.
     pub description: Vec<u8>,
-    /// The string whose length is at 0xb0, before the current name; the server does not read it.
+    /// A string between the description and the current name that nothing reads; empty as sent.
     pub ignored_b0: Vec<u8>,
     /// In 1105, the name of the item to change.
     pub current_name: Vec<u8>,
+    /// Six strings after the current name that nothing reads; empty as sent.
+    pub ignored_b2: [Vec<u8>; 6],
     /// Bytes after the strings, uninitialized padding to 4 on the wire; empty in a new record.
     pub padding: Vec<u8>,
 }
@@ -1516,13 +1516,19 @@ impl FolderAccess {
         for class_rule in &mut class_rules {
             *class_rule = r.u32()?;
         }
-        let owner_rule = r.at(0x8c).u32()?;
-        let ignored_90 = r.at(0x90).array()?;
-        let [name, owner, description] = r.at(0xad).array::<3>()?.map(usize::from);
-        let ignored_b0 = usize::from(r.u8()?);
-        let current_name = usize::from(r.u8()?);
-        let ignored_b2 = r.array()?;
-        r.at(Self::HEADER_LEN);
+        let owner_rule = r.u32()?;
+        let ignored_90 = r.array()?;
+        let [name, owner, description, ignored_b0, current_name] = r.array::<5>()?.map(usize::from);
+        let ignored_b2_len = r.array::<6>()?.map(usize::from);
+        let name = r.vec(name)?;
+        let owner = r.vec(owner)?;
+        let description = r.vec(description)?;
+        let ignored_b0 = r.vec(ignored_b0)?;
+        let current_name = r.vec(current_name)?;
+        let mut ignored_b2: [Vec<u8>; 6] = Default::default();
+        for (s, len) in ignored_b2.iter_mut().zip(ignored_b2_len) {
+            *s = r.vec(len)?;
+        }
         Ok(Self {
             ignored_00,
             flags,
@@ -1530,12 +1536,12 @@ impl FolderAccess {
             class_rules,
             owner_rule,
             ignored_90,
+            name,
+            owner,
+            description,
+            ignored_b0,
+            current_name,
             ignored_b2,
-            name: r.vec(name)?,
-            owner: r.vec(owner)?,
-            description: r.vec(description)?,
-            ignored_b0: r.vec(ignored_b0)?,
-            current_name: r.vec(current_name)?,
             padding: r.rest().to_vec(),
         })
     }
@@ -1547,23 +1553,28 @@ impl FolderAccess {
         for &rule in &self.class_rules {
             w.u32(rule);
         }
-        Ok(w.at(0x8c)
-            .u32(self.owner_rule)
+        w.u32(self.owner_rule)
             .bytes(&self.ignored_90)
             .u8(len_u8(&self.name, "item name")?)
             .u8(len_u8(&self.owner, "owner login")?)
             .u8(len_u8(&self.description, "description")?)
             .u8(len_u8(&self.ignored_b0, "string at 0xb0")?)
-            .u8(len_u8(&self.current_name, "current name")?)
-            .bytes(&self.ignored_b2)
-            .at(Self::HEADER_LEN)
-            .bytes(&self.name)
-            .bytes(&self.owner)
-            .bytes(&self.description)
-            .bytes(&self.ignored_b0)
-            .bytes(&self.current_name)
-            .bytes(&self.padding)
-            .pad4()
-            .finish())
+            .u8(len_u8(&self.current_name, "current name")?);
+        for s in &self.ignored_b2 {
+            w.u8(len_u8(s, "string at 0xb2 to 0xb7")?);
+        }
+        for s in [
+            &self.name,
+            &self.owner,
+            &self.description,
+            &self.ignored_b0,
+            &self.current_name,
+        ] {
+            w.bytes(s);
+        }
+        for s in &self.ignored_b2 {
+            w.bytes(s);
+        }
+        Ok(w.bytes(&self.padding).pad4().finish())
     }
 }
