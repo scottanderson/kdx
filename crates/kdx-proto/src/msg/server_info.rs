@@ -2,7 +2,8 @@
 //! settings of 171 Server Settings Info and 172 Set Server Settings.
 
 use super::chat::ChatRecord;
-use super::{len_u8, need, pad4, strings, u16_at, u32_at, u64_at, DecodeError, EncodeError};
+use super::{DecodeError, EncodeError};
+use crate::wire::{clamp_u32, len_u8, pad4, widen, Reader, Writer};
 
 /// What the server tells a client right after it logs in.
 #[derive(Clone, PartialEq, Eq)]
@@ -55,42 +56,54 @@ impl ServerInfo {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [0x48, 0x49, 0x4a].map(|at| usize::from(buf[at]));
-        let ([name, description, address], _) = strings(buf, Self::HEADER_LEN, lens)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let session_key = r.array()?;
+        let file_transfer_port = r.at(0x20).u32()?;
+        let user_id = r.u32()?;
+        let version = r.u16()?;
+        let can_modify_settings = r.u16()?;
+        let ignored_2c = r.array()?;
+        let value_46 = r.at(0x46).u16()?;
+        let [name_len, description_len, address_len] = r.at(0x48).array::<3>()?.map(usize::from);
+        let ignored_4b = r.u8()?;
+        r.at(Self::HEADER_LEN);
         Ok(Self {
-            session_key: buf[..32].try_into().expect("32 bytes"),
-            file_transfer_port: u32_at(buf, 0x20),
-            user_id: u32_at(buf, 0x24),
-            version: u16_at(buf, 0x28),
-            can_modify_settings: u16_at(buf, 0x2a),
-            ignored_2c: buf[0x2c..0x46].try_into().expect("26 bytes"),
-            value_46: u16_at(buf, 0x46),
-            ignored_4b: buf[0x4b],
-            name,
-            description,
-            address,
+            session_key,
+            file_transfer_port,
+            user_id,
+            version,
+            can_modify_settings,
+            ignored_2c,
+            value_46,
+            ignored_4b,
+            name: r.vec(name_len)?,
+            description: r.vec(description_len)?,
+            address: r.vec(address_len)?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..32].copy_from_slice(&self.session_key);
-        out[0x20..0x24].copy_from_slice(&self.file_transfer_port.to_be_bytes());
-        out[0x24..0x28].copy_from_slice(&self.user_id.to_be_bytes());
-        out[0x28..0x2a].copy_from_slice(&self.version.to_be_bytes());
-        out[0x2a..0x2c].copy_from_slice(&self.can_modify_settings.to_be_bytes());
-        out[0x2c..0x46].copy_from_slice(&self.ignored_2c);
-        out[0x46..0x48].copy_from_slice(&self.value_46.to_be_bytes());
-        out[0x48] = len_u8(&self.name, "server name")?;
-        out[0x49] = len_u8(&self.description, "server description")?;
-        out[0x4a] = len_u8(&self.address, "address")?;
-        out[0x4b] = self.ignored_4b;
-        for part in [&self.name, &self.description, &self.address] {
-            out.extend_from_slice(part);
-        }
-        Ok(out)
+        Ok(Writer::new()
+            .bytes(&self.session_key)
+            .at(0x20)
+            .u32(self.file_transfer_port)
+            .u32(self.user_id)
+            .u16(self.version)
+            .u16(self.can_modify_settings)
+            .bytes(&self.ignored_2c)
+            .at(0x46)
+            .u16(self.value_46)
+            .u8(len_u8(&self.name, "server name")?)
+            .u8(len_u8(&self.description, "server description")?)
+            .u8(len_u8(&self.address, "address")?)
+            .u8(self.ignored_4b)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.name)
+            .bytes(&self.description)
+            .bytes(&self.address)
+            .finish())
     }
 }
 
@@ -143,10 +156,11 @@ impl ServerGreeting {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
         Ok(Self {
-            ignored: buf[..Self::HEADER_LEN].try_into().expect("4 bytes"),
-            text: buf[Self::HEADER_LEN..].to_vec(),
+            ignored: r.array()?,
+            text: r.rest().to_vec(),
         })
     }
 
@@ -268,44 +282,60 @@ impl ServerSettings {
 
     /// Decodes the blob.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        if buf[..4] != Self::PROTOCOL || buf[4..8] != Self::SUB_PROTOCOL {
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        if r.array()? != Self::PROTOCOL || r.array()? != Self::SUB_PROTOCOL {
             return Err(DecodeError::Invalid("settings protocol"));
         }
-        let table: [SettingsSection; Self::SECTIONS] = std::array::from_fn(|i| SettingsSection {
-            offset: u32_at(buf, Self::TABLE_AT + 8 * i),
-            len: u32_at(buf, Self::TABLE_AT + 8 * i + 4),
-        });
-        let tracker_count = buf[Self::HEADER_LEN - 1];
+        let version = r.u16()?;
+        let ignored = r.array()?;
+        r.at(Self::TABLE_AT);
+        let mut table = [SettingsSection::default(); Self::SECTIONS];
+        for section in &mut table {
+            *section = SettingsSection {
+                offset: r.u32()?,
+                len: r.u32()?,
+            };
+        }
+        let value_64 = r.at(0x64).array()?;
+        let tracker_count = r.u8()?;
+        r.at(Self::HEADER_LEN);
         let placeholders = table.map(|section| section.offset != 0);
-        let mut order: Vec<usize> = (0..Self::SECTIONS).filter(|&i| table[i].len > 0).collect();
-        order.sort_by_key(|&i| table[i].offset);
+        let mut placed: Vec<(usize, SettingsSection)> = table
+            .into_iter()
+            .enumerate()
+            .filter(|(_, section)| section.len > 0)
+            .collect();
+        placed.sort_by_key(|&(_, section)| section.offset);
         let mut layout = SettingsLayout::default();
         let mut sections: [&[u8]; Self::SECTIONS] = [&[]; Self::SECTIONS];
         // Each section is at its table offset, in any order, as long as none overlap.
         let mut at = Self::HEADER_LEN;
         let mut prev = None;
-        for &i in &order {
-            let start = table[i].offset as usize;
-            let end = start
-                .checked_add(table[i].len as usize)
-                .filter(|&end| start >= at && end <= buf.len())
+        for &(i, section) in &placed {
+            let start = widen(section.offset);
+            let body = start
+                .checked_add(widen(section.len))
+                .filter(|_| start >= at)
+                .and_then(|end| buf.get(start..end))
                 .ok_or(DecodeError::Invalid("settings section offset"))?;
-            let gap = &buf[at..start];
+            let gap = buf.get(at..start).unwrap_or_default();
             if gap != Self::server_gap(at, prev) {
-                layout.gaps[i] = Some(gap.to_vec());
+                set(&mut layout.gaps, i, Some(gap.to_vec()));
             }
-            sections[i] = &buf[start..end];
-            at = end;
+            set(&mut sections, i, body);
+            at = start.saturating_add(body.len());
             prev = Some(i);
         }
         let pad = Self::server_gap(at, prev);
-        let trailing = if buf[at..].starts_with(&pad) {
-            buf[at + pad.len()..].to_vec()
-        } else {
-            let padded = pad4(at).min(buf.len());
-            layout.trailing_pad = Some(buf[at..padded].to_vec());
-            buf[padded..].to_vec()
+        let mut tail = Reader::new(buf);
+        tail.seek(at)?;
+        let trailing = match tail.peek_rest().strip_prefix(pad.as_slice()) {
+            Some(rest) => rest.to_vec(),
+            None => {
+                layout.trailing_pad = Some(tail.padding());
+                tail.rest().to_vec()
+            }
         };
         let main = MainSettings::decode(sections[Self::MAIN])?;
         let trackers = records(sections[Self::TRACKERS], TrackerEntry::decode)?;
@@ -323,25 +353,32 @@ impl ServerSettings {
         };
         let chats = records(sections[Self::CHATS], ChatRecord::decode_with_len)?;
         let mut other: [Vec<u8>; Self::SECTIONS] = Default::default();
-        for i in Self::OTHER {
-            other[i] = sections[i].to_vec();
-        }
-        let server = Self::empty_offsets(&table);
-        for i in 0..Self::SECTIONS {
-            if table[i].len == 0 && placeholders[i] && table[i].offset != server[i] {
-                layout.empty_offsets[i] = Some(table[i].offset);
+        for (i, (slot, section)) in other.iter_mut().zip(sections).enumerate() {
+            if Self::OTHER.contains(&i) {
+                *slot = section.to_vec();
             }
         }
+        let server = Self::empty_offsets(&table);
+        for (((slot, section), placeholder), server) in layout
+            .empty_offsets
+            .iter_mut()
+            .zip(table)
+            .zip(placeholders)
+            .zip(server)
+        {
+            if section.len == 0 && placeholder && section.offset != server {
+                *slot = Some(section.offset);
+            }
+        }
+        let order: Vec<usize> = placed.iter().map(|&(i, _)| i).collect();
         // Table order needs no list.
         if !order.is_sorted() {
             layout.order = order;
         }
         Ok(Self {
-            version: u16_at(buf, 8),
-            ignored: buf[0x0a..Self::TABLE_AT].try_into().expect("2 bytes"),
-            value_64: buf[0x64..Self::HEADER_LEN - 1]
-                .try_into()
-                .expect("11 bytes"),
+            version,
+            ignored,
+            value_64,
             placeholders,
             main,
             trackers,
@@ -359,59 +396,53 @@ impl ServerSettings {
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let bodies = self.bodies()?;
         let (table, order) = self.place(&bodies);
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[..4].copy_from_slice(&Self::PROTOCOL);
-        out[4..8].copy_from_slice(&Self::SUB_PROTOCOL);
-        out[8..0x0a].copy_from_slice(&self.version.to_be_bytes());
-        out[0x0a..Self::TABLE_AT].copy_from_slice(&self.ignored);
-        for (i, section) in table.iter().enumerate() {
-            let at = Self::TABLE_AT + 8 * i;
-            out[at..at + 4].copy_from_slice(&section.offset.to_be_bytes());
-            out[at + 4..at + 8].copy_from_slice(&section.len.to_be_bytes());
+        let tracker_count = u8::try_from(self.trackers.len()).unwrap_or(u8::MAX);
+        let mut w = Writer::new();
+        w.bytes(&Self::PROTOCOL)
+            .bytes(&Self::SUB_PROTOCOL)
+            .u16(self.version)
+            .bytes(&self.ignored)
+            .at(Self::TABLE_AT);
+        for section in &table {
+            w.u32(section.offset).u32(section.len);
         }
-        out[0x64..Self::HEADER_LEN - 1].copy_from_slice(&self.value_64);
-        out[Self::HEADER_LEN - 1] = self
-            .layout
-            .tracker_count_raw
-            .unwrap_or(self.trackers.len().min(255) as u8);
+        w.at(0x64)
+            .bytes(&self.value_64)
+            .u8(self.layout.tracker_count_raw.unwrap_or(tracker_count))
+            .at(Self::HEADER_LEN);
         let mut prev = None;
         for i in order {
-            match &self.layout.gaps[i] {
-                Some(gap) => out.extend_from_slice(gap),
-                None => out.extend(Self::server_gap(out.len(), prev)),
-            }
-            out.extend_from_slice(&bodies[i]);
+            match self.layout.gaps.get(i) {
+                Some(Some(gap)) => w.bytes(gap),
+                _ => w.bytes(&Self::server_gap(w.len(), prev)),
+            };
+            w.bytes(bodies.get(i).map_or(&[][..], Vec::as_slice));
             prev = Some(i);
         }
         match &self.layout.trailing_pad {
-            Some(pad) => out.extend_from_slice(pad),
-            None => out.extend(Self::server_gap(out.len(), prev)),
-        }
-        out.extend_from_slice(&self.trailing);
-        Ok(out)
+            Some(pad) => w.bytes(pad),
+            None => w.bytes(&Self::server_gap(w.len(), prev)),
+        };
+        Ok(w.bytes(&self.trailing).finish())
     }
 
     /// The section table as [`Self::encode`] writes it.
     ///
-    /// # Panics
+    /// # Errors
     ///
     /// If a section does not encode; see [`Self::encode`].
-    pub fn sections(&self) -> [SettingsSection; Self::SECTIONS] {
-        let bodies = self.bodies().expect("settings sections encode");
-        self.place(&bodies).0
+    pub fn sections(&self) -> Result<[SettingsSection; Self::SECTIONS], EncodeError> {
+        let bodies = self.bodies()?;
+        Ok(self.place(&bodies).0)
     }
 
-    /// The bytes of section `index`; empty when it is empty or absent.
+    /// The bytes of section `index`; empty when it is empty or absent, or
+    /// when `index` is not below [`Self::SECTIONS`].
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// If `index` is not below [`Self::SECTIONS`], or if the section does
-    /// not encode; see [`Self::encode`].
-    pub fn section(&self, index: usize) -> Vec<u8> {
-        self.try_section(index).expect("settings section encodes")
-    }
-
-    fn try_section(&self, index: usize) -> Result<Vec<u8>, EncodeError> {
+    /// If the section does not encode; see [`Self::encode`].
+    pub fn section(&self, index: usize) -> Result<Vec<u8>, EncodeError> {
         fn concat<T>(
             items: &[T],
             one: impl Fn(&T) -> Result<Vec<u8>, EncodeError>,
@@ -433,14 +464,14 @@ impl ServerSettings {
                 .unwrap_or_default(),
             Self::ICON => self.icon.clone().unwrap_or_default(),
             Self::CHATS => concat(&self.chats, ChatRecord::encode)?,
-            _ => self.other[index].clone(),
+            _ => self.other.get(index).cloned().unwrap_or_default(),
         })
     }
 
     fn bodies(&self) -> Result<[Vec<u8>; Self::SECTIONS], EncodeError> {
         let mut bodies: [Vec<u8>; Self::SECTIONS] = Default::default();
         for (i, body) in bodies.iter_mut().enumerate() {
-            *body = self.try_section(i)?;
+            *body = self.section(i)?;
         }
         Ok(bodies)
     }
@@ -460,21 +491,29 @@ impl ServerSettings {
         let mut at = Self::HEADER_LEN;
         let mut prev = None;
         for &i in &order {
-            at += match &self.layout.gaps[i] {
-                Some(gap) => gap.len(),
-                None => Self::server_gap(at, prev).len(),
+            at = at.saturating_add(match self.layout.gaps.get(i) {
+                Some(Some(gap)) => gap.len(),
+                _ => Self::server_gap(at, prev).len(),
+            });
+            let len = bodies.get(i).map_or(0, Vec::len);
+            let section = SettingsSection {
+                offset: clamp_u32(at),
+                len: clamp_u32(len),
             };
-            table[i] = SettingsSection {
-                offset: at as u32,
-                len: bodies[i].len() as u32,
-            };
-            at += bodies[i].len();
+            set(&mut table, i, section);
+            at = at.saturating_add(len);
             prev = Some(i);
         }
         let server = Self::empty_offsets(&table);
-        for (i, body) in bodies.iter().enumerate() {
-            if body.is_empty() && self.placeholders[i] {
-                table[i].offset = self.layout.empty_offsets[i].unwrap_or(server[i]);
+        for ((((section, body), server), placeholder), empty_offset) in table
+            .iter_mut()
+            .zip(bodies)
+            .zip(server)
+            .zip(self.placeholders)
+            .zip(self.layout.empty_offsets)
+        {
+            if body.is_empty() && placeholder {
+                section.offset = empty_offset.unwrap_or(server);
             }
         }
         (table, order)
@@ -482,8 +521,8 @@ impl ServerSettings {
 
     /// The zeros the server writes at `at` after section `prev`.
     fn server_gap(at: usize, prev: Option<usize>) -> Vec<u8> {
-        if prev.is_none_or(|i| Self::PADDED[i]) {
-            vec![0; pad4(at) - at]
+        if prev.is_none_or(|i| Self::PADDED.get(i).copied().unwrap_or(true)) {
+            vec![0; pad4(at).saturating_sub(at)]
         } else {
             Vec::new()
         }
@@ -494,12 +533,12 @@ impl ServerSettings {
     fn empty_offsets(table: &[SettingsSection; Self::SECTIONS]) -> [u32; Self::SECTIONS] {
         let mut out = [0; Self::SECTIONS];
         let mut at = Self::HEADER_LEN;
-        for i in 0..Self::SECTIONS {
-            if table[i].len == 0 {
-                out[i] = at as u32;
+        for ((slot, section), padded) in out.iter_mut().zip(table).zip(Self::PADDED) {
+            if section.len == 0 {
+                *slot = clamp_u32(at);
             } else {
-                at = (table[i].offset + table[i].len) as usize;
-                if Self::PADDED[i] {
+                at = widen(section.offset).saturating_add(widen(section.len));
+                if padded {
                     at = pad4(at);
                 }
             }
@@ -558,60 +597,50 @@ impl Default for ServerSettings {
     }
 }
 
+/// Sets `array[i]`, if `i` is in range.
+fn set<T>(array: &mut [T], i: usize, value: T) {
+    if let Some(slot) = array.get_mut(i) {
+        *slot = value;
+    }
+}
+
 /// Decodes records back to back until `buf` is used up; `one` returns a record and its length.
 fn records<T>(
     buf: &[u8],
     mut one: impl FnMut(&[u8]) -> Result<(T, usize), DecodeError>,
 ) -> Result<Vec<T>, DecodeError> {
-    let mut at = 0;
+    let mut rest = buf;
     let mut out = Vec::new();
-    while at < buf.len() {
-        let (record, len) = one(&buf[at..])?;
+    while !rest.is_empty() {
+        let (record, len) = one(rest)?;
         if len == 0 {
             return Err(DecodeError::Invalid("empty settings record"));
         }
         out.push(record);
-        at += len;
+        rest = rest.get(len..).unwrap_or_default();
     }
     Ok(out)
 }
 
-/// Writes the length bytes at `ats` and appends the strings in the same order.
-fn put_strings(
-    out: &mut Vec<u8>,
-    ats: &[usize],
-    strings: &[&Vec<u8>],
-    what: &'static str,
-) -> Result<(), EncodeError> {
-    for (&at, s) in ats.iter().zip(strings) {
-        out[at] = len_u8(s, what)?;
-    }
-    for s in strings {
-        out.extend_from_slice(s);
-    }
-    Ok(())
-}
-
-/// The padding of a record from `end` to the next multiple of 4, or to the
-/// end of `buf` when the section ends first; `None` when it is the zeros
-/// the encoder writes anyway.
-fn record_padding(buf: &[u8], end: usize) -> (Option<Vec<u8>>, usize) {
-    let padded = pad4(end).min(buf.len());
-    let pad = &buf[end..padded];
-    let kept = if padded == pad4(end) && pad.iter().all(|&b| b == 0) {
+/// Reads a record's padding to the next multiple of 4, or to the end of the
+/// section when it ends first; `None` when it is the zeros the encoder
+/// writes anyway.
+fn record_padding(r: &mut Reader<'_>) -> Option<Vec<u8>> {
+    let end = r.pos();
+    let pad = r.padding();
+    if r.pos() == pad4(end) && pad.iter().all(|&b| b == 0) {
         None
     } else {
-        Some(pad.to_vec())
-    };
-    (kept, padded)
+        Some(pad)
+    }
 }
 
 /// Appends `padding` if it was kept, else zeros up to the next multiple of 4.
-fn pad_record(out: &mut Vec<u8>, padding: Option<&[u8]>) {
+fn pad_record(w: &mut Writer, padding: Option<&[u8]>) {
     match padding {
-        Some(padding) => out.extend_from_slice(padding),
-        None => out.resize(pad4(out.len()), 0),
-    }
+        Some(padding) => w.bytes(padding),
+        None => w.pad4(),
+    };
 }
 
 /// Section 0 of the settings: ports, history, flags, speed limit, name, description, address.
@@ -685,30 +714,52 @@ impl MainSettings {
 
     /// Decodes the section.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [0x52, 0x53, 0x55].map(|at| usize::from(buf[at]));
-        let ([name, description, address], end) = strings(buf, Self::HEADER_LEN, lens)?;
-        let (padding, padded) = record_padding(buf, end);
-        if padded != buf.len() {
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let ignored_00 = r.array()?;
+        let file_transfer_port = r.at(0x12).u16()?;
+        let ignored_14 = r.array()?;
+        let alternate_port = r.at(0x16).u16()?;
+        let history_kinds = r.u32()?;
+        let history_max_file_size = r.u32()?;
+        let ignored_20 = r.at(0x20).array()?;
+        let flags = r.at(0x23).u8()?;
+        let ignored_24 = r.array()?;
+        let port = r.at(0x26).u16()?;
+        let ignored_28 = r.array()?;
+        let ignored_2c = r.at(0x2c).array()?;
+        let total_outgoing_speed_limit = r.at(0x38).u32()?;
+        let ignored_3c = r.array()?;
+        let name_len = r.at(0x52).u8()?;
+        let description_len = r.u8()?;
+        let ignored_54 = r.u8()?;
+        let address_len = r.u8()?;
+        let ignored_56 = r.array()?;
+        r.at(Self::HEADER_LEN);
+        let name = r.vec(usize::from(name_len))?;
+        let description = r.vec(usize::from(description_len))?;
+        let address = r.vec(usize::from(address_len))?;
+        let padding = record_padding(&mut r);
+        if r.remaining() != 0 {
             return Err(DecodeError::Invalid("main settings length"));
         }
         Ok(Self {
-            ignored_00: buf[0..0x12].try_into().expect("18 bytes"),
-            file_transfer_port: u16_at(buf, 0x12),
-            ignored_14: buf[0x14..0x16].try_into().expect("2 bytes"),
-            alternate_port: u16_at(buf, 0x16),
-            history_kinds: u32_at(buf, 0x18),
-            history_max_file_size: u32_at(buf, 0x1c),
-            ignored_20: buf[0x20..0x23].try_into().expect("3 bytes"),
-            flags: buf[0x23],
-            ignored_24: buf[0x24..0x26].try_into().expect("2 bytes"),
-            port: u16_at(buf, 0x26),
-            ignored_28: buf[0x28..0x2c].try_into().expect("4 bytes"),
-            ignored_2c: buf[0x2c..0x38].try_into().expect("12 bytes"),
-            total_outgoing_speed_limit: u32_at(buf, 0x38),
-            ignored_3c: buf[0x3c..0x52].try_into().expect("22 bytes"),
-            ignored_54: buf[0x54],
-            ignored_56: buf[0x56..0x5c].try_into().expect("6 bytes"),
+            ignored_00,
+            file_transfer_port,
+            ignored_14,
+            alternate_port,
+            history_kinds,
+            history_max_file_size,
+            ignored_20,
+            flags,
+            ignored_24,
+            port,
+            ignored_28,
+            ignored_2c,
+            total_outgoing_speed_limit,
+            ignored_3c,
+            ignored_54,
+            ignored_56,
             name,
             description,
             address,
@@ -718,31 +769,34 @@ impl MainSettings {
 
     /// Encodes the section, padded to 4.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..0x12].copy_from_slice(&self.ignored_00);
-        out[0x12..0x14].copy_from_slice(&self.file_transfer_port.to_be_bytes());
-        out[0x14..0x16].copy_from_slice(&self.ignored_14);
-        out[0x16..0x18].copy_from_slice(&self.alternate_port.to_be_bytes());
-        out[0x18..0x1c].copy_from_slice(&self.history_kinds.to_be_bytes());
-        out[0x1c..0x20].copy_from_slice(&self.history_max_file_size.to_be_bytes());
-        out[0x20..0x23].copy_from_slice(&self.ignored_20);
-        out[0x23] = self.flags;
-        out[0x24..0x26].copy_from_slice(&self.ignored_24);
-        out[0x26..0x28].copy_from_slice(&self.port.to_be_bytes());
-        out[0x28..0x2c].copy_from_slice(&self.ignored_28);
-        out[0x2c..0x38].copy_from_slice(&self.ignored_2c);
-        out[0x38..0x3c].copy_from_slice(&self.total_outgoing_speed_limit.to_be_bytes());
-        out[0x3c..0x52].copy_from_slice(&self.ignored_3c);
-        out[0x54] = self.ignored_54;
-        out[0x56..0x5c].copy_from_slice(&self.ignored_56);
-        put_strings(
-            &mut out,
-            &[0x52, 0x53, 0x55],
-            &[&self.name, &self.description, &self.address],
-            "server settings string",
-        )?;
-        pad_record(&mut out, self.padding.as_deref());
-        Ok(out)
+        let what = "server settings string";
+        let mut w = Writer::new();
+        w.bytes(&self.ignored_00)
+            .u16(self.file_transfer_port)
+            .bytes(&self.ignored_14)
+            .u16(self.alternate_port)
+            .u32(self.history_kinds)
+            .u32(self.history_max_file_size)
+            .bytes(&self.ignored_20)
+            .u8(self.flags)
+            .bytes(&self.ignored_24)
+            .u16(self.port)
+            .bytes(&self.ignored_28)
+            .bytes(&self.ignored_2c)
+            .u32(self.total_outgoing_speed_limit)
+            .bytes(&self.ignored_3c)
+            .at(0x52)
+            .u8(len_u8(&self.name, what)?)
+            .u8(len_u8(&self.description, what)?)
+            .u8(self.ignored_54)
+            .u8(len_u8(&self.address, what)?)
+            .bytes(&self.ignored_56)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.name)
+            .bytes(&self.description)
+            .bytes(&self.address);
+        pad_record(&mut w, self.padding.as_deref());
+        Ok(w.finish())
     }
 }
 
@@ -813,65 +867,66 @@ pub struct TrackerEntry {
 impl TrackerEntry {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x20;
-    const LENS_AT: [usize; 12] = [
-        0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
-    ];
 
     /// Decodes one record at the start of `buf`, returning it and its padded length.
     pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = Self::LENS_AT.map(|at| usize::from(buf[at]));
-        let (
-            [name, comments, address, login, str_18, str_19, groups, str_1b, str_1c, str_1d, str_1e, str_1f],
-            end,
-        ) = strings(buf, Self::HEADER_LEN, lens)?;
-        let (padding, padded) = record_padding(buf, end);
-        Ok((
-            Self {
-                ignored_00: buf[0..0x14].try_into().expect("20 bytes"),
-                name,
-                comments,
-                address,
-                login,
-                str_18,
-                str_19,
-                groups,
-                str_1b,
-                str_1c,
-                str_1d,
-                str_1e,
-                str_1f,
-                padding,
-            },
-            padded,
-        ))
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let ignored_00 = r.array()?;
+        let lens: [u8; 12] = r.at(0x14).array()?;
+        r.at(Self::HEADER_LEN);
+        let mut strings = Vec::with_capacity(lens.len());
+        for len in lens {
+            strings.push(r.vec(usize::from(len))?);
+        }
+        let mut strings = strings.into_iter();
+        let mut next = || strings.next().unwrap_or_default();
+        let entry = Self {
+            ignored_00,
+            name: next(),
+            comments: next(),
+            address: next(),
+            login: next(),
+            str_18: next(),
+            str_19: next(),
+            groups: next(),
+            str_1b: next(),
+            str_1c: next(),
+            str_1d: next(),
+            str_1e: next(),
+            str_1f: next(),
+            padding: record_padding(&mut r),
+        };
+        Ok((entry, r.pos()))
     }
 
     /// Encodes the record, padded to 4.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..0x14].copy_from_slice(&self.ignored_00);
-        put_strings(
-            &mut out,
-            &Self::LENS_AT,
-            &[
-                &self.name,
-                &self.comments,
-                &self.address,
-                &self.login,
-                &self.str_18,
-                &self.str_19,
-                &self.groups,
-                &self.str_1b,
-                &self.str_1c,
-                &self.str_1d,
-                &self.str_1e,
-                &self.str_1f,
-            ],
-            "tracker entry string",
-        )?;
-        pad_record(&mut out, self.padding.as_deref());
-        Ok(out)
+        let strings = [
+            &self.name,
+            &self.comments,
+            &self.address,
+            &self.login,
+            &self.str_18,
+            &self.str_19,
+            &self.groups,
+            &self.str_1b,
+            &self.str_1c,
+            &self.str_1d,
+            &self.str_1e,
+            &self.str_1f,
+        ];
+        let mut w = Writer::new();
+        w.bytes(&self.ignored_00).at(0x14);
+        for s in strings {
+            w.u8(len_u8(s, "tracker entry string")?);
+        }
+        w.at(Self::HEADER_LEN);
+        for s in strings {
+            w.bytes(s);
+        }
+        pad_record(&mut w, self.padding.as_deref());
+        Ok(w.finish())
     }
 }
 
@@ -913,40 +968,46 @@ impl AddressRule {
 
     /// Decodes one record at the start of `buf`, returning it and its padded length.
     pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
-        need(buf, Self::HEADER_LEN)?;
-        let lens = [0x18, 0x19, 0x1a, 0x1b].map(|at| usize::from(buf[at]));
-        let ([address, name, comments, str_1b], end) = strings(buf, Self::HEADER_LEN, lens)?;
-        let (padding, padded) = record_padding(buf, end);
-        Ok((
-            Self {
-                expires: u64_at(buf, 0),
-                ignored_08: buf[8..0x10].try_into().expect("8 bytes"),
-                allow_raw: u16_at(buf, 0x10),
-                ignored_12: buf[0x12..0x18].try_into().expect("6 bytes"),
-                address,
-                name,
-                comments,
-                str_1b,
-                padding,
-            },
-            padded,
-        ))
+        let mut r = Reader::new(buf);
+        r.need(Self::HEADER_LEN)?;
+        let expires = r.u64()?;
+        let ignored_08 = r.array()?;
+        let allow_raw = r.at(0x10).u16()?;
+        let ignored_12 = r.array()?;
+        let [address, name, comments, str_1b] = r.at(0x18).array::<4>()?.map(usize::from);
+        r.at(Self::HEADER_LEN);
+        let rule = Self {
+            expires,
+            ignored_08,
+            allow_raw,
+            ignored_12,
+            address: r.vec(address)?,
+            name: r.vec(name)?,
+            comments: r.vec(comments)?,
+            str_1b: r.vec(str_1b)?,
+            padding: record_padding(&mut r),
+        };
+        Ok((rule, r.pos()))
     }
 
     /// Encodes the record, padded to 4.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = vec![0; Self::HEADER_LEN];
-        out[0..8].copy_from_slice(&self.expires.to_be_bytes());
-        out[8..0x10].copy_from_slice(&self.ignored_08);
-        out[0x10..0x12].copy_from_slice(&self.allow_raw.to_be_bytes());
-        out[0x12..0x18].copy_from_slice(&self.ignored_12);
-        put_strings(
-            &mut out,
-            &[0x18, 0x19, 0x1a, 0x1b],
-            &[&self.address, &self.name, &self.comments, &self.str_1b],
-            "allow/deny string",
-        )?;
-        pad_record(&mut out, self.padding.as_deref());
-        Ok(out)
+        let what = "allow/deny string";
+        let mut w = Writer::new();
+        w.u64(self.expires)
+            .bytes(&self.ignored_08)
+            .u16(self.allow_raw)
+            .bytes(&self.ignored_12)
+            .u8(len_u8(&self.address, what)?)
+            .u8(len_u8(&self.name, what)?)
+            .u8(len_u8(&self.comments, what)?)
+            .u8(len_u8(&self.str_1b, what)?)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.address)
+            .bytes(&self.name)
+            .bytes(&self.comments)
+            .bytes(&self.str_1b);
+        pad_record(&mut w, self.padding.as_deref());
+        Ok(w.finish())
     }
 }

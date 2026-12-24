@@ -315,7 +315,7 @@ async fn message_112_sends_the_greeting_or_why_there_is_none() {
     let (server, addr) = start().await;
     let mut boss = admin(addr).await;
     let greeting = async |boss: &mut Client| {
-        boss.send(MessageType(112), &[]).await.unwrap();
+        boss.send(MessageType::REQUEST_GREETING, &[]).await.unwrap();
         ServerGreeting::decode(&event(boss, MessageType::SERVER_GREETING).await)
             .unwrap()
             .text

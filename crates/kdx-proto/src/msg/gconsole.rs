@@ -1,7 +1,8 @@
 //! GConsole messages: a peer draws in a window of the client, which reports
 //! the keys and clicks in it (`docs/protocol/messages/gconsole.md`).
 
-use super::{need, u16_at, u32_at, DecodeError, EncodeError};
+use super::{DecodeError, EncodeError};
+use crate::wire::{pad4, widen, Reader, Writer};
 
 /// A color: a transparency byte (0 opaque, 0xff invisible), then red, green, and blue.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -53,39 +54,32 @@ pub struct Rect {
     pub bottom: i16,
 }
 
-fn i16_at(buf: &[u8], at: usize) -> i16 {
-    u16_at(buf, at) as i16
+fn read_point(r: &mut Reader<'_>) -> Result<Point, DecodeError> {
+    Ok(Point {
+        x: r.i16()?,
+        y: r.i16()?,
+    })
 }
 
-fn point_at(buf: &[u8], at: usize) -> Point {
-    Point {
-        x: i16_at(buf, at),
-        y: i16_at(buf, at + 2),
-    }
+fn read_rect(r: &mut Reader<'_>) -> Result<Rect, DecodeError> {
+    Ok(Rect {
+        left: r.i16()?,
+        top: r.i16()?,
+        right: r.i16()?,
+        bottom: r.i16()?,
+    })
 }
 
-fn rect_at(buf: &[u8], at: usize) -> Rect {
-    Rect {
-        left: i16_at(buf, at),
-        top: i16_at(buf, at + 2),
-        right: i16_at(buf, at + 4),
-        bottom: i16_at(buf, at + 6),
-    }
+fn read_color(r: &mut Reader<'_>) -> Result<Color, DecodeError> {
+    r.u32().map(Color)
 }
 
-fn color_at(buf: &[u8], at: usize) -> Color {
-    Color(u32_at(buf, at))
+fn put_point(w: &mut Writer, p: Point) -> &mut Writer {
+    w.i16(p.x).i16(p.y)
 }
 
-fn put_point(out: &mut Vec<u8>, p: Point) {
-    out.extend_from_slice(&p.x.to_be_bytes());
-    out.extend_from_slice(&p.y.to_be_bytes());
-}
-
-fn put_rect(out: &mut Vec<u8>, r: Rect) {
-    for v in [r.left, r.top, r.right, r.bottom] {
-        out.extend_from_slice(&v.to_be_bytes());
-    }
+fn put_rect(w: &mut Writer, r: Rect) -> &mut Writer {
+    w.i16(r.left).i16(r.top).i16(r.right).i16(r.bottom)
 }
 
 /// 4000 Open Window: the size and color of the client's window.
@@ -108,23 +102,24 @@ impl OpenWindow {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            width: u16_at(buf, 0),
-            height: u16_at(buf, 2),
-            color: color_at(buf, 4),
-            rest: buf[8..Self::LEN].try_into().unwrap(),
+            width: r.u16()?,
+            height: r.u16()?,
+            color: Color(r.u32()?),
+            rest: r.array()?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(Self::LEN);
-        out.extend_from_slice(&self.width.to_be_bytes());
-        out.extend_from_slice(&self.height.to_be_bytes());
-        out.extend_from_slice(&self.color.0.to_be_bytes());
-        out.extend_from_slice(&self.rest);
-        out
+        let mut w = Writer::with_capacity(Self::LEN);
+        w.u16(self.width)
+            .u16(self.height)
+            .u32(self.color.0)
+            .bytes(&self.rest)
+            .finish()
     }
 }
 
@@ -306,101 +301,104 @@ impl DrawRecord {
         }
     }
 
+    /// Parses a record of a known kind and length.
+    fn parse(kind: u16, b: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(b);
+        let len = b.len();
+        Ok(match kind {
+            2 if len == 0x14 => Self::Create {
+                rect: read_rect(&mut r)?,
+                value_08: r.u32()?,
+                id: r.u16()?,
+                flags: r.u16()?,
+                value_10: r.u16()?,
+                object_type: r.u8()?,
+                value_13: r.u8()?,
+            },
+            3 if len == 2 => Self::Delete { id: r.u16()? },
+            4 if len == 6 => Self::Move {
+                id: r.u16()?,
+                to: read_point(&mut r)?,
+            },
+            100 if len == 0x10 => Self::Fill {
+                id: r.u16()?,
+                value_02: r.u16()?,
+                rect: read_rect(&mut r)?,
+                color: read_color(&mut r)?,
+            },
+            101 if len == 0x14 => Self::Gradient {
+                id: r.u16()?,
+                value_02: r.u16()?,
+                rect: read_rect(&mut r)?,
+                from: read_color(&mut r)?,
+                to: read_color(&mut r)?,
+            },
+            102 if len == 0x10 => Self::Frame {
+                id: r.u16()?,
+                width: r.u16()?,
+                rect: read_rect(&mut r)?,
+                color: read_color(&mut r)?,
+            },
+            103 if len == 0x0c => Self::Pixel {
+                id: r.u16()?,
+                value_02: r.u16()?,
+                at: read_point(&mut r)?,
+                color: read_color(&mut r)?,
+            },
+            104 if len == 0x10 => Self::Line {
+                id: r.u16()?,
+                value_02: r.u8()?,
+                width: r.u8()?,
+                from: read_point(&mut r)?,
+                to: read_point(&mut r)?,
+                color: read_color(&mut r)?,
+            },
+            105 | 106 if len >= 0x15 => Self::Text {
+                kind,
+                id: r.u16()?,
+                value_02: r.u16()?,
+                rect: read_rect(&mut r)?,
+                value_0c: r.array()?,
+                text: r.rest().to_vec(),
+            },
+            107 if len >= 0x18 && len.saturating_sub(0x0c).is_multiple_of(4) => Self::Polygon {
+                id: r.u16()?,
+                value_02: r.u16()?,
+                color: read_color(&mut r)?,
+                origin: read_point(&mut r)?,
+                points: (0..len.saturating_sub(0x0c) / 4)
+                    .map(|_| read_point(&mut r))
+                    .collect::<Result<_, _>>()?,
+            },
+            108 if len == 0x0c => Self::FloodFill {
+                id: r.u16()?,
+                value_02: r.u16()?,
+                at: read_point(&mut r)?,
+                color: read_color(&mut r)?,
+            },
+            109 if len == 0x10 => Self::Copy {
+                id: r.u16()?,
+                value_02: r.u16()?,
+                to: read_point(&mut r)?,
+                from: read_point(&mut r)?,
+                width: r.u16()?,
+                height: r.u16()?,
+            },
+            _ => return Err(DecodeError::Invalid("draw record")),
+        })
+    }
+
     /// Decodes a body of `kind`, keeping it whole when its length isn't the kind's.
     fn decode(kind: u16, b: &[u8]) -> Self {
-        let id = || u16_at(b, 0);
-        let fits = |len| b.len() == len;
-        match kind {
-            2 if fits(0x14) => Self::Create {
-                rect: rect_at(b, 0),
-                value_08: u32_at(b, 8),
-                id: u16_at(b, 0x0c),
-                flags: u16_at(b, 0x0e),
-                value_10: u16_at(b, 0x10),
-                object_type: b[0x12],
-                value_13: b[0x13],
-            },
-            3 if fits(2) => Self::Delete { id: id() },
-            4 if fits(6) => Self::Move {
-                id: id(),
-                to: point_at(b, 2),
-            },
-            100 if fits(0x10) => Self::Fill {
-                id: id(),
-                value_02: u16_at(b, 2),
-                rect: rect_at(b, 4),
-                color: color_at(b, 0x0c),
-            },
-            101 if fits(0x14) => Self::Gradient {
-                id: id(),
-                value_02: u16_at(b, 2),
-                rect: rect_at(b, 4),
-                from: color_at(b, 0x0c),
-                to: color_at(b, 0x10),
-            },
-            102 if fits(0x10) => Self::Frame {
-                id: id(),
-                width: u16_at(b, 2),
-                rect: rect_at(b, 4),
-                color: color_at(b, 0x0c),
-            },
-            103 if fits(0x0c) => Self::Pixel {
-                id: id(),
-                value_02: u16_at(b, 2),
-                at: point_at(b, 4),
-                color: color_at(b, 8),
-            },
-            104 if fits(0x10) => Self::Line {
-                id: id(),
-                value_02: b[2],
-                width: b[3],
-                from: point_at(b, 4),
-                to: point_at(b, 8),
-                color: color_at(b, 0x0c),
-            },
-            105 | 106 if b.len() >= 0x15 => Self::Text {
-                kind,
-                id: id(),
-                value_02: u16_at(b, 2),
-                rect: rect_at(b, 4),
-                value_0c: b[0x0c..0x14].try_into().unwrap(),
-                text: b[0x14..].to_vec(),
-            },
-            107 if b.len() >= 0x18 && (b.len() - 0x0c).is_multiple_of(4) => Self::Polygon {
-                id: id(),
-                value_02: u16_at(b, 2),
-                color: color_at(b, 4),
-                origin: point_at(b, 8),
-                points: b[0x0c..].chunks(4).map(|p| point_at(p, 0)).collect(),
-            },
-            108 if fits(0x0c) => Self::FloodFill {
-                id: id(),
-                value_02: u16_at(b, 2),
-                at: point_at(b, 4),
-                color: color_at(b, 8),
-            },
-            109 if fits(0x10) => Self::Copy {
-                id: id(),
-                value_02: u16_at(b, 2),
-                to: point_at(b, 4),
-                from: point_at(b, 8),
-                width: u16_at(b, 0x0c),
-                height: u16_at(b, 0x0e),
-            },
-            _ => Self::Other {
-                kind,
-                body: b.to_vec(),
-            },
-        }
+        Self::parse(kind, b).unwrap_or_else(|_| Self::Other {
+            kind,
+            body: b.to_vec(),
+        })
     }
 
     /// Encodes the body, without the record header.
     fn encode_body(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        let head = |out: &mut Vec<u8>, id: u16, value: u16| {
-            out.extend_from_slice(&id.to_be_bytes());
-            out.extend_from_slice(&value.to_be_bytes());
-        };
+        let mut w = Writer::new();
         match self {
             Self::Create {
                 rect,
@@ -411,17 +409,19 @@ impl DrawRecord {
                 object_type,
                 value_13,
             } => {
-                put_rect(&mut out, *rect);
-                out.extend_from_slice(&value_08.to_be_bytes());
-                out.extend_from_slice(&id.to_be_bytes());
-                out.extend_from_slice(&flags.to_be_bytes());
-                out.extend_from_slice(&value_10.to_be_bytes());
-                out.extend_from_slice(&[*object_type, *value_13]);
+                put_rect(&mut w, *rect)
+                    .u32(*value_08)
+                    .u16(*id)
+                    .u16(*flags)
+                    .u16(*value_10)
+                    .u8(*object_type)
+                    .u8(*value_13);
             }
-            Self::Delete { id } => out.extend_from_slice(&id.to_be_bytes()),
+            Self::Delete { id } => {
+                w.u16(*id);
+            }
             Self::Move { id, to } => {
-                out.extend_from_slice(&id.to_be_bytes());
-                put_point(&mut out, *to);
+                put_point(w.u16(*id), *to);
             }
             Self::Fill {
                 id,
@@ -435,9 +435,7 @@ impl DrawRecord {
                 rect,
                 color,
             } => {
-                head(&mut out, *id, *value_02);
-                put_rect(&mut out, *rect);
-                out.extend_from_slice(&color.0.to_be_bytes());
+                put_rect(w.u16(*id).u16(*value_02), *rect).u32(color.0);
             }
             Self::Gradient {
                 id,
@@ -446,10 +444,9 @@ impl DrawRecord {
                 from,
                 to,
             } => {
-                head(&mut out, *id, *value_02);
-                put_rect(&mut out, *rect);
-                out.extend_from_slice(&from.0.to_be_bytes());
-                out.extend_from_slice(&to.0.to_be_bytes());
+                put_rect(w.u16(*id).u16(*value_02), *rect)
+                    .u32(from.0)
+                    .u32(to.0);
             }
             Self::Pixel {
                 id,
@@ -463,9 +460,7 @@ impl DrawRecord {
                 at,
                 color,
             } => {
-                head(&mut out, *id, *value_02);
-                put_point(&mut out, *at);
-                out.extend_from_slice(&color.0.to_be_bytes());
+                put_point(w.u16(*id).u16(*value_02), *at).u32(color.0);
             }
             Self::Line {
                 id,
@@ -475,11 +470,7 @@ impl DrawRecord {
                 to,
                 color,
             } => {
-                out.extend_from_slice(&id.to_be_bytes());
-                out.extend_from_slice(&[*value_02, *width]);
-                put_point(&mut out, *from);
-                put_point(&mut out, *to);
-                out.extend_from_slice(&color.0.to_be_bytes());
+                put_point(put_point(w.u16(*id).u8(*value_02).u8(*width), *from), *to).u32(color.0);
             }
             Self::Text {
                 id,
@@ -489,10 +480,9 @@ impl DrawRecord {
                 text,
                 ..
             } => {
-                head(&mut out, *id, *value_02);
-                put_rect(&mut out, *rect);
-                out.extend_from_slice(value_0c);
-                out.extend_from_slice(text);
+                put_rect(w.u16(*id).u16(*value_02), *rect)
+                    .bytes(value_0c)
+                    .bytes(text);
             }
             Self::Polygon {
                 id,
@@ -501,11 +491,9 @@ impl DrawRecord {
                 origin,
                 points,
             } => {
-                head(&mut out, *id, *value_02);
-                out.extend_from_slice(&color.0.to_be_bytes());
-                put_point(&mut out, *origin);
+                put_point(w.u16(*id).u16(*value_02).u32(color.0), *origin);
                 for p in points {
-                    put_point(&mut out, *p);
+                    put_point(&mut w, *p);
                 }
             }
             Self::Copy {
@@ -516,15 +504,15 @@ impl DrawRecord {
                 width,
                 height,
             } => {
-                head(&mut out, *id, *value_02);
-                put_point(&mut out, *to);
-                put_point(&mut out, *from);
-                out.extend_from_slice(&width.to_be_bytes());
-                out.extend_from_slice(&height.to_be_bytes());
+                put_point(put_point(w.u16(*id).u16(*value_02), *to), *from)
+                    .u16(*width)
+                    .u16(*height);
             }
-            Self::Other { body, .. } => out.extend_from_slice(body),
+            Self::Other { body, .. } => {
+                w.bytes(body);
+            }
         }
-        out
+        w.finish()
     }
 }
 
@@ -546,22 +534,23 @@ impl Draw {
 
     /// Decodes the payload. Like the client, it stops at a record that runs past the end.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(buf);
         let mut records = Vec::new();
         let mut padding = Vec::new();
-        let mut at = 0;
-        while buf.len() - at >= 4 {
-            let word = u32_at(buf, at);
-            let len = (word & 0x3f_ffff) as usize;
-            let end = at + 4 + len;
-            let next = (end + 3) & !3;
-            if next > buf.len() {
-                return Err(DecodeError::Invalid("draw record length"));
-            }
-            records.push(DrawRecord::decode((word >> 22) as u16, &buf[at + 4..end]));
-            padding.push(buf[end..next].to_vec());
-            at = next;
+        while r.remaining() >= 4 {
+            let word = r.u32()?;
+            let len = widen(word & 0x3f_ffff);
+            let body = r
+                .bytes(len)
+                .map_err(|_| DecodeError::Invalid("draw record length"))?;
+            let pad = pad4(r.pos()).saturating_sub(r.pos());
+            let pad = r
+                .bytes(pad)
+                .map_err(|_| DecodeError::Invalid("draw record length"))?;
+            records.push(DrawRecord::decode((word >> 22) as u16, body));
+            padding.push(pad.to_vec());
         }
-        if at != buf.len() {
+        if r.remaining() != 0 {
             return Err(DecodeError::Invalid("draw record length"));
         }
         Ok(Self { records, padding })
@@ -569,19 +558,19 @@ impl Draw {
 
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        let mut out = Vec::new();
+        let mut w = Writer::new();
         for (i, record) in self.records.iter().enumerate() {
             let body = record.encode_body();
-            if body.len() > Self::MAX_BODY_LEN || record.kind() >= 0x400 {
-                return Err(EncodeError::TooLong("draw record"));
-            }
-            let word = u32::from(record.kind()) << 22 | body.len() as u32;
-            out.extend_from_slice(&word.to_be_bytes());
-            out.extend_from_slice(&body);
-            out.extend_from_slice(self.padding.get(i).map_or(&[][..], Vec::as_slice));
-            out.resize(out.len().next_multiple_of(4), 0);
+            let len = u32::try_from(body.len())
+                .ok()
+                .filter(|&len| len <= 0x3f_ffff && record.kind() < 0x400)
+                .ok_or(EncodeError::TooLong("draw record"))?;
+            w.u32(u32::from(record.kind()) << 22 | len)
+                .bytes(&body)
+                .bytes(self.padding.get(i).map_or(&[][..], Vec::as_slice))
+                .pad4();
         }
-        Ok(out)
+        Ok(w.finish())
     }
 }
 
@@ -608,27 +597,28 @@ impl Key {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            time: u32_at(buf, 0),
-            modifiers: u32_at(buf, 4),
-            character: u32_at(buf, 8),
-            usage: u16_at(buf, 0x0c),
-            kind: buf[0x0e],
-            value_0f: buf[0x0f],
+            time: r.u32()?,
+            modifiers: r.u32()?,
+            character: r.u32()?,
+            usage: r.u16()?,
+            kind: r.u8()?,
+            value_0f: r.u8()?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> [u8; Self::LEN] {
-        let mut out = [0; Self::LEN];
-        out[0..4].copy_from_slice(&self.time.to_be_bytes());
-        out[4..8].copy_from_slice(&self.modifiers.to_be_bytes());
-        out[8..0x0c].copy_from_slice(&self.character.to_be_bytes());
-        out[0x0c..0x0e].copy_from_slice(&self.usage.to_be_bytes());
-        out[0x0e] = self.kind;
-        out[0x0f] = self.value_0f;
-        out
+        Writer::with_capacity(Self::LEN)
+            .u32(self.time)
+            .u32(self.modifiers)
+            .u32(self.character)
+            .u16(self.usage)
+            .u8(self.kind)
+            .u8(self.value_0f)
+            .finish_array()
     }
 }
 
@@ -658,29 +648,30 @@ impl Mouse {
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        need(buf, Self::LEN)?;
+        let mut r = Reader::new(buf);
+        r.need(Self::LEN)?;
         Ok(Self {
-            time: u32_at(buf, 0),
-            value_04: u32_at(buf, 4),
-            x: u16_at(buf, 8),
-            y: u16_at(buf, 0x0a),
-            button: buf[0x0c],
-            kind: buf[0x0d],
-            wheel: i16_at(buf, 0x0e),
+            time: r.u32()?,
+            value_04: r.u32()?,
+            x: r.u16()?,
+            y: r.u16()?,
+            button: r.u8()?,
+            kind: r.u8()?,
+            wheel: r.i16()?,
         })
     }
 
     /// Encodes the payload.
     pub fn encode(&self) -> [u8; Self::LEN] {
-        let mut out = [0; Self::LEN];
-        out[0..4].copy_from_slice(&self.time.to_be_bytes());
-        out[4..8].copy_from_slice(&self.value_04.to_be_bytes());
-        out[8..0x0a].copy_from_slice(&self.x.to_be_bytes());
-        out[0x0a..0x0c].copy_from_slice(&self.y.to_be_bytes());
-        out[0x0c] = self.button;
-        out[0x0d] = self.kind;
-        out[0x0e..].copy_from_slice(&self.wheel.to_be_bytes());
-        out
+        Writer::with_capacity(Self::LEN)
+            .u32(self.time)
+            .u32(self.value_04)
+            .u16(self.x)
+            .u16(self.y)
+            .u8(self.button)
+            .u8(self.kind)
+            .i16(self.wheel)
+            .finish_array()
     }
 }
 
