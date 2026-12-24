@@ -1379,8 +1379,6 @@ pub struct FolderAccess {
     pub owner_rule: u32,
     /// Bytes 0x90 to 0xac; meaning unknown.
     pub ignored_90: [u8; 0x1d],
-    /// Meaning unknown; 0 in the lab.
-    pub ignored_b0: u8,
     /// Bytes 0xb2 to 0xb7; meaning unknown.
     pub ignored_b2: [u8; 6],
     /// Item name, the tag in a folder name, such as `DB`.
@@ -1389,6 +1387,8 @@ pub struct FolderAccess {
     pub owner: Vec<u8>,
     /// Description.
     pub description: Vec<u8>,
+    /// The string whose length is at 0xb0, before the current name; the server does not read it.
+    pub ignored_b0: Vec<u8>,
     /// In 1105, the name of the item to change.
     pub current_name: Vec<u8>,
     /// Bytes after the strings, uninitialized padding to 4 on the wire; empty in a new record.
@@ -1417,7 +1417,7 @@ impl FolderAccess {
         let owner_rule = r.at(0x8c).u32()?;
         let ignored_90 = r.at(0x90).array()?;
         let [name, owner, description] = r.at(0xad).array::<3>()?.map(usize::from);
-        let ignored_b0 = r.u8()?;
+        let ignored_b0 = usize::from(r.u8()?);
         let current_name = usize::from(r.u8()?);
         let ignored_b2 = r.array()?;
         r.at(Self::HEADER_LEN);
@@ -1428,11 +1428,11 @@ impl FolderAccess {
             class_rules,
             owner_rule,
             ignored_90,
-            ignored_b0,
             ignored_b2,
             name: r.vec(name)?,
             owner: r.vec(owner)?,
             description: r.vec(description)?,
+            ignored_b0: r.vec(ignored_b0)?,
             current_name: r.vec(current_name)?,
             padding: r.rest().to_vec(),
         })
@@ -1451,13 +1451,14 @@ impl FolderAccess {
             .u8(len_u8(&self.name, "item name")?)
             .u8(len_u8(&self.owner, "owner login")?)
             .u8(len_u8(&self.description, "description")?)
-            .u8(self.ignored_b0)
+            .u8(len_u8(&self.ignored_b0, "string at 0xb0")?)
             .u8(len_u8(&self.current_name, "current name")?)
             .bytes(&self.ignored_b2)
             .at(Self::HEADER_LEN)
             .bytes(&self.name)
             .bytes(&self.owner)
             .bytes(&self.description)
+            .bytes(&self.ignored_b0)
             .bytes(&self.current_name)
             .bytes(&self.padding)
             .pad4()
