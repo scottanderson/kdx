@@ -47,3 +47,9 @@ Where our server differs:
 - Each limited download starts with a full budget of its own.
 - `kdx-client` now resumes an upload at the partial file's size rounded down
   to 0x1000, as the server does.
+
+A file that gets shorter during a download makes Server 1.620 fail with
+0x30074 (`FUN_080512b4`). Our server ends the connection with no error, since
+the codec can't send a message while the data stream is open. Where the
+original's error goes from there, and whether the client sees it, is still
+open.

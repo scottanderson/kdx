@@ -15,13 +15,21 @@ use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"admin-pw";
 const NOT_FOUND: u32 = 0x1_000c;
+#[cfg(unix)]
+const FILE_MISSING: u32 = 0x3_0067;
+#[cfg(unix)]
+const FOLDER_MISSING: u32 = 0x3_0068;
 const ACCESS_DENIED: u32 = 0x1_0014;
 const GENERAL_NEWS: u32 = 1;
 
 async fn start() -> SocketAddr {
+    start_with(Providers::kdx(ADMIN_PASSWORD)).await
+}
+
+async fn start_with(providers: Providers) -> SocketAddr {
     let server = Server::new(
         ServerConfig::default(),
-        Providers::kdx(ADMIN_PASSWORD),
+        providers,
         ChallengeTable::default(),
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -199,4 +207,68 @@ async fn accounts() {
     assert_eq!(code(&err), NOT_FOUND);
     let err = admin.account(b"member").await.unwrap_err();
     assert_eq!(code(&err), NOT_FOUND);
+}
+
+/// A server whose files are in a new folder under the system's temporary folder.
+#[cfg(unix)]
+async fn start_with_files(name: &str) -> (SocketAddr, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("kdx-client-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = kdx_server::files::FileStore::open(dir.join("Bases"), dir.join("Trash")).unwrap();
+    let providers = Providers {
+        files: Some(std::sync::Arc::new(store)),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    };
+    (start_with(providers).await, dir)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn files() {
+    let (addr, dir) = start_with_files("files").await;
+    std::fs::write(dir.join("Bases/Default/hello.txt"), b"hello").unwrap();
+    let mut admin = login(addr, b"admin", ADMIN_PASSWORD).await.unwrap();
+    let list = admin
+        .file_list(&kdx_proto::msg::FilePath::default())
+        .await
+        .unwrap();
+    let hello = list.iter().find(|e| e.name == b"hello.txt").unwrap();
+    assert_eq!(hello.size, 5);
+    assert!(list.iter().any(|e| e.name == b"Uploads [UL]"));
+    let err = admin
+        .file_list(&kdx_proto::msg::FilePath::new(["nowhere"]))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&err), FOLDER_MISSING);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn transfers() {
+    let (addr, dir) = start_with_files("transfers").await;
+    let mut admin = login(addr, b"admin", ADMIN_PASSWORD).await.unwrap();
+    let data: Vec<u8> = (0..0x1800u32).map(|i| i as u8).collect();
+    let folder = kdx_proto::msg::FilePath::default();
+    let mut source = std::io::Cursor::new(data.clone());
+    let start = admin
+        .upload(&folder, b"up.bin", data.len() as u64, &mut source)
+        .await
+        .unwrap();
+    assert_eq!(start, 0);
+    assert_eq!(
+        std::fs::read(dir.join("Bases/Default/up.bin")).unwrap(),
+        data
+    );
+
+    let mut sink = std::io::Cursor::new(Vec::new());
+    let path = kdx_proto::msg::FilePath::new(["up.bin"]);
+    let (info, start) = admin.download(&path, 0, &mut sink).await.unwrap();
+    assert_eq!((info.data_size, start), (data.len() as u64, 0));
+    assert_eq!(sink.into_inner(), data);
+    let missing = kdx_proto::msg::FilePath::new(["gone.bin"]);
+    let mut sink = std::io::Cursor::new(Vec::new());
+    let err = admin.download(&missing, 0, &mut sink).await.unwrap_err();
+    assert_eq!(code(&err), FILE_MISSING);
+    let _ = std::fs::remove_dir_all(dir);
 }

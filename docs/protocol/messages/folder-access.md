@@ -73,12 +73,13 @@ Struct `FolderAccess` (dynamic):<a id="sFolderAccess"></a>
 | 0xad | 1 | `u8` | `name_len` |  |
 | 0xae | 1 | `u8` | `owner_len` |  |
 | 0xaf | 1 | `u8` | `description_len` |  |
-| 0xb0 | 1 | `u8` | `ignored_b0` |  |
+| 0xb0 | 1 | `u8` | `ignored_b0_len` |  |
 | 0xb1 | 1 | `u8` | `current_name_len` |  |
 | 0xb2 | 6 | `u8[6]` | `ignored_b2` |  |
 | 0xb8 | `name_len` | `str` | `name` | The tag, such as `DB`. |
 |  | `owner_len` | `str` | `owner` |  |
 |  | `description_len` | `str` | `description` |  |
+|  | `ignored_b0_len` | `str` | `ignored_b0` | The server does not read it, but skips it to find the current name in a [1105 Set Folder Access](#m1105). <!-- [S `FUN_08057634`] --> |
 |  | `current_name_len` | `str` | `current_name` | Only in [1105 Set Folder Access](#m1105): the item to change. |
 |  | pad4 | `u8[]` | `padding` |  |
 
