@@ -194,6 +194,7 @@ fn get_user_info() {
         let info = UserInfo::decode(reply).unwrap();
         assert_eq!(info.user_id, CLIENT);
         assert_eq!(info.nick, b"kdx-lab-linux");
+        assert_eq!(info.encode().unwrap(), reply);
     }
 }
 
@@ -206,8 +207,8 @@ fn broadcast() {
     assert_eq!(
         sent,
         SendBroadcast {
-            value_0: 0,
-            value_2: 0,
+            ignored_00: [0; 2],
+            relayed: 0,
             text: b"test broadcast".to_vec()
         }
     );
@@ -220,7 +221,7 @@ fn broadcast() {
         received,
         RcvBroadcast {
             user_id: CLIENT,
-            value_0e: sent.value_2,
+            relayed: sent.relayed,
             text: sent.text,
             ..RcvBroadcast::default()
         }
@@ -254,8 +255,6 @@ fn disconnect_user() {
         DisconnectMessage {
             user_id: CLIENT,
             flags: 0,
-            value_0e: 0,
-            value_10: 0,
             message: b"test".to_vec(),
             name: b"kdx-lab-linux".to_vec(),
             ..DisconnectMessage::default()

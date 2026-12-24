@@ -107,7 +107,7 @@ impl YourAddress {
 }
 
 /// A record of 143 Connection Monitor Info: a connection, or one of its file transfers.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonitoredConnection {
     /// User ID.
     pub user_id: u32,
@@ -115,10 +115,10 @@ pub struct MonitoredConnection {
     pub transfer_id: u32,
     /// Login time in milliseconds; the start time in a transfer record.
     pub login_time: u64,
-    /// A time in milliseconds; 0 in a transfer record.
-    pub time_10: u64,
+    /// When the user last sent a request other than 108, 142, or 609, in milliseconds; 0 in a transfer record.
+    pub last_active: u64,
     /// The server's current time in milliseconds.
-    pub time_18: u64,
+    pub now: u64,
     /// Bytes moved so far.
     pub bytes_done: u64,
     /// Bytes to move in all.
@@ -127,35 +127,68 @@ pub struct MonitoredConnection {
     pub rate: u32,
     /// Seconds until the transfer ends.
     pub seconds_left: u32,
-    /// A per-transfer value; the speed limit in `captures/linux-catalog-volumes.pcapng`.
-    pub value_38: u32,
-    /// Transfer state; 0x19c (412) for a download.
-    pub state: u32,
-    /// Bytes 0x40 and 0x41; meaning unknown.
+    /// A download's speed limit in bytes per second, as in 419 Notify Speed Limit; 0 for none.
+    pub speed_limit: u32,
+    /// The request the transfer serves (412, 415, or 900); 0 or [`Self::DRAINING`] once it ends.
+    pub request_type: MessageType,
+    /// Bytes 0x40 and 0x41; 0 from the server.
     pub ignored_40: [u8; 2],
     /// Account class index.
     pub class_index: u8,
-    /// Bytes 0x43 to 0x5f; meaning unknown.
+    /// Bytes 0x43 to 0x5f; 0 from the server.
     pub ignored_43: [u8; 0x1d],
-    /// Bytes 0x64 and 0x65; meaning unknown.
-    pub ignored_64: [u8; 2],
     /// Nick.
     pub nick: Vec<u8>,
     /// Login.
     pub login: Vec<u8>,
-    /// Account class name.
-    pub account: Vec<u8>,
+    /// The name of the account's class, as in 153 User Info.
+    pub class_name: Vec<u8>,
     /// Address as `ip:port`; the transfer connection's in a transfer record.
     pub address: Vec<u8>,
     /// The transferred file; the root in a connection record.
     pub path: FilePath,
-    /// Bytes after the path up to the next multiple of 4, as received; empty in a new record.
+    /// The string that the length at 0x64 counts; no server writes one.
+    pub ignored_64: Vec<u8>,
+    /// The string that the length at 0x65 counts; no server writes one.
+    pub ignored_65: Vec<u8>,
+    /// Bytes after the strings up to the next multiple of 4, as received; empty in a new record.
     pub padding: Vec<u8>,
+}
+
+impl Default for MonitoredConnection {
+    fn default() -> Self {
+        Self {
+            user_id: 0,
+            transfer_id: 0,
+            login_time: 0,
+            last_active: 0,
+            now: 0,
+            bytes_done: 0,
+            bytes_total: 0,
+            rate: 0,
+            seconds_left: 0,
+            speed_limit: 0,
+            request_type: MessageType(0),
+            ignored_40: [0; 2],
+            class_index: 0,
+            ignored_43: [0; 0x1d],
+            nick: Vec::new(),
+            login: Vec::new(),
+            class_name: Vec::new(),
+            address: Vec::new(),
+            path: FilePath::default(),
+            ignored_64: Vec::new(),
+            ignored_65: Vec::new(),
+            padding: Vec::new(),
+        }
+    }
 }
 
 impl MonitoredConnection {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x68;
+    /// The `request_type` of a transfer whose request ended while data is still in its send queue.
+    pub const DRAINING: MessageType = MessageType(0x90);
 
     /// Decodes the payload of 143 Connection Monitor Info, which has no count.
     pub fn decode_list(buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
@@ -167,42 +200,43 @@ impl MonitoredConnection {
         let user_id = r.u32()?;
         let transfer_id = r.u32()?;
         let login_time = r.u64()?;
-        let time_10 = r.u64()?;
-        let time_18 = r.u64()?;
+        let last_active = r.u64()?;
+        let now = r.u64()?;
         let bytes_done = r.u64()?;
         let bytes_total = r.u64()?;
         let rate = r.at(0x30).u32()?;
         let seconds_left = r.u32()?;
-        let value_38 = r.u32()?;
-        let state = r.u32()?;
+        let speed_limit = r.u32()?;
+        let request_type = MessageType(r.u32()?);
         let ignored_40 = r.at(0x40).array()?;
         let class_index = r.u8()?;
         let ignored_43 = r.array()?;
-        let [nick, login, account, address] = r.at(0x60).array::<4>()?.map(usize::from);
-        let ignored_64 = r.array()?;
+        let [nick, login, class_name, address, ignored_64, ignored_65] =
+            r.at(0x60).array::<6>()?.map(usize::from);
         let path_len = r.at(0x66).u16()?;
         r.at(Self::HEADER_LEN);
         Ok(Self {
             user_id,
             transfer_id,
             login_time,
-            time_10,
-            time_18,
+            last_active,
+            now,
             bytes_done,
             bytes_total,
             rate,
             seconds_left,
-            value_38,
-            state,
+            speed_limit,
+            request_type,
             ignored_40,
             class_index,
             ignored_43,
-            ignored_64,
             nick: r.vec(nick)?,
             login: r.vec(login)?,
-            account: r.vec(account)?,
+            class_name: r.vec(class_name)?,
             address: r.vec(address)?,
             path: FilePath::decode(r.bytes(usize::from(path_len))?)?,
+            ignored_64: r.vec(ignored_64)?,
+            ignored_65: r.vec(ignored_65)?,
             padding: r.padding(),
         })
     }
@@ -216,30 +250,33 @@ impl MonitoredConnection {
             w.u32(record.user_id)
                 .u32(record.transfer_id)
                 .u64(record.login_time)
-                .u64(record.time_10)
-                .u64(record.time_18)
+                .u64(record.last_active)
+                .u64(record.now)
                 .u64(record.bytes_done)
                 .u64(record.bytes_total)
                 .u32(record.rate)
                 .u32(record.seconds_left)
-                .u32(record.value_38)
-                .u32(record.state)
+                .u32(record.speed_limit)
+                .u32(record.request_type.0)
                 .bytes(&record.ignored_40)
                 .u8(record.class_index)
                 .bytes(&record.ignored_43)
                 .at(0x60)
                 .u8(len_u8(&record.nick, what)?)
                 .u8(len_u8(&record.login, what)?)
-                .u8(len_u8(&record.account, what)?)
+                .u8(len_u8(&record.class_name, what)?)
                 .u8(len_u8(&record.address, what)?)
-                .bytes(&record.ignored_64)
+                .u8(len_u8(&record.ignored_64, what)?)
+                .u8(len_u8(&record.ignored_65, what)?)
                 .u16(len_u16(&path, "path")?)
                 .at(Self::HEADER_LEN)
                 .bytes(&record.nick)
                 .bytes(&record.login)
-                .bytes(&record.account)
+                .bytes(&record.class_name)
                 .bytes(&record.address)
                 .bytes(&path)
+                .bytes(&record.ignored_64)
+                .bytes(&record.ignored_65)
                 .bytes(&record.padding);
             Ok(())
         })?;
@@ -252,17 +289,17 @@ impl MonitoredConnection {
 pub struct DisconnectUser {
     /// The user to disconnect.
     pub user_id: u32,
-    /// Bytes 0x04 to 0x07; meaning unknown.
+    /// Bytes 0x04 to 0x07; Client 1.620 writes 0 and the server never reads them.
     pub ignored_04: [u8; 4],
     /// How long to ban the user's address, in seconds; 0 for no ban.
     pub ban_seconds: u32,
-    /// Bytes 0x0c to 0x10; meaning unknown.
+    /// Bytes 0x0c to 0x10; Client 1.620 writes 0 and the server never reads them.
     pub ignored_0c: [u8; 5],
     /// [`Self::SILENT`] or 0.
     pub options: u8,
-    /// Bytes 0x12 and 0x13; meaning unknown.
+    /// Bytes 0x12 and 0x13; Client 1.620 writes 0 and the server never reads them.
     pub ignored_12: [u8; 2],
-    /// Bytes 0x15 to 0x17; meaning unknown.
+    /// Bytes 0x15 to 0x17; Client 1.620 writes 0 and the server never reads them.
     pub ignored_15: [u8; 3],
     /// Message for the user.
     pub message: Vec<u8>,
@@ -323,14 +360,12 @@ impl DisconnectUser {
 pub struct DisconnectMessage {
     /// The user who sent it.
     pub user_id: u32,
-    /// Bytes 0x04 to 0x0b; meaning unknown.
+    /// Bytes 0x04 to 0x0b; 0 from the server, and the client never reads them.
     pub ignored: [u8; 8],
     /// [`Self::BANNED`], [`Self::SHUTDOWN`], or 0.
     pub flags: u16,
-    /// Meaning unknown; 0 in the lab.
-    pub value_0e: u16,
-    /// Meaning unknown; 0 in the lab.
-    pub value_10: u16,
+    /// Bytes 0x0e to 0x11; 0 from the server, and the client never reads them.
+    pub ignored_0e: [u8; 4],
     /// Message text.
     pub message: Vec<u8>,
     /// The sender's name.
@@ -352,8 +387,7 @@ impl DisconnectMessage {
         let user_id = r.u32()?;
         let ignored = r.array()?;
         let flags = r.at(0x0c).u16()?;
-        let value_0e = r.u16()?;
-        let value_10 = r.u16()?;
+        let ignored_0e = r.array()?;
         let message_len = r.at(0x12).u8()?;
         let name_len = r.u8()?;
         r.at(Self::HEADER_LEN);
@@ -361,8 +395,7 @@ impl DisconnectMessage {
             user_id,
             ignored,
             flags,
-            value_0e,
-            value_10,
+            ignored_0e,
             message: r.vec(usize::from(message_len))?,
             name: r.vec(usize::from(name_len))?,
         })
@@ -374,8 +407,7 @@ impl DisconnectMessage {
             .u32(self.user_id)
             .bytes(&self.ignored)
             .u16(self.flags)
-            .u16(self.value_0e)
-            .u16(self.value_10)
+            .bytes(&self.ignored_0e)
             .u8(len_u8(&self.message, "message")?)
             .u8(len_u8(&self.name, "name")?)
             .at(Self::HEADER_LEN)
@@ -388,10 +420,10 @@ impl DisconnectMessage {
 /// 154 Send Broadcast Message.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SendBroadcast {
-    /// Meaning unknown; 0 in the lab.
-    pub value_0: u16,
-    /// Copied to 0x0e of 155 Rcv Broadcast Message; 0 in the lab.
-    pub value_2: u16,
+    /// Bytes 0x00 and 0x01; Client 1.620 writes 0 and the server never reads them.
+    pub ignored_00: [u8; 2],
+    /// Copied as is to 155 Rcv Broadcast Message; Client 1.620 writes 0 and never reads it.
+    pub relayed: u16,
     /// Message text, to the end of the payload.
     pub text: Vec<u8>,
 }
@@ -407,8 +439,8 @@ impl SendBroadcast {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         Ok(Self {
-            value_0: r.u16()?,
-            value_2: r.u16()?,
+            ignored_00: r.array()?,
+            relayed: r.u16()?,
             text: r.rest().to_vec(),
         })
     }
@@ -419,8 +451,8 @@ impl SendBroadcast {
             return Err(EncodeError::TooLong("broadcast text"));
         }
         Ok(Writer::new()
-            .u16(self.value_0)
-            .u16(self.value_2)
+            .bytes(&self.ignored_00)
+            .u16(self.relayed)
             .bytes(&self.text)
             .finish())
     }
@@ -431,10 +463,10 @@ impl SendBroadcast {
 pub struct RcvBroadcast {
     /// The sender; 0 for the server's own notices.
     pub user_id: u32,
-    /// Bytes 0x04 to 0x0d; meaning unknown.
+    /// Bytes 0x04 to 0x0d; 0 from the server, and the client never reads them.
     pub ignored: [u8; 0x0a],
-    /// Copied from 0x02 of 154 Send Broadcast Message.
-    pub value_0e: u16,
+    /// Copied from `relayed` of 154 Send Broadcast Message; 0 in the server's own notices.
+    pub relayed: u16,
     /// Message text, to the end of the payload.
     pub text: Vec<u8>,
 }
@@ -450,7 +482,7 @@ impl RcvBroadcast {
         Ok(Self {
             user_id: r.u32()?,
             ignored: r.array()?,
-            value_0e: r.u16()?,
+            relayed: r.u16()?,
             text: r.rest().to_vec(),
         })
     }
@@ -460,7 +492,7 @@ impl RcvBroadcast {
         Writer::new()
             .u32(self.user_id)
             .bytes(&self.ignored)
-            .u16(self.value_0e)
+            .u16(self.relayed)
             .bytes(&self.text)
             .finish()
     }
@@ -469,11 +501,11 @@ impl RcvBroadcast {
 /// 174 Shutdown Server.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShutdownServer {
-    /// Byte 0x00; meaning unknown.
+    /// Byte 0x00; Client 1.620 writes 0 and the server never reads it.
     pub ignored_00: u8,
     /// [`Self::EXIT`], [`Self::RESTART_COMPUTER`], or [`Self::SHUT_DOWN_COMPUTER`].
     pub mode: u8,
-    /// Bytes 0x02 and 0x03; meaning unknown.
+    /// Bytes 0x02 and 0x03; Client 1.620 writes 0 and the server never reads them.
     pub ignored_02: [u8; 2],
     /// Message for the users, to the end of the payload.
     pub message: Vec<u8>,
@@ -526,14 +558,14 @@ pub struct HistoryRecord {
     pub kind: MessageType,
     /// The user it is about; 0 for the server itself.
     pub user_id: u32,
-    /// Bytes 0x10 to 0x41; meaning unknown.
-    pub ignored_10: [u8; 0x32],
-    /// Byte 0x44; meaning unknown.
+    /// An error code that the client shows as text; Server 1.620 always writes 0.
+    pub error_code: u32,
+    /// Bytes 0x14 to 0x41; 0 from the server, and the client never reads them.
+    pub ignored_14: [u8; 0x2e],
+    /// Byte 0x44; 0 from the server, and the client never reads it.
     pub ignored_44: u8,
-    /// The user's class index.
+    /// The user's account class index.
     pub class_index: u8,
-    /// Bytes 0x4a and 0x4b; meaning unknown.
-    pub ignored_4a: [u8; 2],
     /// The user's address as `ip:port`.
     pub address: Vec<u8>,
     /// The user's nick.
@@ -542,6 +574,10 @@ pub struct HistoryRecord {
     pub login: Vec<u8>,
     /// A detail of the event, such as the new nick of 100 or the chat name of 202.
     pub detail: Vec<u8>,
+    /// The string that the length at 0x4a counts; no server writes one.
+    pub ignored_4a: Vec<u8>,
+    /// The string that the length at 0x4b counts; no server writes one.
+    pub ignored_4b: Vec<u8>,
     /// The file of a file event; the root otherwise.
     pub path: FilePath,
     /// Bytes after the path (to the next multiple of 4 in 181), as received; empty in a new record.
@@ -565,25 +601,28 @@ impl HistoryRecord {
         let time = r.u64()?;
         let kind = MessageType(r.u32()?);
         let user_id = r.u32()?;
-        let ignored_10 = r.array()?;
+        let error_code = r.u32()?;
+        let ignored_14 = r.array()?;
         let path_len = r.at(0x42).u16()?;
         let ignored_44 = r.u8()?;
         let class_index = r.u8()?;
-        let [address, nick, login, detail] = r.at(0x46).array::<4>()?.map(usize::from);
-        let ignored_4a = r.array()?;
+        let [address, nick, login, detail, ignored_4a, ignored_4b] =
+            r.at(0x46).array::<6>()?.map(usize::from);
         r.at(Self::HEADER_LEN);
         Ok(Self {
             time,
             kind,
             user_id,
-            ignored_10,
+            error_code,
+            ignored_14,
             ignored_44,
             class_index,
-            ignored_4a,
             address: r.vec(address)?,
             nick: r.vec(nick)?,
             login: r.vec(login)?,
             detail: r.vec(detail)?,
+            ignored_4a: r.vec(ignored_4a)?,
+            ignored_4b: r.vec(ignored_4b)?,
             path: FilePath::decode(r.bytes(usize::from(path_len))?)?,
             padding: r.padding(),
         })
@@ -602,7 +641,8 @@ impl HistoryRecord {
         w.u64(self.time)
             .u32(self.kind.0)
             .u32(self.user_id)
-            .bytes(&self.ignored_10)
+            .u32(self.error_code)
+            .bytes(&self.ignored_14)
             .u16(len_u16(&path, "path")?)
             .u8(self.ignored_44)
             .u8(self.class_index)
@@ -610,12 +650,15 @@ impl HistoryRecord {
             .u8(len_u8(&self.nick, what)?)
             .u8(len_u8(&self.login, what)?)
             .u8(len_u8(&self.detail, what)?)
-            .bytes(&self.ignored_4a)
+            .u8(len_u8(&self.ignored_4a, what)?)
+            .u8(len_u8(&self.ignored_4b, what)?)
             .at(Self::HEADER_LEN)
             .bytes(&self.address)
             .bytes(&self.nick)
             .bytes(&self.login)
             .bytes(&self.detail)
+            .bytes(&self.ignored_4a)
+            .bytes(&self.ignored_4b)
             .bytes(&path)
             .bytes(&self.padding);
         Ok(())
@@ -625,7 +668,7 @@ impl HistoryRecord {
 /// 181 Server History Join (R).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HistoryList {
-    /// Bytes 0x00 to 0x03; 0 from the server.
+    /// Bytes 0x00 to 0x03; 0 from the server, and the client never reads them.
     pub ignored: [u8; 4],
     /// The records.
     pub records: Vec<HistoryRecord>,

@@ -151,6 +151,8 @@ fn user_info() {
     assert_eq!(info.nick, b"probe");
     assert_eq!(info.login, b"admin");
     assert_eq!(info.account_name, b"Administrator");
+    assert_eq!(info.class_name, b"Administrator");
+    assert_eq!(info.transfer_count, 0);
     assert_eq!(info.encode().unwrap(), wire);
 }
 
@@ -297,7 +299,7 @@ fn connection_monitor() {
     assert_eq!(me.user_id, 8);
     assert_eq!(me.nick, b"probe");
     assert_eq!(me.login, b"admin");
-    assert_eq!(me.account, b"Administrator");
+    assert_eq!(me.class_name, b"Administrator");
     assert_eq!(me.address, b"127.0.0.1:50984");
     // The server leaves the padding uninitialized; the codec keeps it.
     assert_eq!(me.padding, wire[wire.len() - 2..]);

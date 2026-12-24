@@ -245,7 +245,7 @@ async fn user_info_names_the_account_and_its_class() {
     assert_eq!(info.class_name, b"Guest");
     assert_eq!(info.transfer_count, 0);
     assert!(info.address.starts_with(b"127.0.0.1:"));
-    assert!(info.login_time <= info.time_18);
+    assert!(info.login_time <= info.now);
 
     let missing = boss
         .request(MessageType::GET_USER_INFO, &0xffff_u32.to_be_bytes())
@@ -281,7 +281,7 @@ async fn the_connection_monitor_lists_every_connection_while_open() {
                 "{} {} {} {}",
                 text(&c.nick),
                 text(&c.login),
-                text(&c.account),
+                text(&c.class_name),
                 c.class_index
             )
         })

@@ -55,7 +55,7 @@ pub enum ServerEvent {
     /// The server added a record to its history.
     Recorded {
         /// The record, as 183 Server History Added carries it.
-        record: HistoryRecord,
+        record: Box<HistoryRecord>,
     },
     /// A user sent 174 Shutdown Server; the server closes every connection 5 seconds later.
     ShuttingDown {

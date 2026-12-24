@@ -32,7 +32,10 @@ fn connection_monitor_with_a_transfer() {
         // The server leaves the padding uninitialized; the codec keeps it.
         assert_eq!(MonitoredConnection::encode_list(&list).unwrap(), *wire);
         for record in list.iter().filter(|r| r.transfer_id != 0) {
-            assert_eq!((record.value_38, record.state), (0x5000, 412));
+            assert_eq!(
+                (record.speed_limit, record.request_type),
+                (0x5000, MessageType::DOWNLOAD_FILE)
+            );
             transfers += 1;
         }
     }
@@ -60,8 +63,8 @@ fn connection_monitor_with_a_transfer() {
         u64::from(transfer.seconds_left),
         (transfer.bytes_total - transfer.bytes_done) / u64::from(transfer.rate)
     );
-    assert_eq!(transfer.value_38, 0x5000);
-    assert_eq!(transfer.state, 412);
+    assert_eq!(transfer.speed_limit, 0x5000);
+    assert_eq!(transfer.request_type, MessageType::DOWNLOAD_FILE);
 }
 
 #[test]

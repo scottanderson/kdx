@@ -28,21 +28,26 @@ Struct `DisconnectUser` (dynamic):<a id="sDisconnectUser"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `user_id` | The user to disconnect. |
-| 0x04 | 4 | `u8[4]` | `ignored_04` |  |
+| 0x04 | 4 | `u8[4]` | `ignored_04` | 0 as sent. |
 | 0x08 | 4 | `u32` | `ban_seconds` | At most 0x80000. 0 means no ban. |
-| 0x0c | 5 | `u8[5]` | `ignored_0c` |  |
+| 0x0c | 5 | `u8[5]` | `ignored_0c` | 0 as sent. |
 | 0x11 | 1 | `u8` | `options` | Bit 0: disconnect without a notice. |
-| 0x12 | 2 | `u8[2]` | `ignored_12` |  |
+| 0x12 | 2 | `u8[2]` | `ignored_12` | 0 as sent. |
 | 0x14 | 1 | `u8` | `message_len` |  |
-| 0x15 | 3 | `u8[3]` | `ignored_15` |  |
+| 0x15 | 3 | `u8[3]` | `ignored_15` | 0 as sent. |
 | 0x18 | `message_len` | `str` | `message` |  |
 
-If the user does not exist, the reply is [1 Status](status.md#m1) 0x1000c. If
-the target has Cannot Be Disconnected, the requester must have Override or the
-same login, else the reply is 0x10014. <!-- [S `FUN_0804c42c`] -->
+Client 1.620 writes 0 in the `ignored` bytes, and the server reads only
+`user_id`, `ban_seconds`, bit 0 of `options`, and the message.
+<!-- [S client `FUN_0804d2a0`, server `FUN_0804c42c`] -->
 
-A ban needs Ban Users, else the reply is 0x10014. The server cuts `ban_seconds`
-to 0x80000 and adds a deny rule to the end of the
+If the user does not exist, the reply is [1 Status](status.md#m1) 0x1000c. If
+the target has Cannot Be Disconnected (42), the requester must have Override (0)
+or the same login, else the reply is 0x10014. The server compares the two logins
+byte for byte. <!-- [S `FUN_0804c42c`, `FUN_080857c0`, `FUN_0807a558`] -->
+
+A ban needs Ban Users (43), else the reply is 0x10014. The server cuts
+`ban_seconds` to 0x80000 and adds a deny rule to the end of the
 [`AddressRule`](#sAddressRule) list of the settings: <!-- [S `FUN_0804c42c`,
 `FUN_08061274`] -->
 
@@ -61,12 +66,13 @@ once. <!-- [S `FUN_0804c42c`] -->
 
 The reply is a [1 Status](status.md#m1) success with value 0x96, except when
 the requester disconnects itself: then there is no reply. The history record is
-0x96, with the target's nick as its detail. <!-- [S `FUN_0804c42c`] -->
+[150 Disconnect User](#m150), with the target's nick as its detail. <!-- [S
+`FUN_0804c42c`] -->
 
 In `captures/linux-chat-admin.pcapng`, the GUI (user 2) disconnected itself with
 the message `test` and no ban. The [150 Disconnect User](#m150) at frame 159 is
 28 bytes. <!-- [O] --> `kdx_proto::msg::admin::DisconnectUser` re-encodes it
-byte for byte.
+byte for byte. No capture has a ban yet.
 
 ## <a id="m151"></a>151 Disconnect Message
 Initiator: Server.
@@ -79,20 +85,27 @@ Struct `DisconnectMessage` (dynamic):<a id="sDisconnectMessage"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 4 | `u32` | `user_id` |  |
+| 0x00 | 4 | `u32` | `user_id` | The user who sent the request. |
 | 0x04 | 8 | `u8[8]` | `ignored` | 0 as sent. |
 | 0x0c | 2 | `u16` | `flags` | 2: banned. 4: the server is shutting down or upgrading. |
-| 0x0e | 2 | `u16` | `value_0e` | Unknown. 0 in the lab. |
-| 0x10 | 2 | `u16` | `value_10` | Unknown. 0 in the lab. |
+| 0x0e | 4 | `u8[4]` | `ignored_0e` | 0 as sent. |
 | 0x12 | 1 | `u8` | `message_len` |  |
 | 0x13 | 1 | `u8` | `name_len` |  |
 | 0x14 | `message_len` | `str` | `message` |  |
-|  | `name_len` | `str` | `name` |  |
+|  | `name_len` | `str` | `name` | The sender's nick. |
+
+`user_id` and `name` are those of the user who sent [150 Disconnect
+User](#m150), [174 Shutdown Server](#m174), or [175 Upgrade Server
+Software](#m175). The server sets flag 2 for a ban and flag 4 for a shutdown or
+an upgrade, and no other flags. <!-- [S `FUN_0804c42c`, `FUN_08061598`,
+`FUN_0806172c`] --> Client 1.620 reads only flags 2 and 4, the message, and the
+name. It shows "(no message)" for an empty message.
+<!-- [S client `FUN_08052e60`] -->
 
 In the same capture, the [151 Disconnect Message](#m151) at frame 161 has user
 ID 2, flags 0, and the name `kdx-lab-linux`. <!-- [O] --> The sender was also
-the target, so the capture does not show which of them 0x00 names.
-`kdx_proto::msg::admin::DisconnectMessage` re-encodes it byte for byte.
+the target there. `kdx_proto::msg::admin::DisconnectMessage` re-encodes it byte
+for byte.
 
 ## <a id="m152"></a>152 Get User Info
 Initiator: Client. Privilege: Get User Info (40). <!-- [S `FUN_0804c8a8`; O] -->
@@ -122,41 +135,86 @@ request. The history record is 0x98, with the target's nick as its detail.
 ## <a id="m153"></a>153 User Info
 Initiator: Server. <!-- [S `FUN_0804c8a8`; O] -->
 
-This is the reply to [152 Get User Info](#m152), padded to a multiple of 4. It
-is 120 bytes when the prober asks about itself. Each string is cut to 0xff
-bytes. <!-- [S `FUN_0804c8a8`] -->
+This is the reply to [152 Get User Info](#m152). It is 120 bytes when the
+prober asks about itself. <!-- [O] --> Each string is cut to 0xff bytes. <!-- [S
+`FUN_0804c8a8`] -->
 
 Struct `UserInfo` (dynamic):<a id="sUserInfo"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `user_id` |  |
-| 0x04 | 4 | `u8[4]` | `ignored_04` |  |
+| 0x04 | 4 | `u8[4]` | `ignored_04` | 0 as sent. |
 | 0x08 | 8 | `u64` | `login_time` |  |
-| 0x10 | 8 | `u64` | `time_10` | Probably the user's last activity. <!-- [I] --> |
-| 0x18 | 8 | `u64` | `time_18` | The server's time when it answers. <!-- [S `FUN_0804c8a8`] --> |
-| 0x20 | 27 | `u8[27]` | `ignored_20` |  |
+| 0x10 | 8 | `u64` | `last_active` | As in [`MonitoredConnection`](monitoring.md#sMonitoredConnection). |
+| 0x18 | 8 | `u64` | `now` | The server's current time. |
+| 0x20 | 27 | `u8[27]` | `ignored_20` | 0 as sent. |
 | 0x3b | 1 | `u8` | `address_len` |  |
-| 0x3c | 1 | `u8` | `transfer_count` | The number of transfer records after the padding. <!-- [S `FUN_0804c8a8`] --> |
+| 0x3c | 1 | `u8` | `transfer_count` |  |
 | 0x3d | 1 | `u8` | `nick_len` |  |
 | 0x3e | 1 | `u8` | `info_len` |  |
 | 0x3f | 1 | `u8` | `account_name_len` |  |
 | 0x40 | 1 | `u8` | `login_len` |  |
 | 0x41 | 1 | `u8` | `class_name_len` |  |
-| 0x42 | 2 | `u8[2]` | `ignored_42` |  |
+| 0x42 | 1 | `u8` | `ignored_42_len` | 0 as sent. |
+| 0x43 | 1 | `u8` | `ignored_43_len` | 0 as sent. |
 | 0x44 | `address_len` | `str` | `address` |  |
 |  | `nick_len` | `str` | `nick` |  |
-|  | `info_len` | `str` | `info` | The info text of the user's [100 Set Identity](session.md#m100). <!-- [S `FUN_0804c8a8`] --> |
-|  | `account_name_len` | `str` | `account_name` | `Administrator`. <!-- [O] --> The name of the account with the user's login. <!-- [S `FUN_0804c8a8`] --> |
+|  | `info_len` | `str` | `info` | The info text of [100 Set Identity](session.md#m100). |
+|  | `account_name_len` | `str` | `account_name` | `Administrator` in the captures. <!-- [O] --> |
 |  | `login_len` | `str` | `login` |  |
-|  | `class_name_len` | `str` | `class_name` | `Administrator`. <!-- [O] --> The name of that account's class. <!-- [S `FUN_0804c8a8`] --> |
-|  | pad4 | `u8[]` | `padding` | Padding to a multiple of 4, then the transfer records. |
+|  | `class_name_len` | `str` | `class_name` | `Administrator` in the captures. <!-- [O] --> |
+|  | `ignored_42_len` | `str` | `ignored_42` |  |
+|  | `ignored_43_len` | `str` | `ignored_43` |  |
+|  | pad4 | `u8[]` | `padding` | Zeros. |
+|  | rest | [`UserTransfer`](#sUserTransfer)`[]` | `transfers` | `transfer_count` records. Rust `padding` holds them. |
 
-`account_name` and `class_name` are `?` if the server cannot find the account
-or the class. For a connection that has not logged in, `account_name`, `login`
-and `class_name` are all `(not logged in)`. Each transfer record is 0x28 bytes
-and a path, padded to a multiple of 4. <!-- [S `FUN_0804c8a8`] --> The fields of
-a transfer record are not described yet.
+The server zeroes the first 0x44 bytes, writes the fields and the strings, and
+pads them with zeros. <!-- [S `FUN_0804c8a8`] --> `account_name` is the name of
+the account whose login the user gave, and `class_name` is the name of that
+account's class. Each is `?` if there is none. Before the login ends, the
+login and both names are `(not logged in)`. <!-- [S `FUN_0804c8a8`] --> Both are `Administrator` in the two
+[153 User Info](#m153) messages on record (`captures/linux-chat-admin.pcapng`
+frame 124, `captures/probe.pcapng` frame 230), since the `admin` account and
+its class have the same name there. <!-- [O] -->
+
+Client 1.620 counts the lengths at 0x42 and 0x43 in the size of the header and
+strings, but shows only the address, account name, login, class name, and
+times. It skips the nick and the info text, and its window title probably takes
+the nick from its own user list. It does not read 0x04 to 0x07 or 0x20 to 0x3a.
+It shows 0x10 as a time and `(now − last_active) / 1000` as the idle time, or
+`-` if `last_active` is 0.
+<!-- [S client `FUN_08052fd4`] -->
+
+A record for each file transfer of the user follows the padding: each one whose
+request is [412 Download File](files.md#m412) or
+[415 Upload File](files.md#m415), or has ended. `transfer_count` gives their
+number. The server then writes a history record of kind
+[152 Get User Info](#m152) with the target's nick as its detail.
+<!-- [S `FUN_0804c8a8`] -->
+
+Struct `UserTransfer` (dynamic):<a id="sUserTransfer"></a>
+
+| Off | Size | Type | Field | Notes |
+|---|---|---|---|---|
+| 0x00 | 8 | `u64` | `bytes_done` | Less the bytes still in the send queue. |
+| 0x08 | 8 | `u64` | `bytes_total` |  |
+| 0x10 | 4 | `u8[4]` | `ignored_10` | 0 as sent. |
+| 0x14 | 4 | `u32` | `rate` | Bytes per second, as in [`MonitoredConnection`](monitoring.md#sMonitoredConnection). |
+| 0x18 | 4 | `u32` | `seconds_left` | The client shows none for 0xffffffff. |
+| 0x1c | 8 | `u8[8]` | `ignored_1c` | 0 as sent. |
+| 0x24 | 2 | `u16` | `path_len` |  |
+| 0x26 | 1 | `u8` | `ignored_26` | 0 as sent. |
+| 0x27 | 1 | `u8` | `kind` | 1: upload. 4: ended with data still queued. 0: other. |
+| 0x28 | `path_len` | [`FilePath`](../encodings.md#sFilePath) | `path` | The transferred file. |
+|  | pad4 | `u8[]` | `padding` | Uninitialized. |
+
+The server zeroes the first 0x28 bytes of each transfer record but not its
+padding. <!-- [S `FUN_0804c8a8`] --> For a transfer with an empty path, Client
+1.620 shows one of two texts, by bit 2 of `kind`.
+<!-- [S client `FUN_08052fd4`] --> No capture has a transfer record in
+[153 User Info](#m153). `kdx_proto::msg::UserInfo` keeps the transfer records
+in its `padding`, and re-encodes the two replies on record byte for byte.
 
 ## <a id="m154"></a>154 Send Broadcast Message
 Initiator: Client. Privilege: Broadcast (33).
@@ -180,16 +238,18 @@ Struct `SendBroadcast` (dynamic):<a id="sSendBroadcast"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 2 | `u16` | `value_0` | Unknown. 0 in the lab. |
-| 0x02 | 2 | `u16` | `value_2` | Copied to 0x0e of [155 Rcv Broadcast Message](#m155). |
-| 0x04 | rest | `str` | `text` |  |
+| 0x00 | 2 | `u8[2]` | `ignored_00` | 0 as sent. |
+| 0x02 | 2 | `u16` | `relayed` | 0 as sent. Copied to [155 Rcv Broadcast Message](#m155). |
+| 0x04 | rest | `str` | `text` | At least 1 byte. The server keeps at most 0x800. |
 
-Everyone receives [155 Rcv Broadcast Message](#m155). The server cuts the text
-to 0x800 bytes, and sends the sender no reply. A payload shorter than 5 bytes
-gets [1 Status](status.md#m1) 0x10002. <!-- [S `FUN_0804d1a8`] -->
-
-The GUI (user 2) sent `00 00 00 00` and `test broadcast` (frame 129). <!-- [O] -->
-`kdx_proto::msg::admin::SendBroadcast` re-encodes it.
+Client 1.620 writes 0 in the first 4 bytes and at most 0x1000 bytes of text.
+<!-- [S client `FUN_0804d56c`] --> The server needs at least 5 bytes, or it
+replies 0x10002. It does not read bytes 0x00 and 0x01, and copies `relayed` as
+it is. Everyone receives [155 Rcv Broadcast Message](#m155), and the server
+writes a history record of kind [154 Send Broadcast Message](#m154) without the
+text. There is no reply. <!-- [S `FUN_0804d1a8`] --> The GUI (user 2) sent `00 00 00 00` and
+`test broadcast` (frame 129). <!-- [O] --> `kdx_proto::msg::admin::SendBroadcast`
+re-encodes it.
 
 ## <a id="m155"></a>155 Rcv Broadcast Message
 Initiator: Server. Part of the [flood ban sequence](../sequences.md#flood-ban).
@@ -202,8 +262,12 @@ Struct `RcvBroadcast` (dynamic):<a id="sRcvBroadcast"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `user_id` | 0 for the server's own notices. |
 | 0x04 | 10 | `u8[10]` | `ignored` | 0 as sent. |
-| 0x0e | 2 | `u16` | `value_0e` | Copied from 0x02 of the request. |
+| 0x0e | 2 | `u16` | `relayed` | Copied from the request. |
 | 0x10 | rest | `str` | `text` |  |
+
+The server writes 0 at 0x04 to 0x0d. <!-- [S `FUN_0804d1a8`] --> Client 1.620
+reads only `user_id` and the text, and drops a payload of less than 0x11 bytes.
+<!-- [S client `FUN_0807e084`] -->
 
 For the [154 Send Broadcast Message](#m154) at frame 129, the peer (frame 130)
 and the sender (frame 132) both got user ID 2, 12 zero bytes, and the text. <!--
@@ -522,6 +586,13 @@ Struct `ShutdownServer` (dynamic):<a id="sShutdownServer"></a>
 | 0x02 | 2 | `u8[2]` | `ignored_02` | 0 as sent. |
 | 0x04 | rest | `str` | `message` | No length byte. At most 0xff bytes. |
 
+Client 1.620 writes 0 at 0x00 and 0x02 to 0x03, and mode 4, 2, or 1.
+<!-- [S client `FUN_0808dfec`] --> The server reads neither. It keeps the whole
+mode byte, but reads only bits 1 and 2, and whether the byte is 0: while it is
+not, the server exits at once when the last user disconnects, before the 5000
+ms end. Bits 3 to 7 have no effect. <!-- [S `FUN_08061598`, `FUN_0806155c`,
+`FUN_080528c8`] -->
+
 The server broadcasts [151 Disconnect Message](#m151) with flag 4, the
 requester's user ID and nick, and the message cut to 0xff bytes. It stops
 taking connections, writes history record 0xae, and exits after 5000 ms. There
@@ -592,11 +663,13 @@ sequenceDiagram
 No payload.
 
 The request is empty. <!-- [O `captures/linux-server-settings.pcapng` frames 32,
-88; O `captures/linux-chat-admin.pcapng` frame 134] -->
-
-The server writes record 0xb4 first, then adds the client, so the reply ends
-with that record. If the client has already joined, the reply is
-[1 Status](status.md#m1) 0x1000d. <!-- [S `FUN_08062674`] -->
+88; O `captures/linux-chat-admin.pcapng` frame 134] --> Client 1.620 sends no
+payload, and the server reads none. <!-- [S client `FUN_0806cadc`, server
+`FUN_08062674`] --> A client that has already joined gets [1
+Status](status.md#m1) 0x1000d. Else the server writes a history record of kind
+[180 Server History Join](#m180), then adds the client, so that record is the
+last one in its reply. <!-- [S `FUN_08062674`; O
+`captures/linux-chat-admin.pcapng` frame 135] -->
 
 The reply is [181 Server History Join (R)](#m181). While the client is joined,
 it receives [183 Server History Added](#m183) for each new record. A record's
@@ -615,21 +688,41 @@ Struct `HistoryRecord` (dynamic):<a id="sHistoryRecord"></a>
 | 0x00 | 8 | `u64` | `time` | Milliseconds. |
 | 0x08 | 4 | `u32` | `kind` | 0xbe ([190 Server Started](#m190)) comes first in each join reply. |
 | 0x0c | 4 | `u32` | `user_id` | 0 for Server Started. |
-| 0x10 | 50 | `u8[50]` | `ignored_10` | 0 in every capture. |
-| 0x42 | 2 | `u16` | `path_len` |  |
-| 0x44 | 1 | `u8` | `ignored_44` | 0 in every capture. |
-| 0x45 | 1 | `u8` | `class_index` | The user's class, or 0xff before the login. <!-- [S `FUN_08061d80`, `FUN_08052ad0`] --> 0 for the admin. <!-- [O] --> |
+| 0x10 | 4 | `u32` | `error_code` | 0 as sent. See below. |
+| 0x14 | 46 | `u8[46]` | `ignored_14` | 0 as sent. |
+| 0x42 | 2 | `u16` | `path_len` | At most 0x2000. |
+| 0x44 | 1 | `u8` | `ignored_44` | 0 as sent. |
+| 0x45 | 1 | `u8` | `class_index` | The user's account class, or 0xff before the login. <!-- [S `FUN_08061d80`, `FUN_08052ad0`] --> 0 in every capture. <!-- [O] --> |
 | 0x46 | 1 | `u8` | `address_len` |  |
 | 0x47 | 1 | `u8` | `nick_len` |  |
 | 0x48 | 1 | `u8` | `login_len` |  |
 | 0x49 | 1 | `u8` | `detail_len` |  |
-| 0x4a | 2 | `u8[2]` | `ignored_4a` | 0 in every capture. |
+| 0x4a | 1 | `u8` | `ignored_4a_len` | 0 as sent. |
+| 0x4b | 1 | `u8` | `ignored_4b_len` | 0 as sent. |
 | 0x4c | `address_len` | `str` | `address` |  |
 |  | `nick_len` | `str` | `nick` | The nick before the event. |
 |  | `login_len` | `str` | `login` |  |
-|  | `detail_len` | `str` | `detail` | Depends on the kind; see below. At most 0xff bytes. |
+|  | `detail_len` | `str` | `detail` | The new nick for [100 Set Identity](session.md#m100) (frame 197), or the chat name for [202 Join Chat](chat.md#m202) (frame 208). At most 0xff bytes. |
+|  | `ignored_4a_len` | `str` | `ignored_4a` |  |
+|  | `ignored_4b_len` | `str` | `ignored_4b` |  |
 |  | `path_len` | [`FilePath`](../encodings.md#sFilePath) | `path` |  |
 |  | pad4 | `u8[]` | `padding` |  |
+
+The server zeroes the first 0x4c bytes of each record and writes the fields and
+the strings, but not the padding. It writes 0 as `error_code` in every record.
+The user fields are those of the user that sent the request; for a transfer
+connection, they are those of its parent connection.
+<!-- [S `FUN_08061d80`] --> A record that the server writes for itself, such as
+[190 Server Started](#m190), has user ID 0 and empty strings.
+<!-- [S `FUN_080531f0`; O] -->
+
+Client 1.620 reads the time, the kind, `error_code`, and the strings. It shows
+`error_code` as the text of that error, or `0`. It counts the lengths at 0x4a
+and 0x4b in the size of the record, and reads the path after those two strings,
+but does not show them. It does not read 0x0c, 0x14 to 0x41, 0x44, or 0x45. If
+the detail is empty, it shows the last name of the path, and for
+[184 Login](#m184) without a path, the address. <!-- [S client `FUN_0806bf18`]
+-->
 
 The path is a [FilePath](../encodings.md#file-paths), as in the file messages.
 It is `speed.bin` for [412 Download File](files.md#m412) and [188 Finished File
@@ -642,10 +735,9 @@ for byte, with the unnamed bytes and the padding.
 ### When the server writes a record
 <!-- [S `FUN_08061d80`] -->
 
-A record holds the time, the kind, and the user's ID, class, address as
-`ip:port`, nick and login. The server keeps at most 0x32000 bytes of records.
-When a new record does not fit, it drops the oldest records until it has
-dropped at least 0x8000 bytes. <!-- [S `FUN_08061d80`] -->
+The server keeps at most 0x32000 bytes of records. When a new record does not
+fit, it drops the oldest records until it has dropped at least 0x8000 bytes.
+<!-- [S `FUN_08061d80`] -->
 
 For a request, the server writes the record after it sends the reply, so the
 requester gets the reply and then the [183 Server History Added](#m183). The
@@ -653,58 +745,27 @@ records of [180 Server History Join](#m180) and
 [182 Server History Leave](#m182) are the exceptions. <!-- [S; O
 `captures/linux-server-settings.pcapng` frames 36, 38] -->
 
-Many requests write a record whose kind is the request's type, with no detail.
-These write a detail: <!-- [S] -->
+[184 to 191](#m184) lists the kinds of record, with the detail and the path of
+each. Some of them have conditions: <!-- [S] -->
 
-- [100 Set Identity](session.md#m100) after the login: the new nick if the
-  user sent a nick and has Use Any Name, else none. The record has the old
-  nick. <!-- [S `FUN_0804b304`; O `captures/linux-server-settings.pcapng`
-  frame 197] -->
-- [150 Disconnect User](#m150) and [152 Get User Info](#m152): the target's
-  nick.
-- [200 Create Private Chat](chat.md#m200),
-  [201 Delete Chat](chat.md#m201),
-  [202 Join Chat](chat.md#m202),
-  [209 Set Chat Topic](chat.md#m209),
-  [211 Chat Invite](chat.md#m211),
-  [217 Create Chat](chat.md#m217),
-  [218 Get Chat](chat.md#m218) and
-  [220 Set Chat](chat.md#m220): the chat's name. So does
-  [204 Leave Chat](chat.md#m204) if the user was in the chat. <!-- [O
-  `captures/linux-server-settings.pcapng` frame 208] -->
-- [502 Get Account Class](accounts.md#m502) and
-  [504 Set Account Class](accounts.md#m504): the class's name.
-- [507 Create Account](accounts.md#m507),
-  [508 Delete Account](accounts.md#m508) and
-  [509 Get Account](accounts.md#m509): the login.
-- [511 Set Account](accounts.md#m511): the login before the change.
-- [600 Create Newsgroup](news.md#m600),
-  [601 Delete Newsgroup](news.md#m601),
-  [602 Get Newsgroup](news.md#m602),
-  [604 Set Newsgroup](news.md#m604),
-  [607 Get News Messages](news.md#m607) and
-  [611 Post News Message](news.md#m611): the newsgroup's name. So does
-  [612 Delete News Message](news.md#m612) when the group exists and the user
-  may use it. [607 Get News Messages](news.md#m607) writes no record if the
-  user may only post. <!-- [S `FUN_0805d2e8`] -->
-
-[609 Get News Message](news.md#m609) writes no record. The server writes the
-records of [184 to 191](#m184) at these times: <!-- [S] -->
-
-- [184 Login](#m184): after the reply to the first
-  [100 Set Identity](session.md#m100). <!-- [S `FUN_0804b304`] -->
-- [185 Disconnected](#m185): when the server removes a connection, with its
-  address as the detail.
-- [190 Server Started](#m190): when the server starts, with user ID 0 and no
-  user.
-- [191 Login Failed](#m191): in place of [185 Disconnected](#m185) for a
-  connection whose login failed.
+- [100 Set Identity](session.md#m100) has the new nick as its detail only if
+  the user sent a nick and has Use Any Name. The record has the old nick. <!--
+  [S `FUN_0804b304`; O `captures/linux-server-settings.pcapng` frame 197] -->
+- [204 Leave Chat](chat.md#m204) writes a record only if the user was in the
+  chat. <!-- [O `captures/linux-server-settings.pcapng` frame 208] -->
+- [511 Set Account](accounts.md#m511) has the login from before the change.
+- [607 Get News Messages](news.md#m607) writes no record if the user may only
+  post. <!-- [S `FUN_0805d2e8`] -->
+- [612 Delete News Message](news.md#m612) writes a record only when the group
+  exists and the user may use it.
+- [609 Get News Message](news.md#m609) writes no record.
 
 ## <a id="m181"></a>181 Server History Join (R)
-Initiator: Server.
+Initiator: Server. <!-- [S `FUN_08062674`] -->
 
 This is the reply to [180 Server History Join](#m180). It holds the buffered
-records, each padded to a multiple of 4.
+records, each padded to a multiple of 4. The server keeps at most 0x32000 bytes
+of records, and drops the old ones to make room. <!-- [S `FUN_08061d80`] -->
 
 Struct `HistoryList` (dynamic):<a id="sHistoryList"></a>
 
@@ -714,15 +775,21 @@ Struct `HistoryList` (dynamic):<a id="sHistoryList"></a>
 | 0x04 | 4 | `u32` | `records_count` |  |
 | 0x08 | `records_count` | [`HistoryRecord`](#sHistoryRecord)`[]` | `records` | Each is padded to a multiple of 4. |
 
+Client 1.620 skips the first 8 bytes and reads records up to the end of the
+payload, so it uses neither `ignored` nor the count.
+<!-- [S client `FUN_0806cbb4`] -->
+
 ## <a id="m182"></a>182 Server History Leave
-Initiator: Client. No privilege. <!-- [S `FUN_080627f8`] -->
+Initiator: Client. <!-- [S `FUN_080627f8`] -->
 
 No payload.
 
 The request is empty. <!-- [O `captures/linux-chat-admin.pcapng` frame 137] -->
-The client leaves the history that it joined with [180 Server History
-Join](#m180). If the client had joined, the server writes record 0xb6 after it
-removes the client. There is no reply. <!-- [S `FUN_080627f8`] -->
+Client 1.620 sends no payload, and the server reads none and checks no
+privilege. <!-- [S client `FUN_0806cb30`, server `FUN_080627f8`] --> The client
+leaves the history that it joined with [180 Server History Join](#m180). If it
+had joined, the server then writes a history record of kind [182 Server History
+Leave](#m182). There is no reply. <!-- [S `FUN_080627f8`] -->
 
 ## <a id="m183"></a>183 Server History Added
 Initiator: Server. <!-- [S `FUN_08061d80`] -->
@@ -746,9 +813,74 @@ Upload](#m187), [188 Finished File Download](#m188), [189 Finished File
 Upload](#m189), [190 Server Started](#m190), and [191 Login Failed](#m191). The
 record layout is under [180 Server History Join](#m180).
 
-The four file kinds carry the file's path, and name the user of the transfer
-connection's parent. A download or upload that ends writes [188 Finished File
-Download](#m188) or [189 Finished File Upload](#m189). If its transfer
-connection closes first, the record is [186 Abort File Download](#m186) or
-[187 Abort File Upload](#m187). <!-- [S `FUN_080512b4`, `FUN_08051dec`,
-`FUN_0804a930`; O `captures/linux-server-settings.pcapng` frame 190] -->
+The server writes these records: <!-- [S `FUN_0804a930`, `FUN_0804b304`,
+`FUN_080512b4`, `FUN_08051dec`, `FUN_080531f0`; O] -->
+
+- [184 Login](#m184) at the user's first [100 Set Identity](session.md#m100).
+- [185 Disconnected](#m185) when a connection closes, with its address as the
+  detail. The kind is [191 Login Failed](#m191) instead if bit 3 of the
+  connection's state is set, probably when the login failed.
+- [186 Abort File Download](#m186) and [187 Abort File Upload](#m187) when a
+  transfer connection closes during its transfer, with the file as the path.
+  A View Display connection gets
+  [901 Close View Display](view-display.md#m901) instead.
+- [188 Finished File Download](#m188) and [189 Finished File Upload](#m189) when
+  a transfer ends, with the file as the path.
+- The four file kinds name the user of the transfer connection's parent.
+- [190 Server Started](#m190) when the server starts. Its detail is empty in
+  every capture.
+
+The server also writes a record for many requests, with the request's type as
+the kind. It writes it after the request succeeds, unless the row says
+otherwise. These are all the kinds that Server 1.620 writes:
+<!-- [S `FUN_08061d80`] -->
+
+| Kinds | Detail | Path |
+|---|---|---|
+| [100 Set Identity](session.md#m100), after the login | The new nick, if one was sent with Use Any Name | |
+| [140 Open Connection Monitor](monitoring.md#m140)<br>[141 Close Connection Monitor](monitoring.md#m141) | | |
+| [150 Disconnect User](#m150)<br>[152 Get User Info](#m152) | The target's nick | |
+| [154 Send Broadcast Message](#m154)<br>[170 Get Server Settings](#m170)<br>[172 Set Server Settings](#m172) | | |
+| [174 Shutdown Server](#m174)<br>[175 Upgrade Server Software](#m175) | | |
+| [180 Server History Join](#m180), before the join<br>[182 Server History Leave](#m182) | | |
+| [200 Create Private Chat](chat.md#m200)<br>[201 Delete Chat](chat.md#m201)<br>[202 Join Chat](chat.md#m202) | The chat's name | |
+| [204 Leave Chat](chat.md#m204)<br>[209 Set Chat Topic](chat.md#m209)<br>[211 Chat Invite](chat.md#m211) | The chat's name | |
+| [217 Create Chat](chat.md#m217)<br>[218 Get Chat](chat.md#m218)<br>[220 Set Chat](chat.md#m220) | The chat's name | |
+| [214 Get Chat List](chat.md#m214) | | |
+| [400 Get File List](files.md#m400) | | The folder; the root for the list of volumes |
+| [402 Create Folder](files.md#m402) | The new folder's name | Probably the parent folder |
+| [403 Create Alias](files.md#m403)<br>[407 Move File/Folder](files.md#m407)<br>[421 Empty Trash](files.md#m421) | | |
+| [405 Move To Trash](files.md#m405), one record for each item | The item's name | |
+| [409 Get File/Folder Info](files.md#m409)<br>[411 Set File/Folder Info](files.md#m411) | | The file |
+| [412 Download File](files.md#m412)<br>[415 Upload File](files.md#m415)<br>[420 Launch File](files.md#m420) | | The file |
+| [423 Set Volume Info](files.md#m423) | | The volume, as a path with one name |
+| [450 Generate Catalog](files.md#m450) | | |
+| [452 File Search](files.md#m452), with or without a match | The query | |
+| [502 Get Account Class](accounts.md#m502)<br>[504 Set Account Class](accounts.md#m504) | The class's name | |
+| [507 Create Account](accounts.md#m507)<br>[508 Delete Account](accounts.md#m508) | The account's login | |
+| [509 Get Account](accounts.md#m509)<br>[511 Set Account](accounts.md#m511) | The account's login | |
+| [505 Get Account Class List](accounts.md#m505)<br>[512 Get Account List](accounts.md#m512)<br>[550 Change Own Password](accounts.md#m550) | | |
+| [600 Create Newsgroup](news.md#m600)<br>[601 Delete Newsgroup](news.md#m601)<br>[602 Get Newsgroup](news.md#m602) | The newsgroup's name | |
+| [604 Set Newsgroup](news.md#m604)<br>[607 Get News Messages](news.md#m607) | The newsgroup's name | |
+| [611 Post News Message](news.md#m611)<br>[612 Delete News Message](news.md#m612) | The newsgroup's name | |
+| [605 Get Newsgroup List](news.md#m605) | | |
+| [802 Get Process List](processes.md#m802)<br>[804 Exit/Terminate Process](processes.md#m804) | | |
+| [900 Open View Display](view-display.md#m900) | | |
+| [1100 Create Folder Access](folder-access.md#m1100)<br>[1101 Delete Folder Access](folder-access.md#m1101) | The entry's name | |
+| [1103 Get Folder Access](folder-access.md#m1103)<br>[1105 Set Folder Access](folder-access.md#m1105) | The entry's name | |
+| [1106 Get Folder Access List](folder-access.md#m1106) | | |
+
+For [400 Get File List](files.md#m400) of a folder,
+[409 Get File/Folder Info](files.md#m409), and
+[420 Launch File](files.md#m420), the path is the request's own path. Other
+types, such as [404 Delete File/Folder](files.md#m404) and
+[406 Rename File/Folder](files.md#m406), write no record. The captures show
+[100 Set Identity](session.md#m100), [152 Get User Info](#m152),
+[154 Send Broadcast Message](#m154), [170 Get Server Settings](#m170),
+[172 Set Server Settings](#m172), [180 Server History Join](#m180),
+[200 Create Private Chat](chat.md#m200), [202 Join Chat](chat.md#m202),
+[209 Set Chat Topic](chat.md#m209), [211 Chat Invite](chat.md#m211),
+[214 Get Chat List](chat.md#m214), [400 Get File List](files.md#m400), and
+[412 Download File](files.md#m412) as this table says.
+<!-- [O `captures/linux-chat-admin.pcapng` frame 135; O
+`captures/linux-server-settings.pcapng` frames 33, 89] -->

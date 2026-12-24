@@ -789,17 +789,17 @@ fn summary(kind: MessageType, payload: &[u8]) -> Result<Option<String>> {
         MessageType::SEND_BROADCAST_MESSAGE => {
             let broadcast = SendBroadcast::decode(payload)?;
             format!(
-                "value {:#x} text {}",
-                broadcast.value_2,
+                "relayed {:#x} text {}",
+                broadcast.relayed,
                 quoted(&broadcast.text)
             )
         }
         MessageType::RCV_BROADCAST_MESSAGE => {
             let broadcast = RcvBroadcast::decode(payload)?;
             format!(
-                "from user {} value {:#x} text {}",
+                "from user {} relayed {:#x} text {}",
                 broadcast.user_id,
-                broadcast.value_0e,
+                broadcast.relayed,
                 quoted(&broadcast.text)
             )
         }
@@ -1151,14 +1151,14 @@ fn summary(kind: MessageType, payload: &[u8]) -> Result<Option<String>> {
                     quoted(&c.address)
                 ),
                 id => format!(
-                    "transfer {id} of user {} {}: {}/{} bytes at {} B/s, {} s left, state {:#x}",
+                    "transfer {id} of user {} {}: {}/{} bytes at {} B/s, {} s left, request {}",
                     c.user_id,
                     path(&c.path),
                     c.bytes_done,
                     c.bytes_total,
                     c.rate,
                     c.seconds_left,
-                    c.state
+                    c.request_type
                 ),
             })
             .collect::<Vec<_>>()

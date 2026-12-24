@@ -26,7 +26,7 @@ Chat](messages/chat.md#m213) in the step after login. <!-- [S `FUN_0804b114`]
 
 | Bit | Privilege | Tested in |
 |---:|---|---|
-| 0 | Override | [202 Join Chat](messages/chat.md#m202)<br>[207 Send Chat Text](messages/chat.md#m207)<br>[209 Set Chat Topic](messages/chat.md#m209)<br>[400 Get File List](messages/files.md#m400)<br>[508 Delete Account](messages/accounts.md#m508)<br>[511 Set Account](messages/accounts.md#m511)<br>[607 Get News Messages](messages/news.md#m607)<br>[609 Get News Message](messages/news.md#m609)<br>[611 Post News Message](messages/news.md#m611)<br>[612 Delete News Message](messages/news.md#m612) |
+| 0 | Override | [150 Disconnect User](messages/administration.md#m150) (target with bit 42)<br>[202 Join Chat](messages/chat.md#m202)<br>[207 Send Chat Text](messages/chat.md#m207)<br>[209 Set Chat Topic](messages/chat.md#m209)<br>[400 Get File List](messages/files.md#m400)<br>[508 Delete Account](messages/accounts.md#m508)<br>[511 Set Account](messages/accounts.md#m511)<br>[607 Get News Messages](messages/news.md#m607)<br>[609 Get News Message](messages/news.md#m609)<br>[611 Post News Message](messages/news.md#m611)<br>[612 Delete News Message](messages/news.md#m612) |
 | 3 | Color Overrides Class | the account lookup at login <!-- [S `FUN_08054900`] --> |
 | 4 | Can Login | set in all lab classes |
 | 10 | Download | [412 Download File](messages/files.md#m412) |
@@ -41,7 +41,7 @@ Chat](messages/chat.md#m213) in the step after login. <!-- [S `FUN_0804b114`]
 | 23 | Has Custom Base Folder | |
 | 24 | See All Bases | |
 | 25 | Allow Simultaneous Downloads | [412 Download File](messages/files.md#m412) (large files) |
-| 26 | Ignore Speed Limits | |
+| 26 | Ignore Speed Limits | [412 Download File](messages/files.md#m412) <!-- [S `FUN_08052440`] --> |
 | 27 | View Folder Access | [505 Get Account Class List](messages/accounts.md#m505)<br>[1103 Get Folder Access](messages/folder-access.md#m1103)<br>[1106 Get Folder Access List](messages/folder-access.md#m1106) |
 | 28 | Modify Folder Access | [402 Create Folder](messages/files.md#m402)<br>[403 Create Alias](messages/files.md#m403)<br>[411 Set File/Folder Info](messages/files.md#m411)<br>[1100 Create Folder Access](messages/folder-access.md#m1100)<br>[1101 Delete Folder Access](messages/folder-access.md#m1101)<br>[1105 Set Folder Access](messages/folder-access.md#m1105) |
 | 30 | Join Chat | [202 Join Chat](messages/chat.md#m202)<br>[213 Must Join Chat](messages/chat.md#m213)<br>[214 Get Chat List](messages/chat.md#m214) |

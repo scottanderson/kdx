@@ -62,12 +62,12 @@ pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
         records.push(MonitoredConnection {
             user_id: user.user_id,
             login_time: time::kdx_time(user.connected),
-            time_10: time::kdx_time(user.active),
-            time_18: now,
+            last_active: time::kdx_time(user.active),
+            now,
             class_index: user.class_index,
             nick: short(&user.record.nick),
             login: short(&login),
-            account: short(&class_name),
+            class_name: short(&class_name),
             address: short(user.address.to_string().as_bytes()),
             ..MonitoredConnection::default()
         });
@@ -185,8 +185,8 @@ pub(super) async fn user_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let info = UserInfo {
         user_id: user.user_id,
         login_time: time::kdx_time(user.connected),
-        time_10: time::kdx_time(user.active),
-        time_18: time::now(),
+        last_active: time::kdx_time(user.active),
+        now: time::now(),
         address: short(user.address.to_string().as_bytes()),
         nick: short(&user.record.nick),
         info: short(&user.record.info),

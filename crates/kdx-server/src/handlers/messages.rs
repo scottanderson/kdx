@@ -37,7 +37,7 @@ pub(super) fn broadcast(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     sent.text.truncate(SendBroadcast::MAX_TEXT_LEN);
     let notice = RcvBroadcast {
         user_id: ctx.user_id,
-        value_0e: sent.value_2,
+        relayed: sent.relayed,
         text: sent.text,
         ..RcvBroadcast::default()
     };

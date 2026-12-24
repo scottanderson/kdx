@@ -744,10 +744,10 @@ impl SharedState {
             time: crate::time::now(),
             kind,
             user_id: user.user_id,
-            ignored_10: [0; 0x32],
+            error_code: 0,
+            ignored_14: [0; 0x2e],
             ignored_44: 0,
             class_index: user.class_index,
-            ignored_4a: [0; 2],
             address: if user.user_id == 0 {
                 Vec::new()
             } else {
@@ -756,6 +756,8 @@ impl SharedState {
             nick: user.record.nick.clone(),
             login: user.login.clone(),
             detail: detail[..detail.len().min(0xff)].to_vec(),
+            ignored_4a: Vec::new(),
+            ignored_4b: Vec::new(),
             path,
             padding: Vec::new(),
         };
@@ -773,7 +775,9 @@ impl SharedState {
             }
         }
         drop(inner);
-        self.emit(ServerEvent::Recorded { record });
+        self.emit(ServerEvent::Recorded {
+            record: Box::new(record),
+        });
     }
 
     /// Gives a user the nick `wanted`, made unique; see [`Inner::unique_nick`].

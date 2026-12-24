@@ -7,7 +7,7 @@ use kdx_proto::msg::admin::{
     Account, AccountClass, AccountClassIndex, AccountListEntry, AccountLogin, ChangeOwnPassword,
     DisconnectMessage, DisconnectUser, ExtraServerInfo, FolderAccess, FolderAccessItem,
     FolderAccessName, GetFolderAccessList, HistoryList, HistoryRecord, MonitoredConnection,
-    Process, ProcessList, RcvBroadcast, ShutdownServer,
+    Process, ProcessList, RcvBroadcast, SendBroadcast, ShutdownServer,
 };
 use kdx_proto::msg::chat::{
     ChatInvitation, ChatInvite, ChatListEntry, ChatRecord, ChatText, ChatTopicChanged,
@@ -230,12 +230,9 @@ fn nonzero_gaps_round_trip() {
     }
     .encode()
     .unwrap();
-    gaps(
-        "153",
-        wire,
-        &[4..8, 0x20..0x3b, 0x42..0x44, 0x45..0x48],
-        |p| UserInfo::decode(p).unwrap().encode().unwrap(),
-    );
+    gaps("153", wire, &[4..8, 0x20..0x3b, 0x45..0x48], |p| {
+        UserInfo::decode(p).unwrap().encode().unwrap()
+    });
     let wire = PrivateMessage {
         text: a(),
         ..PrivateMessage::default()
@@ -300,8 +297,14 @@ fn nonzero_gaps_round_trip() {
     gaps(
         "151",
         DisconnectMessage::default().encode().unwrap(),
-        &[4..0x0c],
+        &[4..0x0c, 0x0e..0x12],
         |p| DisconnectMessage::decode(p).unwrap().encode().unwrap(),
+    );
+    gaps(
+        "154",
+        SendBroadcast::default().encode().unwrap(),
+        &[0..2],
+        |p| SendBroadcast::decode(p).unwrap().encode().unwrap(),
     );
     gaps("155", RcvBroadcast::default().encode(), &[4..0x0e], |p| {
         RcvBroadcast::decode(p).unwrap().encode()
@@ -316,18 +319,20 @@ fn nonzero_gaps_round_trip() {
         time: 0,
         kind: MessageType(184),
         user_id: 0,
-        ignored_10: [0; 0x32],
+        error_code: 0,
+        ignored_14: [0; 0x2e],
         ignored_44: 0,
         class_index: 0,
-        ignored_4a: [0; 2],
         address: a(),
         nick: Vec::new(),
         login: Vec::new(),
         detail: Vec::new(),
+        ignored_4a: Vec::new(),
+        ignored_4b: Vec::new(),
         path: FilePath::default(),
         padding: Vec::new(),
     };
-    let record_gaps = [0x10..0x42, 0x44..0x46, 0x4a..0x4c, 0x4d..0x50];
+    let record_gaps = [0x14..0x42, 0x44..0x45, 0x4d..0x50];
     gaps("183", record.encode_added().unwrap(), &record_gaps, |p| {
         HistoryRecord::decode_added(p)
             .unwrap()
@@ -349,14 +354,9 @@ fn nonzero_gaps_round_trip() {
         ..Default::default()
     }])
     .unwrap();
-    gaps(
-        "143",
-        wire,
-        &[0x40..0x42, 0x43..0x60, 0x64..0x66, 0x69..0x6c],
-        |p| {
-            MonitoredConnection::encode_list(&MonitoredConnection::decode_list(p).unwrap()).unwrap()
-        },
-    );
+    gaps("143", wire, &[0x40..0x42, 0x43..0x60, 0x69..0x6c], |p| {
+        MonitoredConnection::encode_list(&MonitoredConnection::decode_list(p).unwrap()).unwrap()
+    });
     let class = AccountClass {
         name: a(),
         ..AccountClass::default()
