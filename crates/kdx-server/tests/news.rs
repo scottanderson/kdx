@@ -218,7 +218,8 @@ async fn classes_decide_who_reads_and_posts() {
             .unwrap();
     assert_eq!(
         (posted.group_id, posted.message_id, posted.message_count),
-        (3, 1, 1)
+        (3, 2, 1),
+        "a new group's first post gets ID 2"
     );
 
     let general = member.news(GENERAL_NEWS).await.unwrap();
@@ -227,7 +228,7 @@ async fn classes_decide_who_reads_and_posts() {
         general.messages[0].login.is_empty(),
         "no See Logins In News"
     );
-    let message = boss.news_message(3, 1).await.unwrap();
+    let message = boss.news_message(3, 2).await.unwrap();
     assert_eq!(message.login, b"member");
     assert_eq!(message.poster, b"member");
     let err = boss.news_message(3, 7).await.unwrap_err();

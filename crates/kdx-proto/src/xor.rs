@@ -3,10 +3,9 @@
 /// The stream works on whole big-endian words, so trailing bytes past the last
 /// full word are left unchanged.
 pub(crate) fn xor_stream(mut key: u32, data: &mut [u8]) -> u32 {
-    for word in data.chunks_exact_mut(4) {
+    for word in data.as_chunks_mut::<4>().0 {
         key = (key << 1).wrapping_add(0x4878);
-        let value = u32::from_be_bytes([word[0], word[1], word[2], word[3]]) ^ key;
-        word.copy_from_slice(&value.to_be_bytes());
+        *word = (u32::from_be_bytes(*word) ^ key).to_be_bytes();
     }
     key
 }

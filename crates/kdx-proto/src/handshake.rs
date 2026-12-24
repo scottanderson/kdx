@@ -8,7 +8,8 @@ use twofish::Twofish;
 
 use crate::account::AccountKey;
 use crate::challenge::RESPONSE_LEN;
-use crate::session::block_mut;
+use crate::msg::DecodeError;
+use crate::wire::{pad4, Reader, Writer};
 use crate::xor::xor_stream;
 
 /// The protocol of every hello.
@@ -99,24 +100,36 @@ impl Hello {
     /// Decodes a hello, returning it and the number of bytes used.
     pub fn decode(buf: &[u8]) -> Result<(Self, usize), HandshakeError> {
         let len = Self::peek_len(buf)?;
-        if buf.len() < len {
-            return Err(HandshakeError::Incomplete(len));
-        }
-        let mut body = buf[4..len].to_vec();
-        xor_stream(be32(buf, 0), &mut body);
-        let version = body[8];
-        let skip = usize::from(body[10]) + usize::from(be16(&body, 0x10));
-        let name_start = Self::HEADER_LEN - 4 + skip;
-        let name = body[name_start..name_start + usize::from(body[11])].to_vec();
-        let hello = Self {
-            sub_protocol: body[4..8].try_into().unwrap(),
-            version,
-            sub_version: body[9],
-            challenge: be16(&body, 0x12),
-            nonce: body[0x14..0x20].try_into().unwrap(),
-            name,
-        };
+        let mut wire = buf
+            .get(..len)
+            .ok_or(HandshakeError::Incomplete(len))?
+            .to_vec();
+        unmask(&mut wire);
+        let hello =
+            Self::read(&mut Reader::new(&wire)).map_err(|_| HandshakeError::Incomplete(len))?;
         Ok((hello, len))
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        r.skip(8)?;
+        let sub_protocol = r.array()?;
+        let version = r.u8()?;
+        let sub_version = r.u8()?;
+        let pad = r.u8()?;
+        let name_len = r.u8()?;
+        let ext = r.at(0x10).skip(4)?.u16()?;
+        let challenge = r.u16()?;
+        let nonce = r.array()?;
+        r.at(Self::HEADER_LEN)
+            .skip(usize::from(pad).saturating_add(usize::from(ext)))?;
+        Ok(Self {
+            sub_protocol,
+            version,
+            sub_version,
+            challenge,
+            nonce,
+            name: r.vec(usize::from(name_len))?,
+        })
     }
 
     /// Encodes the hello with the given XOR key.
@@ -124,30 +137,34 @@ impl Hello {
         if self.name.len() > MAX_NAME_LEN {
             return Err(HandshakeError::NameTooLong(self.name.len()));
         }
-        let len = (Self::HEADER_LEN + self.name.len() + 3) & !3;
-        let mut out = Vec::with_capacity(len);
-        out.extend_from_slice(&key.to_be_bytes());
-        out.extend_from_slice(&PROTOCOL_TXP);
-        out.extend_from_slice(&self.sub_protocol);
-        out.extend_from_slice(&[self.version, self.sub_version, 0, self.name.len() as u8]);
-        out.extend_from_slice(&[0; 6]);
-        out.extend_from_slice(&self.challenge.to_be_bytes());
-        out.extend_from_slice(&self.nonce);
-        out.extend_from_slice(&self.name);
-        out.resize(len, 0);
-        xor_stream(key, &mut out[4..]);
+        let mut out = Writer::with_capacity(pad4(Self::HEADER_LEN.saturating_add(self.name.len())))
+            .u32(key)
+            .bytes(&PROTOCOL_TXP)
+            .bytes(&self.sub_protocol)
+            .u8(self.version)
+            .u8(self.sub_version)
+            .u8(0)
+            .u8(self.name.len() as u8)
+            .zeros(6)
+            .u16(self.challenge)
+            .bytes(&self.nonce)
+            .at(Self::HEADER_LEN)
+            .bytes(&self.name)
+            .pad4()
+            .finish();
+        unmask(&mut out);
         Ok(out)
     }
 
     /// Decrypts and checks the first [`Self::HEADER_LEN`] bytes.
     fn header(buf: &[u8]) -> Result<[u8; Self::HEADER_LEN], HandshakeError> {
-        let mut header: [u8; Self::HEADER_LEN] = buf
-            .get(..Self::HEADER_LEN)
-            .ok_or(HandshakeError::Incomplete(Self::HEADER_LEN))?
-            .try_into()
-            .unwrap();
-        xor_stream(be32(&header, 0), &mut header[4..]);
-        let protocol: [u8; 4] = header[4..8].try_into().unwrap();
+        let (header, _) = buf
+            .split_first_chunk::<{ Self::HEADER_LEN }>()
+            .ok_or(HandshakeError::Incomplete(Self::HEADER_LEN))?;
+        let mut header = *header;
+        unmask(&mut header);
+        let [_, _, _, _, p0, p1, p2, p3, ..] = header;
+        let protocol = [p0, p1, p2, p3];
         if protocol != PROTOCOL_TXP {
             return Err(HandshakeError::UnknownProtocol(protocol));
         }
@@ -161,8 +178,13 @@ impl Hello {
     fn total_len(header: &[u8; Self::HEADER_LEN]) -> usize {
         let name_len = usize::from(header[0x0f]);
         let pad = usize::from(header[0x0e]);
-        let ext = usize::from(be16(header, 0x14));
-        (name_len + pad + ext + 0x27) & !3
+        let ext = usize::from(u16::from_be_bytes([header[0x14], header[0x15]]));
+        pad4(
+            name_len
+                .saturating_add(pad)
+                .saturating_add(ext)
+                .saturating_add(Self::HEADER_LEN),
+        )
     }
 }
 
@@ -235,11 +257,10 @@ impl Proof {
 
     /// Builds the proof that rejects a peer's hello.
     pub fn new_error(peer_nonce: &[u8; NONCE_LEN], status: Status) -> Self {
-        let word = u32::from_le_bytes(peer_nonce[4..8].try_into().unwrap()) ^ 0x201f_7790;
-        let mut auth = [0; 20];
-        auth[..4].copy_from_slice(&word.to_be_bytes());
+        let [_, _, _, _, n0, n1, n2, n3, ..] = *peer_nonce;
+        let word = u32::from_le_bytes([n0, n1, n2, n3]) ^ 0x201f_7790;
         Self {
-            auth,
+            auth: Writer::new().u32(word).zeros(16).finish_array(),
             response: [0; RESPONSE_LEN],
             status,
         }
@@ -247,26 +268,29 @@ impl Proof {
 
     /// Decodes a proof.
     pub fn decode(buf: &[u8]) -> Result<Self, HandshakeError> {
-        let mut wire: [u8; Self::LEN] = buf
-            .get(..Self::LEN)
-            .ok_or(HandshakeError::Incomplete(Self::LEN))?
-            .try_into()
-            .unwrap();
-        xor_stream(be32(&wire, 0), &mut wire[4..]);
+        let (wire, _) = buf
+            .split_first_chunk::<{ Self::LEN }>()
+            .ok_or(HandshakeError::Incomplete(Self::LEN))?;
+        let mut wire = *wire;
+        unmask(&mut wire);
+        let mut r = Reader::new(&wire);
+        let short = |_| HandshakeError::Incomplete(Self::LEN);
         Ok(Self {
-            auth: wire[..20].try_into().unwrap(),
-            response: wire[20..40].try_into().unwrap(),
-            status: Status::from_byte(wire[40]),
+            auth: r.array().map_err(short)?,
+            response: r.array().map_err(short)?,
+            status: Status::from_byte(r.u8().map_err(short)?),
         })
     }
 
     /// Encodes the proof.
     pub fn encode(&self) -> [u8; Self::LEN] {
-        let mut wire = [0; Self::LEN];
-        wire[..20].copy_from_slice(&self.auth);
-        wire[20..40].copy_from_slice(&self.response);
-        wire[40] = self.status.to_byte();
-        xor_stream(be32(&wire, 0), &mut wire[4..]);
+        let mut wire = Writer::with_capacity(Self::LEN)
+            .bytes(&self.auth)
+            .bytes(&self.response)
+            .u8(self.status.to_byte())
+            .zeros_to(Self::LEN)
+            .finish_array();
+        unmask(&mut wire);
         wire
     }
 
@@ -303,17 +327,17 @@ pub fn compute_auth(key: &AccountKey, peer_nonce: &[u8; NONCE_LEN]) -> [u8; 20] 
         sha.update(part);
     }
     let mut auth: [u8; 20] = sha.finalize().into();
-    let cipher = Twofish::new_from_slice(&key.0).expect("32-byte key");
-    cipher.encrypt_block(block_mut(&mut auth[..16]));
+    if let Some(block) = auth.first_chunk_mut::<16>() {
+        Twofish::new(&key.0.into()).encrypt_block(block.into());
+    }
     auth
 }
 
-fn be32(buf: &[u8], at: usize) -> u32 {
-    u32::from_be_bytes(buf[at..at + 4].try_into().unwrap())
-}
-
-fn be16(buf: &[u8], at: usize) -> u16 {
-    u16::from_be_bytes(buf[at..at + 2].try_into().unwrap())
+/// Applies the XOR stream keyed by the first word to the bytes after it.
+fn unmask(wire: &mut [u8]) {
+    if let Some((key, body)) = wire.split_first_chunk_mut::<4>() {
+        xor_stream(u32::from_be_bytes(*key), body);
+    }
 }
 
 #[cfg(test)]
