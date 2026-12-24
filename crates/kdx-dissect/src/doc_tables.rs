@@ -1,6 +1,8 @@
 //! Checks that each [`fields!`](crate::fields) list prints the fields of its struct table in
 //! `docs/protocol/`, in the same order and under the same names.
 
+#![allow(clippy::arithmetic_side_effects)]
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

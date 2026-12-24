@@ -5,12 +5,28 @@
 //! account key from the candidate passwords, then decrypts every session message in
 //! capture order and prints the fields of its payload. A payload gets a hex dump only when
 //! no codec reproduces it.
+//!
+//! A malformed capture gives an error or a stopped connection, never a panic.
+
+#![warn(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
 
 mod fields;
 mod payload;
 
 #[cfg(test)]
 mod doc_tables;
+#[cfg(test)]
+mod no_panic;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -131,9 +147,12 @@ struct Stream {
 }
 
 impl Stream {
+    /// The frame that carried the byte at `offset`, or 0 for an empty stream.
     fn frame_at(&self, offset: usize) -> usize {
         let i = self.frames.partition_point(|&(start, _)| start <= offset);
-        self.frames[i.saturating_sub(1)].1
+        self.frames
+            .get(i.saturating_sub(1))
+            .map_or(0, |&(_, frame)| frame)
     }
 
     /// The first frame of the stream, if it carried any bytes.
@@ -162,56 +181,36 @@ fn main() -> Result<()> {
     let frames = read_frames(&args.capture)?;
 
     let ports = &args.ports;
-    let mut connections: BTreeMap<(SocketAddr, SocketAddr), [Flow; 2]> = BTreeMap::new();
-    let mut registrations = 0;
+    let mut registered = false;
     let mut inventory: Vec<(usize, usize, String)> = Vec::new();
     for frame in &frames {
-        let (src, dst, tcp) = match parse_transport(frame) {
-            Some((src, dst, Transport::Udp(payload))) if dst.port() == ports.tracker_port => {
-                registrations += 1;
-                if args.inventory {
-                    inventory.push((
-                        frame.number,
-                        0,
-                        format!("{}  C->T  {src} -> {dst}  UDP registration", frame.number),
-                    ));
-                } else {
-                    print!("{}", registration(frame.number, src, dst, &payload));
-                }
+        if let Some((src, dst, Transport::Udp(payload))) = parse_transport(frame) {
+            if dst.port() != ports.tracker_port {
                 continue;
             }
-            Some((src, dst, Transport::Tcp(tcp))) => (src, dst, tcp),
-            _ => continue,
-        };
-        let (key, dir) = if ports.contains(dst.port()) {
-            ((src, dst), Dir::ClientToServer)
-        } else if ports.contains(src.port()) {
-            ((dst, src), Dir::ServerToClient)
-        } else {
-            continue;
-        };
-        let flow = &mut connections.entry(key).or_default()[dir as usize];
-        if tcp.syn {
-            flow.isn = Some(tcp.seq);
-        }
-        if !tcp.payload.is_empty() {
-            flow.segments.push(Segment {
-                frame: frame.number,
-                seq: tcp.seq,
-                payload: tcp.payload,
-            });
+            registered = true;
+            if args.inventory {
+                inventory.push((
+                    frame.number,
+                    0,
+                    format!("{}  C->T  {src} -> {dst}  UDP registration", frame.number),
+                ));
+            } else {
+                print!("{}", registration(frame.number, src, dst, &payload));
+            }
         }
     }
+    let connections = connections(&frames, ports);
 
     let mut keys = vec![("empty password".to_string(), AccountKey::EMPTY_PASSWORD)];
-    for (i, password) in args.passwords.iter().enumerate() {
+    for (n, password) in (1_usize..).zip(&args.passwords) {
         keys.push((
-            format!("--password #{}", i + 1),
+            format!("--password #{n}"),
             AccountKey::from_password(password.as_bytes()),
         ));
     }
 
-    if registrations > 0 && !args.inventory {
+    if registered && !args.inventory {
         println!();
     }
     if connections.is_empty() && !args.inventory {
@@ -227,9 +226,8 @@ fn main() -> Result<()> {
                     .with_context(|| format!("writing {}", path.display()))?;
             }
         }
-        let kind = ports
-            .kind(server.port())
-            .expect("each connection is to a listening port");
+        // Each connection is to a listening port.
+        let kind = ports.kind(server.port()).unwrap_or("connection");
         pending.push((
             format!("{kind} {client} -> {server}\n"),
             streams,
@@ -255,7 +253,7 @@ fn main() -> Result<()> {
         keys.extend(found);
     }
 
-    for (index, (title, streams, output, conn)) in pending.into_iter().enumerate() {
+    for (flow, (title, streams, output, conn)) in (1_usize..).zip(pending) {
         let items = output.unwrap_or_else(|| {
             let mut items = Vec::new();
             dissect(&streams, &keys, &mut items);
@@ -277,7 +275,7 @@ fn main() -> Result<()> {
                 let what = item.inventory()?;
                 Some((
                     item.frame,
-                    index + 1,
+                    flow,
                     format!("{}  {}  {conn}  {what}", item.frame, item.dir),
                 ))
             }));
@@ -351,7 +349,7 @@ impl Item {
     /// Appends the item's lines of the full output.
     fn write_text(&self, out: &mut String) {
         let Self { frame, dir, .. } = self;
-        match &self.what {
+        let _ = match &self.what {
             What::Hello => writeln!(out, "  [{frame}] {dir} hello"),
             What::Proof => writeln!(out, "  [{frame}] {dir} proof"),
             What::Key(text) => writeln!(out, "  key: {text}"),
@@ -367,8 +365,7 @@ impl Item {
             ),
             What::Broken(why) => writeln!(out, "  [{frame}] {dir} {why}"),
             What::Stopped(why) => writeln!(out, "  stopped: {why}"),
-        }
-        .unwrap();
+        };
         out.push_str(&self.detail);
     }
 }
@@ -419,9 +416,8 @@ fn dissect(
     let mut proofs = Vec::new();
     for ((stream, dir), (_, hello_len)) in streams.iter().zip(dirs).zip(&hellos) {
         let frame = stream.frame_at(*hello_len);
-        let proof = match Proof::decode(&stream.data[*hello_len..])
-            .with_context(|| format!("{dir} proof"))
-        {
+        let rest = stream.data.get(*hello_len..).unwrap_or_default();
+        let proof = match Proof::decode(rest).with_context(|| format!("{dir} proof")) {
             Ok(proof) => proof,
             Err(err) => {
                 items.push(stop(frame, dir, err));
@@ -435,11 +431,15 @@ fn dissect(
         proofs.push(proof);
     }
 
-    let server_nonce = &hellos[1].0.nonce;
+    let ([(client_hello, _), (server_hello, _)], [client_proof, server_proof]) =
+        (hellos.as_slice(), proofs.as_slice())
+    else {
+        return Some(Vec::new());
+    };
     let (label, key) = keys
         .iter()
-        .find(|(_, key)| proofs[0].auth == compute_auth(key, server_nonce))?;
-    let server_ok = proofs[1].auth == compute_auth(key, &hellos[0].0.nonce);
+        .find(|(_, key)| client_proof.auth == compute_auth(key, &server_hello.nonce))?;
+    let server_ok = server_proof.auth == compute_auth(key, &client_hello.nonce);
     let text = format!(
         "{label} (server proof {})",
         if server_ok {
@@ -448,10 +448,13 @@ fn dissect(
             "DOES NOT match"
         }
     );
-    let last = items.last().expect("the proofs are items");
-    items.push(item(last.frame, last.dir, What::Key(text)));
+    // The key goes with the last proof.
+    let (frame, dir) = items
+        .last()
+        .map_or((0, Dir::ClientToServer), |last| (last.frame, last.dir));
+    items.push(item(frame, dir, What::Key(text)));
 
-    let scramble = if hellos[1].0.sub_protocol == SUB_PROTOCOL_GCONSOLE {
+    let scramble = if server_hello.sub_protocol == SUB_PROTOCOL_GCONSOLE {
         Scramble::GConsole
     } else {
         Scramble::Kdx
@@ -459,18 +462,14 @@ fn dissect(
     let cipher = SessionCipher::new(key).with_scramble(scramble);
     let mut messages = Vec::new();
     for ((stream, dir), (_, hello_len)) in streams.iter().zip(dirs).zip(&hellos) {
-        let mut at = hello_len + Proof::LEN;
-        while at < stream.data.len() {
+        let mut at = hello_len.saturating_add(Proof::LEN);
+        while let Some(rest) = stream.data.get(at..).filter(|rest| !rest.is_empty()) {
             let frame = stream.frame_at(at);
-            let Some(block) = stream.data.get(at..at + Header::LEN) else {
-                messages.push((
-                    frame,
-                    dir,
-                    Err(format!("{} trailing bytes", stream.data.len() - at)),
-                ));
+            let Some((block, body)) = rest.split_first_chunk::<{ Header::LEN }>() else {
+                messages.push((frame, dir, Err(format!("{} trailing bytes", rest.len()))));
                 break;
             };
-            let header = match cipher.open_data_header(block.try_into().unwrap()) {
+            let header = match cipher.open_data_header(block) {
                 Ok(header) => header,
                 Err(err) => {
                     messages.push((
@@ -481,7 +480,7 @@ fn dissect(
                     break;
                 }
             };
-            let payload = cipher.open_payload(&header, &stream.data[at + Header::LEN..]);
+            let payload = cipher.open_payload(&header, body);
             match payload {
                 Ok(payload) => messages.push((frame, dir, Ok((header, payload)))),
                 Err(err) => {
@@ -489,7 +488,8 @@ fn dissect(
                     break;
                 }
             }
-            at += Header::LEN + header.padded_len() as usize;
+            let padded = usize::try_from(header.padded_len()).unwrap_or(usize::MAX);
+            at = at.saturating_add(Header::LEN).saturating_add(padded);
         }
     }
 
@@ -566,18 +566,23 @@ fn write_report(out: &mut String, report: payload::Report, payload: &[u8], inden
         Outcome::Trailing(n) => format!("~ trailing: {n} bytes after the message"),
         Outcome::Mismatch(how) => format!("~ mismatch: {how}"),
     };
-    writeln!(out, "{indent}{why}").unwrap();
-    out.push_str(&hexdump(&payload[..payload.len().min(MAX_DUMP)], indent));
-    if payload.len() > MAX_DUMP {
-        writeln!(out, "{indent}… {} more bytes", payload.len() - MAX_DUMP).unwrap();
+    let _ = writeln!(out, "{indent}{why}");
+    out.push_str(&hexdump(payload.get(..MAX_DUMP).unwrap_or(payload), indent));
+    if let Some(more) = payload.len().checked_sub(MAX_DUMP).filter(|&n| n > 0) {
+        let _ = writeln!(out, "{indent}… {more} more bytes");
     }
 }
 
 fn read_frames(path: &PathBuf) -> Result<Vec<Frame>> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    parse_frames(&bytes)
+}
+
+/// Reads the frames of a pcap or pcapng file.
+fn parse_frames(bytes: &[u8]) -> Result<Vec<Frame>> {
     let mut frames = Vec::new();
     if bytes.starts_with(&PCAPNG_MAGIC) {
-        let mut reader = PcapNgReader::new(&bytes[..])?;
+        let mut reader = PcapNgReader::new(bytes)?;
         let mut links = Vec::new();
         while let Some(block) = reader.next_block() {
             let (interface, data) = match block? {
@@ -594,17 +599,17 @@ fn read_frames(path: &PathBuf) -> Result<Vec<Frame>> {
                 .get(interface)
                 .context("packet before its interface description")?;
             frames.push(Frame {
-                number: frames.len() + 1,
+                number: frames.len().saturating_add(1),
                 link,
                 data,
             });
         }
     } else {
-        let mut reader = PcapReader::new(&bytes[..])?;
+        let mut reader = PcapReader::new(bytes)?;
         let link = reader.header().datalink;
         while let Some(packet) = reader.next_packet() {
             frames.push(Frame {
-                number: frames.len() + 1,
+                number: frames.len().saturating_add(1),
                 link,
                 data: packet?.data.into_owned(),
             });
@@ -664,6 +669,40 @@ fn parse_transport(frame: &Frame) -> Option<(SocketAddr, SocketAddr, Transport)>
     }
 }
 
+/// Sorts the TCP segments of `frames` into connections to a listening port, keyed by
+/// `(client, server)`, with the client's flow first.
+fn connections(frames: &[Frame], ports: &Ports) -> BTreeMap<(SocketAddr, SocketAddr), [Flow; 2]> {
+    let mut connections: BTreeMap<_, [Flow; 2]> = BTreeMap::new();
+    for frame in frames {
+        let Some((src, dst, Transport::Tcp(tcp))) = parse_transport(frame) else {
+            continue;
+        };
+        let (key, dir) = if ports.contains(dst.port()) {
+            ((src, dst), Dir::ClientToServer)
+        } else if ports.contains(src.port()) {
+            ((dst, src), Dir::ServerToClient)
+        } else {
+            continue;
+        };
+        let [c2s, s2c] = connections.entry(key).or_default();
+        let flow = match dir {
+            Dir::ClientToServer => c2s,
+            Dir::ServerToClient => s2c,
+        };
+        if tcp.syn {
+            flow.isn = Some(tcp.seq);
+        }
+        if !tcp.payload.is_empty() {
+            flow.segments.push(Segment {
+                frame: frame.number,
+                seq: tcp.seq,
+                payload: tcp.payload,
+            });
+        }
+    }
+    connections
+}
+
 /// Orders segments by sequence number, drops retransmitted bytes, and stops at the first gap.
 fn reassemble(flow: &Flow) -> Stream {
     let mut stream = Stream {
@@ -682,15 +721,12 @@ fn reassemble(flow: &Flow) -> Stream {
         .collect();
     segments.sort_by_key(|&(offset, s)| (offset, s.frame));
     for (offset, segment) in segments {
-        let end = offset + segment.payload.len();
-        if offset > stream.data.len() {
+        let Some(seen) = stream.data.len().checked_sub(offset) else {
             break;
-        }
-        if end > stream.data.len() {
+        };
+        if let Some(new) = segment.payload.get(seen..).filter(|new| !new.is_empty()) {
             stream.frames.push((stream.data.len(), segment.frame));
-            stream
-                .data
-                .extend_from_slice(&segment.payload[stream.data.len() - offset..]);
+            stream.data.extend_from_slice(new);
         }
     }
     stream
@@ -702,6 +738,8 @@ fn path(path: &FilePath) -> String {
 }
 
 /// Formats milliseconds since 1900-01-01 as a UTC time.
+// Dividing by a day first keeps every step far from overflow.
+#[allow(clippy::arithmetic_side_effects)]
 fn time_1900(ms: u64) -> String {
     let (days, ms) = (ms / 86_400_000, ms % 86_400_000);
     // Civil date from days since 0000-03-01 (Howard Hinnant's algorithm).
@@ -740,13 +778,12 @@ fn hexdump(data: &[u8], indent: &str) -> String {
                 }
             })
             .collect();
-        writeln!(
+        let _ = writeln!(
             out,
             "{indent}{:04x}  {:<47}  {ascii}",
-            i * 16,
+            i.saturating_mul(16),
             hex.join(" ")
-        )
-        .unwrap();
+        );
     }
     out
 }

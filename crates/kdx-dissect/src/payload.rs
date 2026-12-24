@@ -122,7 +122,10 @@ fn check<T: Fields>(
 /// Where `out` first departs from `wire`, with a note when the lengths differ.
 fn difference(wire: &[u8], out: &[u8]) -> String {
     let at = wire.iter().zip(out).take_while(|(a, b)| a == b).count();
-    let show = |b: &[u8]| hex::encode(&b[at.min(b.len())..(at + 8).min(b.len())]);
+    let show = |b: &[u8]| {
+        let rest = b.get(at..).unwrap_or_default();
+        hex::encode(rest.get(..8).unwrap_or(rest))
+    };
     let mut how = format!("first at {at:#x}: {} became {}", show(wire), show(out));
     if wire.len() != out.len() {
         how += &format!(" ({} bytes in, {} out)", wire.len(), out.len());
