@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use kdx_client::{Client, Connection, Login};
-use kdx_proto::msg::admin::Account;
+use kdx_proto::msg::admin::{Account, AccountClass};
 use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::{Header, MessageType, SessionCipher};
@@ -226,4 +226,64 @@ async fn linux_request_flood() {
     let left = ban.expires.saturating_sub(kdx_server::time::now());
     assert!((7_195_000..=7_200_000).contains(&left), "{left}");
     guest(addr).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_class_or_account_change_sets_the_flood_limit() {
+    let (server, addr) = start(ServerConfig::default(), Providers::kdx(ADMIN_PASSWORD)).await;
+    let login = Login {
+        name: b"admin".to_vec(),
+        password: ADMIN_PASSWORD.to_vec(),
+    };
+    let mut boss = Client::login(
+        addr,
+        &login,
+        &UserRecord::default(),
+        kdx_test_tables::table(Story::Kdx),
+    )
+    .await
+    .unwrap();
+    let account = Account {
+        key: AccountKey::from_password(PEER_PASSWORD).0,
+        privileges: Privileges::of(&[Privilege::CanLogin]),
+        privilege_mask: Privileges::NONE,
+        class_index: 1,
+        login: b"peer".to_vec(),
+        name: b"peer".to_vec(),
+        ..Account::default()
+    };
+    boss.create_account(&account).await.unwrap();
+    let login = Login {
+        name: b"peer".to_vec(),
+        password: PEER_PASSWORD.to_vec(),
+    };
+    let peer = Client::login(
+        addr,
+        &login,
+        &UserRecord::default(),
+        kdx_test_tables::table(Story::Kdx),
+    )
+    .await
+    .unwrap();
+    let limit = || server.state().user(peer.info.user_id).unwrap().flood_limit;
+
+    let reply = boss
+        .request(MessageType::GET_ACCOUNT_CLASS, &[1])
+        .await
+        .unwrap();
+    let mut class = AccountClass::decode_info(&reply).unwrap();
+    class.flood_protection = 0x14;
+    boss.request(MessageType::SET_ACCOUNT_CLASS, &class.encode_set().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(limit(), 0x14, "504 gives the class's new limit");
+
+    let moved = Account {
+        class_index: 0,
+        editor: b"peer".to_vec(),
+        key: [0; 32],
+        ..account
+    };
+    boss.set_account(&moved).await.unwrap();
+    assert_eq!(limit(), 0x50, "511 gives Administrator's limit");
 }

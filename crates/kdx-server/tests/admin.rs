@@ -9,6 +9,7 @@ use kdx_proto::msg::admin::{
     Account, DisconnectMessage, DisconnectUser, HistoryList, HistoryRecord, MonitoredConnection,
     ShutdownServer,
 };
+use kdx_proto::msg::news::{NewsgroupId, NewsgroupInfo};
 use kdx_proto::msg::server_info::ServerSettings;
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
@@ -323,6 +324,11 @@ async fn the_history_records_logins_departures_and_requests() {
         .await
         .unwrap();
     drop(guest);
+    let mut got = Vec::new();
+    while got.last().map(|r: &HistoryRecord| r.kind.0) != Some(185) {
+        let added = event(&mut boss, MessageType::SERVER_HISTORY_ADDED).await;
+        got.push(HistoryRecord::decode_added(&added).unwrap());
+    }
     let bad = Login {
         name: b"admin".to_vec(),
         password: b"wrong".to_vec(),
@@ -332,11 +338,8 @@ async fn the_history_records_logins_departures_and_requests() {
             .await
             .is_err()
     );
-    let mut got: Vec<HistoryRecord> = records(&mut boss)
-        .await
-        .into_iter()
-        .filter(|r| r.kind != MessageType::GET_USER_INFO)
-        .collect();
+    got.extend(records(&mut boss).await);
+    got.retain(|r| r.kind != MessageType::GET_USER_INFO);
     let failed = got.pop().unwrap();
     let got: Vec<(u32, Vec<u8>, Vec<u8>)> = got
         .into_iter()
@@ -360,6 +363,45 @@ async fn the_history_records_logins_departures_and_requests() {
         .unwrap();
     let _late = login(addr, b"", b"", b"late").await;
     assert!(records(&mut boss).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reading_news_is_recorded_only_with_messages() {
+    let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
+    let mut boss = admin(addr).await;
+    let drop_box = NewsgroupInfo {
+        read_classes: 0x8000_0000,
+        post_classes: u32::MAX,
+        size_limit_kib: 50,
+        name: b"drop box".to_vec(),
+        ..NewsgroupInfo::default()
+    };
+    boss.request(MessageType::CREATE_NEWSGROUP, &drop_box.encode().unwrap())
+        .await
+        .unwrap();
+    let mut reader = member(&mut boss, addr, b"reader", &[Privilege::ViewNews]).await;
+    boss.request(MessageType::SERVER_HISTORY_JOIN, &[])
+        .await
+        .unwrap();
+    for group_id in [2, 1] {
+        reader
+            .request(
+                MessageType::GET_NEWS_MESSAGES,
+                &NewsgroupId(group_id).encode(),
+            )
+            .await
+            .unwrap();
+    }
+    let got: Vec<(u32, Vec<u8>)> = records(&mut boss)
+        .await
+        .into_iter()
+        .map(|r| (r.kind.0, r.detail))
+        .collect();
+    assert_eq!(
+        got,
+        [(607, b"General News".to_vec())],
+        "the post-only header writes no record"
+    );
 }
 
 /// The client port of a user, from 152 Get User Info.
