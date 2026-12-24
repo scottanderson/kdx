@@ -498,7 +498,7 @@ fn encode_group(group: &Newsgroup) -> Result<Vec<u8>, EncodeError> {
     out.extend_from_slice(&group.time.to_be_bytes());
     out.extend_from_slice(&group.read_classes.to_be_bytes());
     out.extend_from_slice(&group.post_classes.to_be_bytes());
-    out.extend_from_slice(&group.classes_20);
+    out.extend_from_slice(&group.ignored_20);
     out.extend_from_slice(&group.size_limit_kib.to_be_bytes());
     out.extend_from_slice(&group.last_message_id.to_be_bytes());
     for (field, text) in [
@@ -527,7 +527,7 @@ fn decode_group(bytes: &[u8]) -> Result<Newsgroup, DecodeError> {
     let time = u64::from_be_bytes(take(8)?.try_into().expect("8 bytes"));
     let read_classes = u32_of(take(4)?);
     let post_classes = u32_of(take(4)?);
-    let classes_20 = take(4)?.try_into().expect("4 bytes");
+    let ignored_20 = take(4)?.try_into().expect("4 bytes");
     let size_limit_kib = u16::from_be_bytes(take(2)?.try_into().expect("2 bytes"));
     let last_message_id = u32_of(take(4)?);
     let len = usize::from(take(1)?[0]);
@@ -539,7 +539,7 @@ fn decode_group(bytes: &[u8]) -> Result<Newsgroup, DecodeError> {
         time,
         read_classes,
         post_classes,
-        classes_20,
+        ignored_20,
         size_limit_kib,
         name,
         description,

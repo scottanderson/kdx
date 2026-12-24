@@ -6,15 +6,15 @@ use crate::wire::{len_u16, len_u32, len_u8, Reader, Writer};
 /// An entry of 606 Newsgroup List.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewsgroupEntry {
-    /// Time in milliseconds.
+    /// Time of the last post in milliseconds.
     pub time: u64,
     /// Newsgroup ID.
     pub group_id: u32,
-    /// Bytes 0x0c to 0x0f; meaning unknown.
+    /// Bytes 0x0c to 0x0f; unused, and 0 from the server.
     pub ignored_0c: [u8; 4],
-    /// Message count.
+    /// Number of messages in the group.
     pub message_count: u16,
-    /// Bytes 0x12 to 0x15; meaning unknown.
+    /// Bytes 0x12 to 0x15; unused, and 0 from the server.
     pub ignored_12: [u8; 4],
     /// Newsgroup name.
     pub name: Vec<u8>,
@@ -88,7 +88,7 @@ impl NewsgroupEntry {
 pub struct NewsgroupInfo {
     /// Newsgroup ID.
     pub group_id: u32,
-    /// Bytes 0x04 to 0x0f; meaning unknown.
+    /// Bytes 0x04 to 0x0f; unused, and 0 from both ends.
     pub ignored_04: [u8; 0x0c],
     /// Time of the last post in milliseconds.
     pub time: u64,
@@ -96,17 +96,17 @@ pub struct NewsgroupInfo {
     pub read_classes: u32,
     /// Classes that may post, class 0 in the top bit.
     pub post_classes: u32,
-    /// Meaning unknown; `01 00 00 00` in the lab.
+    /// Unused; the server keeps and echoes it, `01 00 00 00` for General News, and the client sends 0.
     pub ignored_20: [u8; 4],
-    /// Bytes 0x24 to 0x2f; meaning unknown.
+    /// Bytes 0x24 to 0x2f; unused, and 0 from both ends.
     pub ignored_24: [u8; 0x0c],
-    /// Message count.
+    /// Number of messages in the group; the server ignores it in a request.
     pub message_count: u16,
-    /// The archive size in KiB; the server clamps it to 4 to 1024.
+    /// Archive size in KiB, which the server clamps to 4 to 1024; 50 by default.
     pub size_limit_kib: u16,
-    /// Bytes 0x34 to 0x3b; meaning unknown.
+    /// Bytes 0x34 to 0x3b; unused, and 0 from both ends.
     pub ignored_34: [u8; 8],
-    /// Bytes 0x3e and 0x3f; meaning unknown.
+    /// Bytes 0x3e and 0x3f; unused, and 0 from both ends.
     pub ignored_3e: [u8; 2],
     /// Newsgroup name.
     pub name: Vec<u8>,
@@ -189,11 +189,11 @@ pub struct NewsMessage {
     pub group_id: u32,
     /// Message ID within the group.
     pub message_id: u32,
-    /// Bytes 0x10 to 0x17; 0 in the lab.
+    /// Bytes 0x10 to 0x17; unused, and 0 from the server.
     pub ignored_10: [u8; 8],
-    /// Bytes 0x1a and 0x1b; 0 in the lab.
+    /// Bytes 0x1a and 0x1b; unused, and 0 from the server.
     pub ignored_1a: [u8; 2],
-    /// Byte 0x1f; 0 in the lab.
+    /// Byte 0x1f; unused, and 0 from the server.
     pub ignored_1f: u8,
     /// Poster's name.
     pub poster: Vec<u8>,
@@ -203,7 +203,7 @@ pub struct NewsMessage {
     pub subject: Vec<u8>,
     /// Body text.
     pub body: Vec<u8>,
-    /// Bytes after the body up to the next multiple of 4, as received; empty in a new message.
+    /// Bytes after the body up to the next multiple of 4, often uninitialized memory; empty in a new message.
     pub padding: Vec<u8>,
 }
 
@@ -285,7 +285,7 @@ pub struct NewsMessages {
     pub group_id: u32,
     /// What the user may do in the group: [`NEWS_POST`], [`NEWS_DELETE`], [`NEWS_READ`].
     pub permissions: u32,
-    /// Bytes 0x08 to 0x0b; meaning unknown.
+    /// Bytes 0x08 to 0x0b; unused, and 0 from the server.
     pub ignored: [u8; 4],
     /// The messages.
     pub messages: Vec<NewsMessage>,
@@ -337,9 +337,9 @@ impl NewsMessages {
 pub struct PostNewsMessage {
     /// Newsgroup ID.
     pub group_id: u32,
-    /// Bytes 0x04 to 0x0b, which the server ignores.
+    /// Bytes 0x04 to 0x0b; unused, and 0 from the client.
     pub ignored_04: [u8; 8],
-    /// Byte 0x0f, which the server ignores.
+    /// Byte 0x0f; unused, and 0 from the client.
     pub ignored_0f: u8,
     /// Subject; the server keeps at most 0x80 bytes.
     pub subject: Vec<u8>,

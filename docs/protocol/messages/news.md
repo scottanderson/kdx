@@ -33,20 +33,20 @@ Struct `NewsgroupInfo` (dynamic):<a id="sNewsgroupInfo"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `group_id` |  |
-| 0x04 | 12 | `u8[12]` | `ignored_04` | 0 as sent. |
-| 0x10 | 8 | `u64` | `time` | [611 Post News Message](#m611) sets it. |
+| 0x04 | 12 | `u8[12]` | `ignored_04` | Unused. 0. <!-- [S `FUN_0805cc24`, client `FUN_08089034`] --> |
+| 0x10 | 8 | `u64` | `time` | The time of the last post. [611 Post News Message](#m611) sets it. <!-- [S `FUN_0805d758`] --> |
 | 0x18 | 4 | `u32` | `read_classes` | A class bitmap, with class 0 in the top bit. `ffffffff`. |
 | 0x1c | 4 | `u32` | `post_classes` | The same. `ffffffff`. |
-| 0x20 | 4 | `u8[4]` | `ignored_20` | Probably a third class bitmap. `01 00 00 00`. The client sends 0. <!-- [S] --> |
-| 0x24 | 12 | `u8[12]` | `ignored_24` | 0 as sent. |
-| 0x30 | 2 | `u16` | `message_count` | The group's messages. |
-| 0x32 | 2 | `u16` | `size_limit_kib` | In KiB, clamped to 4 to 1024. 0x32 (50 KiB) by default. <!-- [S `FUN_0805c8f8`] --> |
-| 0x34 | 8 | `u8[8]` | `ignored_34` | 0 as sent. |
+| 0x20 | 4 | `u8[4]` | `ignored_20` | Unused. `01 00 00 00` for General News. The client sends 0. <!-- [S `FUN_080535b4`, client `FUN_08089034`; O] --> |
+| 0x24 | 12 | `u8[12]` | `ignored_24` | Unused. 0. <!-- [S `FUN_0805cc24`, client `FUN_08089034`] --> |
+| 0x30 | 2 | `u16` | `message_count` | The number of messages in the group. <!-- [S `FUN_0805cc24`] --> |
+| 0x32 | 2 | `u16` | `size_limit_kib` | The archive size in KiB, clamped to 4 to 1024. 0x32 (50 KiB) by default. <!-- [S `FUN_0805c8f8`] --> |
+| 0x34 | 8 | `u8[8]` | `ignored_34` | Unused. 0. <!-- [S `FUN_0805cc24`, client `FUN_08089034`] --> |
 | 0x3c | 1 | `u8` | `name_len` |  |
 | 0x3d | 1 | `u8` | `description_len` |  |
-| 0x3e | 2 | `u8[2]` | `ignored_3e` | 0 as sent. |
+| 0x3e | 2 | `u8[2]` | `ignored_3e` | Unused. 0. <!-- [S `FUN_0805cc24`, client `FUN_08089034`] --> |
 | 0x40 | `name_len` | `str` | `name` | `General News`. At most 0x3f bytes. |
-|  | `description_len` | `str` | `description` | At most 0x7f bytes. 0 in the lab. |
+|  | `description_len` | `str` | `description` | At most 0x7f bytes. |
 
 The request is a [603 Newsgroup Info](#m603) record, which this section defines
 as `NewsgroupInfo`. The server ignores the ID at 0x00, and picks one. If it
@@ -65,8 +65,8 @@ The value comes from the news file, and making a group does not change it. Thus
 the ID of a deleted group can go to a new one, but ID 1 of a new server's own
 group never does. <!-- [S `FUN_0805c8f8`, `FUN_0805e324`, `FUN_0805e790`] -->
 
-The server keeps the three bitmaps at 0x18, 0x1c, and 0x20, and the archive
-size, clamped to 4 to 1024 KiB. It cuts the name to 0x3f bytes and the
+The server keeps the two bitmaps at 0x18 and 0x1c, the 4 bytes at 0x20, and the
+archive size, clamped to 4 to 1024 KiB. It cuts the name to 0x3f bytes and the
 description to 0x7f bytes. The new group has no messages and time 0, and its
 last message ID is 1, so its first post gets ID 2. Then the server saves the
 newsgroups. <!-- [S `FUN_0805c8f8`] -->
@@ -75,9 +75,30 @@ The client's editor has Name, Description, Archive Size, and the class access
 list. It sends [600 Create Newsgroup](#m600) or [604 Set Newsgroup](#m604), and
 then [605 Get Newsgroup List](#m605).
 
+Both ends clear the 0x40 bytes before the strings, and then fill in only the
+fields that have names. <!-- [S `FUN_0805cc24`, client `FUN_08089034`] --> The
+client sends 0 for the time and the message count, and the server ignores
+them. <!-- [S `FUN_0805c8f8`, `FUN_0805ce60`] --> No reader looks at 0x04, 0x20,
+0x24, 0x34, or 0x3e: neither the server's handlers for [600 Create
+Newsgroup](#m600) and [604 Set Newsgroup](#m604), nor the client's reader of
+[603 Newsgroup Info](#m603), which reads only the ID, the two class bitmaps, the
+archive size, and the strings. <!-- [S `FUN_0805c8f8`, `FUN_0805ce60`, client
+`FUN_080898d0`] -->
+
+The server keeps the 4 bytes at 0x20 with the group, saves them to the news
+file, and sends them back in [603 Newsgroup Info](#m603), but it never reads
+them. <!-- [S `FUN_0805c8f8`, `FUN_0805e790`, `FUN_0805cc24`] --> Only the read
+bitmap at 0x18 chooses who gets [613 News Message
+Posted](#m613). <!-- [S `FUN_0805c87c`] --> The General News group of a new
+server holds the integer 1 there, in the host's byte order, so `01 00 00 00` on
+Linux. <!-- [S `FUN_080535b4`; O `captures/linux-first-connect.pcapng` frame
+134] --> The client sends 0, so [604 Set Newsgroup](#m604) from the client
+clears it. <!-- [S client `FUN_08089034`] --> Client 1.600 for Windows sends 0
+too. <!-- [S client `FUN_004347c0`] -->
+
 Frame 58 makes `test newsgroup`, with the description `desc`, archive size
 0x1a4, and read and post classes `80000000`, so Administrator only. It is 82
-bytes with no padding, and the ID, time, message count, and the bitmap at 0x20
+bytes with no padding, and the ID, time, message count, and the bytes at 0x20
 are all 0. The server gives it ID 2 (frame 63). <!-- [O] --> `NewsgroupInfo`
 encodes [600 Create Newsgroup](#m600), [603 Newsgroup Info](#m603), and [604 Set
 Newsgroup](#m604) again byte for byte (test `linux_accounts_news`).
@@ -157,9 +178,9 @@ Initiator: Server. Reply to [602 Get Newsgroup](#m602).
 The reply is the `NewsgroupInfo` record of [600 Create Newsgroup](#m600), with
 no padding. Frame 69 of `captures/linux-accounts-news.pcapng` is 82 bytes, for
 the 14-byte name `test newsgroup` and the description `desc`. <!-- [O] --> The
-server fills in the group ID, the time of the last post, the three bitmaps, the
-message count, the archive size, the name, and the description. The other bytes
-are 0. <!-- [S `FUN_0805cc24`] -->
+server fills in the group ID, the time of the last post, the two bitmaps, the
+4 bytes at 0x20, the message count, the archive size, the name, and the
+description. The other bytes are 0. <!-- [S `FUN_0805cc24`] -->
 
 Struct `NewsgroupInfoReply` (dynamic):<a id="sNewsgroupInfoReply"></a>
 
@@ -188,9 +209,10 @@ renames group 2 to `Lab Group`, with the description `edited description` and
 archive size 0x32. It is 91 bytes, with no padding. <!-- [O] -->
 
 The server checks the record as [600 Create Newsgroup](#m600) does. Then an
-unknown group gets 0x1000c. The server changes the three bitmaps, the archive
-size, the name, and the description, with the same clamp and cuts, and keeps the
-messages and the time. Then it saves the newsgroups. <!-- [S `FUN_0805ce60`] -->
+unknown group gets 0x1000c. The server changes the two bitmaps, the 4 bytes at
+0x20, the archive size, the name, and the description, with the same clamp and
+cuts, and keeps the messages and the time. Then it saves the newsgroups.
+<!-- [S `FUN_0805ce60`] -->
 
 ## <a id="m605"></a>605 Get Newsgroup List
 Initiator: Client. Privilege: View News (70).
@@ -229,16 +251,30 @@ Struct `NewsgroupEntry` (dynamic):<a id="sNewsgroupEntry"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u64` | `time` |  |
+| 0x00 | 8 | `u64` | `time` | The time of the last post. <!-- [S `FUN_0805d038`, `FUN_0805d758`] --> |
 | 0x08 | 4 | `u32` | `group_id` |  |
-| 0x0c | 4 | `u8[4]` | `ignored_0c` |  |
-| 0x10 | 2 | `u16` | `message_count` | <!-- [S `FUN_0805d038`] --> |
-| 0x12 | 4 | `u8[4]` | `ignored_12` |  |
+| 0x0c | 4 | `u8[4]` | `ignored_0c` | Unused. 0. |
+| 0x10 | 2 | `u16` | `message_count` | The number of messages in the group. <!-- [S `FUN_0805d038`; O] --> |
+| 0x12 | 4 | `u8[4]` | `ignored_12` | Unused. 0. |
 | 0x16 | 1 | `u8` | `name_len` |  |
-| 0x17 | 1 | `u8` | `description_len` |  |
+| 0x17 | 1 | `u8` | `description_len` | <!-- [S `FUN_0805d038`; O] --> |
 | 0x18 | `name_len` | `str` | `name` | `General News` |
-|  | `description_len` | `str` | `description` | <!-- [S `FUN_0805d038`] --> |
-|  | pad4 | `u8[]` | `padding` | Padding to a multiple of 4. |
+|  | `description_len` | `str` | `description` |  |
+|  | pad4 | `u8[]` | `padding` | Padding to a multiple of 4. 0. |
+
+The server builds the list in a buffer that it clears first, and writes only
+the named fields, so the bytes at 0x0c and 0x12 and the padding are always
+0. <!-- [S `FUN_0805d038`] --> The client reads the group ID, the message count,
+and the strings, and not the time or the bytes at 0x0c and 0x12. <!-- [S client
+`FUN_08089bb4`] -->
+
+In `captures/linux-accounts-news.pcapng`, the count is 3 for General News in
+frames 56 and 105, and [608 News Messages](#m608) in frame 108 lists three
+messages, with IDs 1, 6, and 7. So it is a count, not the highest ID. In
+`captures/kdx-news.pcapng`, it changes between 1 and 2 as messages are posted
+and deleted (frames 59, 321, and 460). The description length is 4 for `desc`
+(`captures/linux-accounts-news.pcapng` frame 63), and 0x12 for `edited
+description` (frame 76). <!-- [O] -->
 
 ## <a id="m607"></a>607 Get News Messages
 Initiator: Client. <!-- [S `FUN_0805d2e8`; O] -->
@@ -269,7 +305,7 @@ Struct `NewsMessages` (dynamic):<a id="sNewsMessages"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `group_id` |  |
 | 0x04 | 4 | `u32` | `permissions` | 1 post, 2 delete any message, 4 read. 7 for admin, and 4 for guest. |
-| 0x08 | 4 | `u8[4]` | `ignored` |  |
+| 0x08 | 4 | `u8[4]` | `ignored` | Unused. 0. <!-- [S `FUN_0805f09c`, client `FUN_08089f4c`] --> |
 | 0x0c | 4 | `u32` | `messages_count` |  |
 | 0x10 | `messages_count` | [`NewsMessage`](#sNewsMessage)`[]` | `messages` | Each as in [610 News Message](#m610). |
 
@@ -277,21 +313,21 @@ Struct `NewsMessage` (dynamic):<a id="sNewsMessage"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u64` | `time` |  |
+| 0x00 | 8 | `u64` | `time` | The time of the post. |
 | 0x08 | 4 | `u32` | `group_id` |  |
 | 0x0c | 4 | `u32` | `message_id` |  |
-| 0x10 | 8 | `u8[8]` | `ignored_10` | 0 as sent. |
+| 0x10 | 8 | `u8[8]` | `ignored_10` | Unused. 0. <!-- [S `FUN_0805d758`, client `FUN_08089f4c`] --> |
 | 0x18 | 2 | `u16` | `body_len` |  |
-| 0x1a | 2 | `u8[2]` | `ignored_1a` | 0 as sent. |
+| 0x1a | 2 | `u8[2]` | `ignored_1a` | Unused. 0. <!-- [S `FUN_0805d758`, client `FUN_08089f4c`] --> |
 | 0x1c | 1 | `u8` | `poster_len` |  |
 | 0x1d | 1 | `u8` | `login_len` |  |
 | 0x1e | 1 | `u8` | `subject_len` |  |
-| 0x1f | 1 | `u8` | `ignored_1f` | 0 as sent. |
+| 0x1f | 1 | `u8` | `ignored_1f` | Unused. 0. <!-- [S `FUN_0805d758`, client `FUN_08089f4c`] --> |
 | 0x20 | `poster_len` | `str` | `poster` | The poster's nick. `KDX`. |
 |  | `login_len` | `str` | `login` | `KDX`, and `admin` in `captures/kdx-news.pcapng` frame 138. <!-- [S `FUN_0805d758`; O] --> |
 |  | `subject_len` | `str` | `subject` | `Welcome` |
 |  | `body_len` | `str` | `body` | 0x82c |
-|  | pad4 | `u8[]` | `padding` | Padding to a multiple of 4. |
+|  | pad4 | `u8[]` | `padding` | Padding to a multiple of 4. Uninitialized memory, or 0. |
 
 The strings come in the order poster, login, subject, body, but the body length
 comes before the other three. <!-- [O `captures/kdx-news.pcapng` frame 138] -->
@@ -315,9 +351,31 @@ may post, and 2 if the user has Delete News Messages (72). <!-- [S `FUN_0805d2e8
 
 The messages are the group's stored records, oldest first. Unless the user has
 See Logins In News (74), the server leaves out each login and sets its length
-to 0. <!-- [S `FUN_0805f09c`] --> The padding after each message is not always
-0: in `captures/linux-accounts-news.pcapng`, it holds bytes left over from
-earlier text. <!-- [O] -->
+to 0. <!-- [S `FUN_0805f09c`] -->
+
+The server sets the u32 at 0x08 to 0, and the client does not read
+it. <!-- [S `FUN_0805f09c`, client `FUN_08089f4c`] --> The client reads only the
+low byte of the permissions. <!-- [S client `FUN_08089f4c`] -->
+
+When the server stores a post, it clears the first 0x20 bytes of the record and
+then fills in the named fields, so 0x10, 0x1a, and 0x1f are always 0. The
+General News message of a new server is made in the same way. <!-- [S
+`FUN_0805d758`, `FUN_080535b4`] --> The client's readers of [608 News
+Messages](#m608) and [610 News Message](#m610) read the time, the message ID,
+the lengths, and the strings, and not those bytes. The reader of [610 News
+Message](#m610) also reads the group ID. <!-- [S client `FUN_08089f4c`,
+`FUN_0808a300`] -->
+
+The server does not clear the padding after a stored record: it is the old
+contents of the group's message buffer, which grows by `realloc`. <!-- [S
+`FUN_0805d758`, `FUN_0808e010`] --> A user with See Logins In News (74) gets the
+stored records as they are, padding too, such as `a~` after the body in
+`captures/linux-first-connect.pcapng` frame 100. <!-- [S `FUN_0805f09c`,
+`FUN_0805d54c`; O] --> For another user, the server copies each record without
+the login. In [608 News Messages](#m608), the new padding is uninitialized
+memory too, but in [610 News Message](#m610) it is 0. <!-- [S `FUN_0805f09c`,
+`FUN_0805f230`] --> So ignore the padding. `NewsMessage::padding` keeps it, so
+that a record encodes again byte for byte.
 
 ## <a id="m609"></a>609 Get News Message
 Initiator: Client. <!-- [S `FUN_0805d54c`; O] -->
@@ -394,16 +452,21 @@ Struct `PostNewsMessage` (dynamic):<a id="sPostNewsMessage"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `group_id` |  |
-| 0x04 | 8 | `u8[8]` | `ignored_04` | The server ignores these bytes. <!-- [S] --> |
+| 0x04 | 8 | `u8[8]` | `ignored_04` | Unused. 0. <!-- [S `FUN_0805d758`, client `FUN_0808889c`; O] --> |
 | 0x0c | 2 | `u16` | `body_len` |  |
 | 0x0e | 1 | `u8` | `subject_len` |  |
-| 0x0f | 1 | `u8` | `ignored_0f` | The server ignores this byte. <!-- [S] --> |
+| 0x0f | 1 | `u8` | `ignored_0f` | Unused. 0. <!-- [S `FUN_0805d758`, client `FUN_0808889c`; O] --> |
 | 0x10 | `subject_len` | `str` | `subject` | The server keeps at most 0x80 bytes. |
 |  | `body_len` | `str` | `body` | Lines end in CR. The server keeps at most 0x4000 bytes. |
 |  | rest | `u8[]` | `rest` | Any bytes after the body. |
 
 The subject comes before the body, but the body length comes first. <!-- [S
 `FUN_0805d758`] -->
+
+The client clears the 0x10 bytes before the strings, and then fills in the group
+ID and the two lengths, so 0x04 to 0x0b and 0x0f are 0. The server reads only
+the group ID, the lengths, and the strings. <!-- [S client `FUN_0808889c`,
+`FUN_0805d758`] --> Every captured post has 0 there. <!-- [O] -->
 
 Client 1.620 beta 5 for Linux sends the request with no padding: 39, 18, and 23
 bytes in `captures/linux-first-connect.pcapng` frames 94, 107, and 115, and 66
