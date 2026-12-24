@@ -6,7 +6,9 @@ use kdx_codec::{Error, Frame, Handshake, HandshakeCodec, SessionCodec};
 use kdx_proto::handshake::{
     Hello, Proof, CLIENT_SUB_VERSION, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX, VERSION,
 };
-use kdx_proto::session::{Header, MessageType, SessionError, SERVER_MAX_PAYLOAD_LEN};
+use kdx_proto::session::{
+    padding_fill, Header, MessageType, SessionCipher, SessionError, SERVER_MAX_PAYLOAD_LEN,
+};
 use kdx_proto::AccountKey;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::codec::{Decoder, Encoder, Framed};
@@ -157,6 +159,41 @@ fn encoder_checks_data_streams() {
     assert_eq!(dst.len(), 16 + 32);
     assert!(codec.is_idle());
     codec.encode(message, &mut dst).unwrap();
+}
+
+#[test]
+fn data_is_padded_from_the_last_request() {
+    let key = AccountKey::EMPTY_PASSWORD;
+    let cipher = SessionCipher::new(&key);
+    let padding = |frames: Vec<Frame>| {
+        let mut codec = SessionCodec::server(&key);
+        let mut wire = BytesMut::new();
+        for frame in frames {
+            codec.encode(frame, &mut wire).unwrap();
+        }
+        let mut last = wire[wire.len() - 16..].to_vec();
+        cipher.decrypt_blocks(&mut last);
+        last[5..].to_vec()
+    };
+    let data = || Frame::Data(Bytes::from_static(b"hello"));
+    let fill = |txid| {
+        (5..16)
+            .map(|i| padding_fill(txid)[i % 4])
+            .collect::<Vec<u8>>()
+    };
+
+    let request = Frame::Message(header(7, MessageType::PING, 0), Bytes::new());
+    let reply = Header {
+        flags: Header::FLAG_REPLY,
+        ..header(3, MessageType::DOWNLOAD_FILE_DATA, 5)
+    };
+    assert_eq!(
+        padding(vec![request, Frame::DataHeader(reply), data()]),
+        fill(7),
+        "a reply's data takes the fill of the last request"
+    );
+    let own = header(9, MessageType::DOWNLOAD_FILE_DATA, 5);
+    assert_eq!(padding(vec![Frame::DataHeader(own), data()]), fill(9));
 }
 
 #[test]

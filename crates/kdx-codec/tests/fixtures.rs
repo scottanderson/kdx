@@ -215,7 +215,7 @@ fn reencode_byte_for_byte() {
     }
 }
 
-/// Zeroes the last block of 414 data that ends mid-block, whose padding the encoder can't reproduce.
+/// Zeroes the last block of 414 data sent as a reply that ends mid-block, padded from a counter the encoder can't know.
 fn without_download_padding(stream: &[u8], key: &AccountKey, scramble: Scramble) -> Vec<u8> {
     let cipher = SessionCipher::new(key).with_scramble(scramble);
     let mut out = stream.to_vec();
@@ -226,7 +226,10 @@ fn without_download_padding(stream: &[u8], key: &AccountKey, scramble: Scramble)
             .open_data_header(stream[at..at + 16].try_into().unwrap())
             .unwrap();
         at += Header::LEN + header.padded_len() as usize;
-        if header.kind == MessageType::DOWNLOAD_FILE_DATA && !header.len.is_multiple_of(16) {
+        if header.kind == MessageType::DOWNLOAD_FILE_DATA
+            && header.is_reply()
+            && !header.len.is_multiple_of(16)
+        {
             out[at - 16..at].fill(0);
         }
     }
