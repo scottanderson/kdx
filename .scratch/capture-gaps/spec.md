@@ -42,9 +42,10 @@ appear in at least one of them:
 [4200 Key](../../docs/protocol/messages/gconsole.md#m4200),
 [4201 Mouse](../../docs/protocol/messages/gconsole.md#m4201).
 
-[108 Ping](../../docs/protocol/messages/session.md#m108) and
-[118 (unnamed)](../../docs/protocol/messages/session.md#m118) appear only in
-`probe` (the kdx-probe tool), so no GUI client has been seen sending them.
+[118 (unnamed)](../../docs/protocol/messages/session.md#m118) appears only in
+`probe` (the kdx-probe tool), so no GUI client has been seen sending it.
+[108 Ping](../../docs/protocol/messages/session.md#m108) from a GUI client
+appears only once, in `linux-dcc-voice-failed` frame 169.
 [117 SKPK](../../docs/protocol/messages/session.md#m117) appears only between
 two clients (`linux-dcc-voice-failed`). Client 1.600 appears only in
 `first-connect`; every other GUI capture uses Client 1.620 beta 5.
@@ -64,6 +65,7 @@ two clients (`linux-dcc-voice-failed`). Client 1.600 appears only in
 | [175 Upgrade Server Software](../../docs/protocol/messages/administration.md#m175) succeeding<br>its [151 Disconnect Message](../../docs/protocol/messages/administration.md#m151)<br>the relaunched server | server downgrade to 1.600 through [175 Upgrade Server Software](../../docs/protocol/messages/administration.md#m175) | 10 (done) |
 | none new | multi-byte text in names, chat, messages, news, nicks | 09 (done) |
 | [4000 Open Window](../../docs/protocol/messages/gconsole.md#m4000)<br>[4001 Draw](../../docs/protocol/messages/gconsole.md#m4001)<br>[4200 Key](../../docs/protocol/messages/gconsole.md#m4200)<br>[4201 Mouse](../../docs/protocol/messages/gconsole.md#m4201)<br>GConsole on TCP 10900 | GConsole, against a peer of our own | 11 (done) |
+| [105 Server Info](../../docs/protocol/messages/session.md#m105) with a File Transfer port<br>[108 Ping](../../docs/protocol/messages/session.md#m108) and [109 Pong](../../docs/protocol/messages/session.md#m109) from the GUI<br>[110 Set Mini User Icon](../../docs/protocol/messages/session.md#m110) and [111 Mini User Icon Changed](../../docs/protocol/messages/session.md#m111) with other icons | session extras | 16 (ready-for-human) |
 | [117 SKPK](../../docs/protocol/messages/session.md#m117)<br>[404 Delete File/Folder](../../docs/protocol/messages/files.md#m404)<br>[406 Rename File/Folder](../../docs/protocol/messages/files.md#m406)<br>[408 Copy File/Folder](../../docs/protocol/messages/files.md#m408) | no known sender | static analysis first (`re/message-types.md`) |
 
 ## How each session runs
@@ -106,3 +108,4 @@ decides.
 - [Server upgrade](issues/10-server-upgrade.md)
 - [GConsole](issues/11-gconsole.md)
 - [View display with a changing screen](issues/12-view-display-content.md)
+- [Session: ping preference, mini icons, File Transfer port](issues/16-session-ping-icons-transfer-port.md)
