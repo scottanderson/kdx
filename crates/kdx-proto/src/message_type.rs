@@ -197,8 +197,8 @@ message_types! {
 impl MessageType {
     /// Asks the server to resend 107 Server Greeting. Provisional name.
     pub const REQUEST_GREETING: Self = Self(112);
-    /// Sets an unknown per-user value. Provisional name.
-    pub const UNNAMED_118: Self = Self(118);
+    /// Tells the server whether the client holds a purchase certificate. Provisional name.
+    pub const REGISTRATION_NOTICE: Self = Self(118);
     /// GConsole: opens the client's window. Provisional name.
     pub const GCONSOLE_OPEN_WINDOW: Self = Self(4000);
     /// GConsole: draws in the client's window. Provisional name.

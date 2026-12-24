@@ -18,8 +18,11 @@ to that port instead. <!-- [S client `FUN_08052cc0`] -->
 1. The client connects and does the normal handshake with a special login:
    - The login name is 5 bytes: `00`, then the u32 user ID from [105 Server
      Info](messages/session.md#m105) offset 0x24.
-   - The account key is the 32 bytes at [105 Server
-     Info](messages/session.md#m105) offset 0x00, not a password hash.
+   - The account key is `session_key`, the 32 bytes at [105 Server
+     Info](messages/session.md#m105) offset 0x00, not a password hash. Its
+     first half is the first half of the parent's account key, and its second
+     half is random for each login.
+     <!-- [S `FUN_0805270c`, `FUN_08054900`; O `captures/probe.pcapng` frames 257, 337, 372] -->
 2. The server accepts the login only if that user has sent [100 Set
    Identity](messages/session.md#m100), connects from the same IP address, and
    is not itself an attached connection. <!-- [S `FUN_0805270c`] --> The attached

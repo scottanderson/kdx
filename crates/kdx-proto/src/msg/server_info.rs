@@ -8,7 +8,9 @@ use crate::wire::{clamp_u32, len_u8, pad4, widen, Reader, Writer};
 /// What the server tells a client right after it logs in.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ServerInfo {
-    /// Account key for transfer connections; see `Connection::attach` in kdx-client.
+    /// Key for transfer connections: the account key's first 16 bytes, then 16 random bytes.
+    ///
+    /// See `Connection::attach` in kdx-client.
     pub session_key: [u8; 32],
     /// The server's optional File Transfer port; 0 if it has none.
     pub file_transfer_port: u32,
@@ -20,9 +22,9 @@ pub struct ServerInfo {
     pub can_modify_settings: u16,
     /// Bytes 0x2c to 0x45; 0 as sent.
     pub ignored_2c: [u8; 0x1a],
-    /// The u16 at 0x46; Server 1.620 always sends 2, which stops the client's version warning.
-    pub value_46: u16,
-    /// Byte 0x4b; meaning unknown.
+    /// 2 from Servers 1.600 and 1.620, which stops the client's version warning; 0 from 1.520.
+    pub compat_level: u16,
+    /// Byte 0x4b; 0 as sent, and the client ignores it.
     pub ignored_4b: u8,
     /// Server name.
     pub name: Vec<u8>,
@@ -41,7 +43,7 @@ impl Default for ServerInfo {
             version: 0,
             can_modify_settings: 0,
             ignored_2c: [0; 0x1a],
-            value_46: 2,
+            compat_level: 2,
             ignored_4b: 0,
             name: Vec::new(),
             description: Vec::new(),
@@ -64,7 +66,7 @@ impl ServerInfo {
         let version = r.u16()?;
         let can_modify_settings = r.u16()?;
         let ignored_2c = r.array()?;
-        let value_46 = r.at(0x46).u16()?;
+        let compat_level = r.at(0x46).u16()?;
         let [name_len, description_len, address_len] = r.at(0x48).array::<3>()?.map(usize::from);
         let ignored_4b = r.u8()?;
         r.at(Self::HEADER_LEN);
@@ -75,7 +77,7 @@ impl ServerInfo {
             version,
             can_modify_settings,
             ignored_2c,
-            value_46,
+            compat_level,
             ignored_4b,
             name: r.vec(name_len)?,
             description: r.vec(description_len)?,
@@ -94,7 +96,7 @@ impl ServerInfo {
             .u16(self.can_modify_settings)
             .bytes(&self.ignored_2c)
             .at(0x46)
-            .u16(self.value_46)
+            .u16(self.compat_level)
             .u8(len_u8(&self.name, "server name")?)
             .u8(len_u8(&self.description, "server description")?)
             .u8(len_u8(&self.address, "address")?)
@@ -116,7 +118,7 @@ impl std::fmt::Debug for ServerInfo {
             .field("version", &self.version)
             .field("can_modify_settings", &self.can_modify_settings)
             .field("ignored_2c", &self.ignored_2c)
-            .field("value_46", &self.value_46)
+            .field("compat_level", &self.compat_level)
             .field("ignored_4b", &self.ignored_4b)
             .field("name", &String::from_utf8_lossy(&self.name))
             .field("description", &String::from_utf8_lossy(&self.description))

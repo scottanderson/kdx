@@ -151,14 +151,14 @@ pub(super) fn set_mini_user_icon(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     };
     let mut changed = false;
     ctx.state.update_user(ctx.user_id, |u| {
-        changed = u.record.mini_icon != icon.status;
-        u.record.mini_icon = icon.status;
+        changed = u.record.mini_icon != icon.index;
+        u.record.mini_icon = icon.index;
     });
     if changed {
         let notice = MiniUserIconChanged {
             user_id: ctx.user_id,
             icon: MiniUserIcon {
-                status: icon.status,
+                index: icon.index,
                 ..MiniUserIcon::default()
             },
         };
@@ -219,7 +219,7 @@ pub(super) fn my_address(ctx: &Ctx<'_>) -> Handled {
 pub(super) fn registration(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     if let Ok(notice) = RegistrationNotice::decode(payload) {
         ctx.state.update_user(ctx.user_id, |u| {
-            u.registration = if notice.value == 0 {
+            u.registration = if notice.certificate_len == 0 {
                 Registration::Unregistered
             } else {
                 Registration::Registered

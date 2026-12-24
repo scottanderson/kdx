@@ -726,17 +726,17 @@ fn summary(kind: MessageType, payload: &[u8]) -> Result<Option<String>> {
         MessageType::SERVER_ICON => format!("{} bytes", ServerIcon::decode(payload)?.0.len()),
         MessageType::SERVER_GREETING => quoted(&ServerGreeting::decode(payload)?.text),
         MessageType::SET_MINI_USER_ICON => {
-            format!("status {}", MiniUserIcon::decode(payload)?.status)
+            format!("icon {}", MiniUserIcon::decode(payload)?.index)
         }
         MessageType::MINI_USER_ICON_CHANGED => {
             let changed = MiniUserIconChanged::decode(payload)?;
-            format!("user {} status {}", changed.user_id, changed.icon.status)
+            format!("user {} icon {}", changed.user_id, changed.icon.index)
         }
-        MessageType::UNNAMED_118 => {
+        MessageType::REGISTRATION_NOTICE => {
             let notice = RegistrationNotice::decode(payload)?;
             format!(
                 "value {} ({})",
-                notice.value,
+                notice.certificate_len,
                 if notice.is_registered() {
                     "registered"
                 } else {

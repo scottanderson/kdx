@@ -207,6 +207,7 @@ Message types the protocol reference does not cover yet are listed in
 | `0x0805c87c` | send a message to the users whose class is in a class bitmap ([613 News Message Posted](../docs/protocol/messages/news.md#m613)) |
 | `0x0804af04` / `0x0804b304` | encode a user record / handle [100 Set Identity](../docs/protocol/messages/session.md#m100) (hidden marker check) |
 | `0x0804b114` | post-login: sends [105 Server Info](../docs/protocol/messages/session.md#m105), [107 Server Greeting](../docs/protocol/messages/session.md#m107), [106 Server Icon](../docs/protocol/messages/session.md#m106), [213 Must Join Chat](../docs/protocol/messages/chat.md#m213) |
+| `0x0804b6d4` / `0x0804b738` | [110 Set Mini User Icon](../docs/protocol/messages/session.md#m110) handler / send [107 Server Greeting](../docs/protocol/messages/session.md#m107) |
 | `0x08061d80` | write a server history record and push [183 Server History Added](../docs/protocol/messages/administration.md#m183) |
 | `0x080969f8` / `0x08069880` / `0x08096b4c` | file path: decode / validate / join to a host path |
 | `0x0804ef00` / `0x0804f8d0` | [422 Volume Info](../docs/protocol/messages/files.md#m422) builder (editable bits `caps & 2 \| 1`) / [423 Set Volume Info](../docs/protocol/messages/files.md#m423) handler |
@@ -264,6 +265,9 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x0804bac0` | connect; default port by type (10700, 10600, 10800, 10900) |
 | `KDXClientBETA5-Lnx` | `0x0812c760` | account editor privilege table: {label, bit} pairs |
 | `KDXClientBETA5-Lnx` | `0x0804c01c` | send [118 (unnamed)](../docs/protocol/messages/session.md#m118) (license report) on a timer |
+| `KDXClientBETA5-Lnx` | `0x0804e490` / `0x0804e554` | [108 Ping](../docs/protocol/messages/session.md#m108) timer tick (300 s) / start or stop the timer by the preference |
+| `KDXClientBETA5-Lnx` | `0x08080a88` / `0x0812efe0` | chat commands (`/away`, `/afk`, `/back`, `/xicon`) / the 20 FNV-1 hashes (seed 0) of the `/xicon` words |
+| `KDXClientBETA5-Lnx` | `0x0804e6b8` / `0x08128ed4` | menu command dispatcher / its jump table, by command ID |
 | `KDXClientBETA5-Lnx` | `0x0804d654` | build the [100 Set Identity](../docs/protocol/messages/session.md#m100) user record |
 | `KDXClientBETA5-Lnx` | `0x080542b4` | draw a user list row: account color strip, background (gradient with flag bit 2), text color |
 | `KDXClientBETA5-Lnx` | `0x080561c0` / `0x08056a54` | [102 User Changed](../docs/protocol/messages/session.md#m102) handler (color timer for flag bit 1) / add a user from a record |
@@ -291,10 +295,12 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x08069578` | tracker connection: sends [700 Get Tracker Group List](../docs/protocol/messages/tracker.md#m700)<br>dispatches:<br>[1 Status](../docs/protocol/messages/status.md#m1)<br>[107 Server Greeting](../docs/protocol/messages/session.md#m107)<br>[116 Your Address](../docs/protocol/messages/session.md#m116)<br>[701 Tracker Group List](../docs/protocol/messages/tracker.md#m701)<br>[703 Tracker Server List](../docs/protocol/messages/tracker.md#m703)<br>[711 TrackerServ Settings Info](../docs/protocol/messages/tracker.md#m711)<br>[713 Set TrackerServ Settings Done](../docs/protocol/messages/tracker.md#m713)<br>[721 TrackerServ Statistics](../docs/protocol/messages/tracker.md#m721) |
 | `KDXClientBETA5-Lnx` | `0x08068bcc` / `0x08068da0` / `0x08069ac4` | [701 Tracker Group List](../docs/protocol/messages/tracker.md#m701) handler / [703 Tracker Server List](../docs/protocol/messages/tracker.md#m703) handler / send [702 Get Tracker Server List](../docs/protocol/messages/tracker.md#m702) |
 | `KDXClient1600-Win` | `0x0046d0b0` / `0x0046d430` | create connection object / set its payload limit |
+| `KDXClient1600-Win` | `0x00401000` | message type → name (jump table at `0x004c2c18`) |
 | `KDXClient1600-Win` | `0x0046e860` / `0x0046ed70` | session: receive and validate header (0x40075 if over the limit) / send header only |
 | `KDXClient1600-Win` | `0x00402310` | connect to a server; sets the payload limit to 0x100000 |
 | `KDXClient1600-Win` | `0x0041b970` / `0x00448830` | send [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) keyboard / GConsole [4200 Key](../docs/protocol/messages/gconsole.md#m4200) |
 | `KDXClient1600-Win` | `0x00463870` / `0x00463970` | modifier bits from the key state / key code to character; both index the key code table at `0x004ff1e8` |
+| `KDXServer1600-Win` | `0x004170a0` | message type → name (jump table at `0x00471a18`) |
 | `KDXServer1600-Win` | `0x00418dc0` / `0x00418fc0` / `0x00419110` | [900 Open View Display](../docs/protocol/messages/view-display.md#m900) / [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904) mouse / [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) keyboard |
 | `KDXServer1600-Win` | `0x00418850` / `0x00418740` / `0x00418470` | view display: grab and diff the screen, send [903 View Display Update](../docs/protocol/messages/view-display.md#m903) / run encoder / two-color encoder |
 | `KDXServer1600-Win` | `0x004157b0` / `0x0042ff90` | handler for [113 Get Extra Server Info](../docs/protocol/messages/session.md#m113) / OS kind, version, and name from `GetVersionExA` |
