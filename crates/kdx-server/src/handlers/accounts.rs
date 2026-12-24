@@ -26,6 +26,21 @@ const MAX_EDITOR: usize = 0x40;
 /// The smallest 504 Set Account Class: the class record up to its strings.
 const MIN_CLASS_LEN: usize = 0x38;
 
+/// Offset of the editor login length in 504 Set Account Class.
+const CLASS_EDITOR_LEN_AT: usize = 0x36;
+
+/// Offset of the editor login length in 507 Create Account.
+const ACCOUNT_EDITOR_LEN_AT: usize = 0x7d;
+
+/// The request with its editor login length set to 0, for handlers that ignore the editor.
+fn without_editor(payload: &[u8], len_at: usize) -> Vec<u8> {
+    let mut payload = payload.to_vec();
+    if let Some(len) = payload.get_mut(len_at) {
+        *len = 0;
+    }
+    payload
+}
+
 /// Refuses a malformed request with 0x10002, as the account handlers do.
 fn invalid<E>(_: E) -> Refusal {
     Refusal(code::INVALID_VALUE)
@@ -158,7 +173,8 @@ pub(super) async fn set_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     if payload.len() < MIN_CLASS_LEN {
         return Err(Refusal(code::INVALID_VALUE));
     }
-    let sent = AccountClass::decode_set(payload).map_err(invalid)?;
+    let sent =
+        AccountClass::decode_set(&without_editor(payload, CLASS_EDITOR_LEN_AT)).map_err(invalid)?;
     check_grant(&user, sent.privileges)?;
     let accounts = &ctx.state.providers().accounts;
     accounts
@@ -230,7 +246,7 @@ fn stored(sent: Account, requester: &User) -> Account {
 /// 507 Create Account.
 pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
-    let sent = Account::decode(payload).map_err(invalid)?;
+    let sent = Account::decode(&without_editor(payload, ACCOUNT_EDITOR_LEN_AT)).map_err(invalid)?;
     let accounts = &ctx.state.providers().accounts;
     let class = accounts.class(sent.class_index).await;
     check_grant(&user, merged_privileges(class.as_ref(), &sent))?;
