@@ -240,7 +240,7 @@ types](../README.md#message-types) tells where the names come from.
 | Type | Message | Role | Client↔Client (DCC) | Client↔Server | Client↔Tracker | Client↔GConsole |
 |---:|---|---|:---:|:---:|:---:|:---:|
 | 900 | [Open View Display](view-display.md#m900) | Request, reply [902 View Display Params](view-display.md#m902) |  | Client |  |  |
-| 901 | [Close View Display](view-display.md#m901) | Request |  | Client |  |  |
+| 901 | [Close View Display](view-display.md#m901) | Never sent; a kind of history record in [183 Server History Added](administration.md#m183) |  |  |  |  |
 | 902 | ↳ [View Display Params](view-display.md#m902) | Reply to [900 Open View Display](view-display.md#m900) |  | Server |  |  |
 | 903 | [View Display Update](view-display.md#m903) | Screen updates after [902 View Display Params](view-display.md#m902) |  | Server |  |  |
 | 904 | [View Display Mouse](view-display.md#m904) | Request |  | Client |  |  |

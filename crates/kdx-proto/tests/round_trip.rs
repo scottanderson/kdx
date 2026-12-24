@@ -30,6 +30,7 @@ use kdx_proto::msg::tracker::{
 };
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, UploadFile, UploadReply};
 use kdx_proto::msg::user::{MiniUserIconChanged, UserDeparted};
+use kdx_proto::msg::view_display::{ViewDisplayKeyboard, ViewDisplayParams};
 use kdx_proto::msg::{Decoded, FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::AccountKey;
@@ -774,6 +775,20 @@ fn nonzero_gaps_round_trip() {
         draw.encode().unwrap(),
         &[6..8, 0x0c..0x0f, 0x0f..0x10],
         |p| Draw::decode(p).unwrap().encode().unwrap(),
+    );
+
+    // View display.
+    gaps(
+        "902",
+        ViewDisplayParams::default().encode().to_vec(),
+        &[4..0x10],
+        |p| ViewDisplayParams::decode(p).unwrap().encode().to_vec(),
+    );
+    gaps(
+        "905",
+        ViewDisplayKeyboard::default().encode().to_vec(),
+        &[8..0x0b],
+        |p| ViewDisplayKeyboard::decode(p).unwrap().encode().to_vec(),
     );
 }
 

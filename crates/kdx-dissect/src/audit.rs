@@ -29,6 +29,9 @@ use kdx_proto::msg::transfer::{
 };
 use kdx_proto::msg::user::{MiniUserIcon, MiniUserIconChanged, RegistrationNotice, UserDeparted};
 use kdx_proto::msg::user_info::GetUserInfo;
+use kdx_proto::msg::view_display::{
+    ViewDisplayKeyboard, ViewDisplayMouse, ViewDisplayParams, ViewDisplayUpdate,
+};
 use kdx_proto::msg::{DecodeError, EncodeError};
 use kdx_proto::msg::{FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord};
 use kdx_proto::MessageType;
@@ -223,6 +226,10 @@ fn reencode(kind: MessageType, p: &[u8]) -> Option<Result<Vec<u8>, Fault>> {
         M::TRACKER_SERVER_LIST => list!(ServerListEntry),
         M::TRACKERSERV_SETTINGS_INFO | M::SET_TRACKERSERV_SETTINGS => one!(TrackerSettings),
         M::TRACKERSERV_STATISTICS => one!(TrackerStats),
+        M::VIEW_DISPLAY_PARAMS => one!(ViewDisplayParams),
+        M::VIEW_DISPLAY_UPDATE => one!(ViewDisplayUpdate),
+        M::VIEW_DISPLAY_MOUSE => one!(ViewDisplayMouse),
+        M::VIEW_DISPLAY_KEYBOARD => one!(ViewDisplayKeyboard),
         M::GCONSOLE_OPEN_WINDOW => one!(OpenWindow),
         M::GCONSOLE_DRAW => one!(Draw),
         M::GCONSOLE_KEY => one!(Key),

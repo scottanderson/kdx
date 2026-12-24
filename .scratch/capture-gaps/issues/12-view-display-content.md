@@ -9,7 +9,14 @@ two-color and bitmap codes, a later
 [904 View Display Mouse](../../../docs/protocol/messages/view-display.md#m904)
 and
 [905 View Display Keyboard](../../../docs/protocol/messages/view-display.md#m905)
-reaching the server's screen
+reaching the server's screen, the
+[904 View Display Mouse](../../../docs/protocol/messages/view-display.md#m904)
+buttons, wheel, modifiers, and click bits of Client 1.620 beta 5, kind 3 of
+[905 View Display Keyboard](../../../docs/protocol/messages/view-display.md#m905)
+from Client 1.600 for Windows, the key-up key code, and the history records for
+opening and closing the view in
+[183 Server History Added](../../../docs/protocol/messages/administration.md#m183).
+Origin: message-formats 12
 
 `captures/win-view-display.pcapng` (issue 06) only exercised
 [903 View Display Update](../../../docs/protocol/messages/view-display.md#m903)
@@ -63,5 +70,36 @@ Steps:
 5. Repeat 2-3 with Client 1.600 for Windows under Wine, to compare its
    [905 View Display Keyboard](../../../docs/protocol/messages/view-display.md#m905)
    key codes and whether its keys arrive.
+
+Added by message-formats 12, which read these statically
+(`docs/protocol/messages/view-display.md`). Before step 2, log in a second
+admin with `kdx` and join the history
+([180 Server History Join](../../../docs/protocol/messages/administration.md#m180)),
+so that it gets each new record. Then, with Client 1.620 beta 5 in the view:
+
+6. Right-click, middle-click, and turn the wheel one step up and one step down
+   ([904 View Display Mouse](../../../docs/protocol/messages/view-display.md#m904):
+   buttons 2 and 3; kind 4 with button 4 and wheel 0x0078, then button 5 and
+   wheel 0xff88, probably twice for each step).
+7. Double-click, then triple-click (kind 1 with modifier bit 0x10000 on the
+   second press, 0x20000 on the third). Shift-click and Control-click
+   (modifiers 8 and 0x21). With the Windows key held, click: the server should
+   play it as a right click.
+8. Press and release `a` on the keyboard by hand, not with a typing tool, and
+   hold Shift while pressing `b`
+   ([905 View Display Keyboard](../../../docs/protocol/messages/view-display.md#m905)).
+   The code says the key up carries the usage (4), but `win-view-display`
+   frames 314, 318, and 322 have 0; this shows which is right. The `b` should
+   have modifier 8. Hold `c` for two seconds: Client 1.620 beta 5 should send
+   only kinds 1 and 2, never 3.
+9. Close the view. The second admin should get a
+   [183 Server History Added](../../../docs/protocol/messages/administration.md#m183)
+   of kind 900 (0x384) when the view opened in step 2, and one of kind 901
+   (0x385) now.
+10. In step 5, hold a key with Client 1.600 for Windows. Its repeats are kind 3
+    only if Windows gives a repeat count of 2 or more, so they are probably
+    kind 1.
+
+The results of steps 6 to 10 are guesses from the code. <!-- [I] -->
 
 ## Comments

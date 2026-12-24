@@ -20,6 +20,7 @@ pub mod tracker;
 pub mod transfer;
 pub mod user;
 pub mod user_info;
+pub mod view_display;
 
 pub use color::Color;
 pub use path::FilePath;

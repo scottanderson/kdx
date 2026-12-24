@@ -55,10 +55,6 @@ const EXPECTED: &[&str] = &[
 ///
 /// Each one is a gap in an issue under `.scratch/message-formats/`.
 const NO_CODEC: &[MessageType] = &[
-    MessageType::VIEW_DISPLAY_PARAMS,
-    MessageType::VIEW_DISPLAY_UPDATE,
-    MessageType::VIEW_DISPLAY_MOUSE,
-    MessageType::VIEW_DISPLAY_KEYBOARD,
     MessageType::START_VOICE_REPLY,
     MessageType::SET_VOICE_FORMAT,
 ];

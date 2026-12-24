@@ -316,6 +316,7 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x08074a6c` / `0x080b06f0` | [401 File List](../docs/protocol/messages/files.md#m401) handler / kind text and icon from a kind code |
 | `KDXClientBETA5-Lnx` | `0x08075268` / `0x08074254` | [410 File/Folder Info](../docs/protocol/messages/files.md#m410) handler (info window) / send [411 Set File/Folder Info](../docs/protocol/messages/files.md#m411) with a flag per edited field |
 | `KDXClientBETA5-Lnx` | `0x080771cc` / `0x08077d9c` | send [412 Download File](../docs/protocol/messages/files.md#m412) and read its reply / send [415 Upload File](../docs/protocol/messages/files.md#m415) and read its reply |
+| `KDXClientBETA5-Lnx` | `0x08116398` / `0x08116c10` | X modifier state to modifier bits / X button event: swap buttons 2 and 3, wheel, double and triple click bits |
 | `KDXClientBETA5-Lnx` | `0x080758dc` / `0x08074420` | [422 Volume Info](../docs/protocol/messages/files.md#m422) handler / send [423 Set Volume Info](../docs/protocol/messages/files.md#m423) with a bit per edited field |
 | `KDXClientBETA5-Lnx` | `0x080a0410` | make a text field read-only when its bit is clear |
 | `KDXClientBETA5-Lnx` | `0x0806fc68` / `0x0806f1f4` | send [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904) mouse / [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) keyboard |
@@ -339,9 +340,11 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClient1600-Win` | `0x00402310` | connect to a server; sets the payload limit to 0x100000 |
 | `KDXClient1600-Win` | `0x004347c0` | send [600 Create Newsgroup](../docs/protocol/messages/news.md#m600) or [604 Set Newsgroup](../docs/protocol/messages/news.md#m604) |
 | `KDXClient1600-Win` | `0x0041b970` / `0x00448830` | send [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) keyboard / GConsole [4200 Key](../docs/protocol/messages/gconsole.md#m4200) |
+| `KDXClient1600-Win` | `0x0041c430` / `0x00461850` | send [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904) / key message to event (a repeat is event 7) |
 | `KDXClient1600-Win` | `0x00463870` / `0x00463970` | modifier bits from the key state / key code to character; both index the key code table at `0x004ff1e8` |
 | `KDXServer1600-Win` | `0x004170a0` | message type → name (jump table at `0x00471a18`) |
 | `KDXServer1600-Win` | `0x00418dc0` / `0x00418fc0` / `0x00419110` | [900 Open View Display](../docs/protocol/messages/view-display.md#m900) / [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904) mouse / [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) keyboard |
+| `KDXServer1600-Win` | `0x00401310` | close a connection and write its [history record](../docs/protocol/messages/administration.md#m184) by the connection's kind: 0xba, 0xbb, or 0x385 |
 | `KDXServer1600-Win` | `0x00418850` / `0x00418740` / `0x00418470` | view display: grab and diff the screen, send [903 View Display Update](../docs/protocol/messages/view-display.md#m903) / run encoder / two-color encoder |
 | `KDXServer1600-Win` | `0x004157b0` / `0x0042ff90` | handler for [113 Get Extra Server Info](../docs/protocol/messages/session.md#m113) / OS kind, version, and name from `GetVersionExA` |
 | `KDXServer1600-Win` | `0x00418d60` | view display timer: grab again every 1500 ms |

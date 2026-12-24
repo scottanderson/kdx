@@ -59,6 +59,7 @@ fn key(name: &str) -> AccountKey {
         "probe-53518" => "probe-53514",
         "probe-56352" => "probe-56346",
         "linux-files-50904" | "linux-files-51076" | "linux-files-54196" => "linux-files-59246",
+        "win-view-display-36564" => "win-view-display-52144",
         _ => return AccountKey::from_password(PASSWORD),
     };
     let (_, frames) = decode(
