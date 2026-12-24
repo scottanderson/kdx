@@ -10,6 +10,22 @@
 //! The functions that load, save, or download a table block on files or the
 //! network. In async code, call them before the runtime starts or in tokio's
 //! `spawn_blocking`.
+//!
+//! A malformed file or archive gives an error, never a panic.
+
+#![warn(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
+
+mod zip;
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -55,7 +71,7 @@ pub enum Error {
     /// The file is not one that can hold this story.
     #[error("not a KDX program, a saved {0}, or a zip archive")]
     NotATable(Story),
-    /// The zip archive is damaged.
+    /// The zip archive is damaged, or its files are too large.
     #[error("{0}")]
     Zip(&'static str),
 }
@@ -97,7 +113,7 @@ const fn legacy_cache_file(story: Story) -> &'static str {
     }
 }
 
-/// Largest archive or inflated file this module reads.
+/// Largest archive, or total of inflated files, this crate reads.
 const MAX_FILE_LEN: u64 = 32 << 20;
 
 /// Where the story is cached: `$XDG_CACHE_HOME/kdx/table` or `~/.cache/kdx/table`,
@@ -108,7 +124,8 @@ pub fn cache_path(story: Story) -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
     let sub_protocol = story.sub_protocol();
-    let name = String::from_utf8_lossy(&sub_protocol[1..]).to_ascii_lowercase();
+    let name = sub_protocol.strip_prefix(b"%").unwrap_or(&sub_protocol);
+    let name = String::from_utf8_lossy(name).to_ascii_lowercase();
     Some(dir.join("kdx").join("table").join(format!("{name}.bin")))
 }
 
@@ -122,17 +139,17 @@ pub fn cached(story: Story) -> Option<ChallengeTable> {
 
 /// Moves a story from its legacy cache path to `path`, or removes it if `path` holds a valid one.
 fn migrate(story: Story, path: &Path) {
-    let Some(legacy) = path.parent().and_then(Path::parent) else {
+    let Some((dir, parent)) = path.parent().and_then(|dir| Some((dir, dir.parent()?))) else {
         return;
     };
-    let legacy = legacy.join(legacy_cache_file(story));
+    let legacy = parent.join(legacy_cache_file(story));
     let Ok(old) = std::fs::read(&legacy) else {
         return;
     };
     let valid = |bytes: &[u8]| ChallengeTable::from_bytes(story, bytes).is_ok();
     if std::fs::read(path).is_ok_and(|new| valid(&new)) {
         let _ = std::fs::remove_file(&legacy);
-    } else if valid(&old) && std::fs::create_dir_all(path.parent().expect("has a parent")).is_ok() {
+    } else if valid(&old) && std::fs::create_dir_all(dir).is_ok() {
         let _ = std::fs::rename(&legacy, path);
     }
 }
@@ -206,7 +223,7 @@ fn from_file_bytes(story: Story, bytes: &[u8]) -> Result<ChallengeTable> {
         return Ok(table);
     }
     if bytes.starts_with(b"PK\x03\x04") {
-        for entry in zip_entries(bytes)? {
+        for entry in zip::entries(bytes, MAX_FILE_LEN)? {
             if let Ok(table) = ChallengeTable::extract(story, &entry?) {
                 return Ok(table);
             }
@@ -214,51 +231,6 @@ fn from_file_bytes(story: Story, bytes: &[u8]) -> Result<ChallengeTable> {
         return Err(Error::NotInArchive(story));
     }
     Err(Error::NotATable(story))
-}
-
-/// Inflates each stored or deflated file in a zip archive, using its central directory.
-fn zip_entries(zip: &[u8]) -> Result<impl Iterator<Item = io::Result<Vec<u8>>> + '_> {
-    let slice = |at: usize, len: usize| {
-        zip.get(at..)
-            .and_then(|rest| rest.get(..len))
-            .ok_or(Error::Zip("truncated zip"))
-    };
-    let u16_at = |at| slice(at, 2).map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])));
-    let u32_at = |at| slice(at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
-    let eocd = zip
-        .windows(4)
-        .rposition(|w| w == b"PK\x05\x06")
-        .ok_or(Error::Zip("no zip central directory"))?;
-    let count = u16_at(eocd + 10)?;
-    let mut at = u32_at(eocd + 16)?;
-    let mut entries = Vec::with_capacity(count);
-    for _ in 0..count {
-        if slice(at, 4)? != b"PK\x01\x02" {
-            return Err(Error::Zip("bad zip central directory entry"));
-        }
-        let method = u16_at(at + 10)?;
-        let packed = u32_at(at + 20)?;
-        let local = u32_at(at + 42)?;
-        at += 46 + u16_at(at + 28)? + u16_at(at + 30)? + u16_at(at + 32)?;
-        if slice(local, 4)? != b"PK\x03\x04" {
-            return Err(Error::Zip("bad zip local header"));
-        }
-        let start = local + 30 + u16_at(local + 26)? + u16_at(local + 28)?;
-        entries.push((method, slice(start, packed)?));
-    }
-    Ok(entries
-        .into_iter()
-        .filter_map(|(method, data)| match method {
-            0 => Some(Ok(data.to_vec())),
-            8 => {
-                let mut out = Vec::new();
-                let inflated = flate2::read::DeflateDecoder::new(data)
-                    .take(MAX_FILE_LEN)
-                    .read_to_end(&mut out);
-                Some(inflated.map(|_| out))
-            }
-            _ => None,
-        }))
 }
 
 #[cfg(doctest)]
@@ -365,7 +337,10 @@ mod tests {
         zip.extend(1u16.to_le_bytes());
         zip.extend([0; 4]);
         zip.extend(directory.to_le_bytes());
-        let files: Vec<_> = zip_entries(&zip).unwrap().map(io::Result::unwrap).collect();
+        let files: Vec<_> = zip::entries(&zip, MAX_FILE_LEN)
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
         assert_eq!(files, [b"x"]);
         let none = from_file_bytes(Story::Kdx, &zip);
         assert!(matches!(none, Err(Error::NotInArchive(_))), "{none:?}");

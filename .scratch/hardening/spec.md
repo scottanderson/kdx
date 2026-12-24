@@ -9,8 +9,9 @@ an error.
 `kdx-proto` proves that its decoders never panic in
 `crates/kdx-proto/tests/no_panic.rs`. Its `crates/kdx-proto/src/lib.rs` turns
 on the clippy lints for panicking constructs, and its
-`crates/kdx-proto/clippy.toml` allows them in tests. The crates that use
-`kdx-proto` have parsers of their own that no test of this kind covers yet.
+`crates/kdx-proto/clippy.toml` allows them in tests. `kdx-codec`,
+`kdx-dissect`, `kdx-table`, and the settings reader of `kdx-tracker` do the
+same. The parsers in `kdx-server` and `kdx-daemon` are left.
 
 ## Scope
 
