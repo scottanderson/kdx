@@ -72,6 +72,9 @@ pub fn read_records(path: &Path) -> Result<Option<Vec<Record>>> {
 }
 
 /// Writes `records` to `path` through a temporary file, which is on disk before it replaces `path`.
+///
+/// A temporary file left by an earlier run is removed first, so the new one
+/// is made with owner-only access.
 pub fn write_records(path: &Path, records: &[Record]) -> std::io::Result<()> {
     let mut data = MAGIC.to_vec();
     data.extend_from_slice(&VERSION.to_be_bytes());
@@ -82,8 +85,12 @@ pub fn write_records(path: &Path, records: &[Record]) -> std::io::Result<()> {
         data.extend_from_slice(bytes);
     }
     let temp = temp_path(path);
+    match std::fs::remove_file(&temp) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err),
+        _ => {}
+    }
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     owner_only(&mut options);
     let mut file = options.open(&temp)?;
     file.write_all(&data)?;
