@@ -102,6 +102,8 @@ an upgrade, and no other flags. <!-- [S `FUN_0804c42c`, `FUN_08061598`,
 name. It shows "(no message)" for an empty message.
 <!-- [S client `FUN_08052e60`] -->
 
+The strings follow in the order that the table shows. <!-- [S `FUN_0804c42c`, `FUN_08061598`, `FUN_0806172c`] -->
+
 In the same capture, the [151 Disconnect Message](#m151) at frame 161 has user
 ID 2, flags 0, and the name `kdx-lab-linux`. <!-- [O] --> The sender was also
 the target there. `kdx_proto::msg::admin::DisconnectMessage` re-encodes it byte
@@ -168,6 +170,10 @@ Struct `UserInfo` (dynamic):<a id="sUserInfo"></a>
 |  | `ignored_43_len` | `str` | `ignored_43` |  |
 |  | pad4 | `u8[]` | `padding` | Zeros. |
 |  | rest | [`UserTransfer`](#sUserTransfer)`[]` | `transfers` | `transfer_count` records. Rust `padding` holds them. |
+
+The strings follow in the order of their lengths. <!-- [S `FUN_0804c8a8`] -->
+The server takes the string at 0x3e from the same field as the user record's
+info text. <!-- [S `FUN_0804c8a8`, `FUN_0804af04`] -->
 
 The server zeroes the first 0x44 bytes, writes the fields and the strings, and
 pads them with zeros. <!-- [S `FUN_0804c8a8`] --> `account_name` is the name of
@@ -415,6 +421,8 @@ Struct `MainSettings` (dynamic):<a id="sMainSettings"></a>
 |  | `address_len` | `str` | `address` | At most 0x7f bytes. |
 |  | pad4 | `u8[]` | `padding` | Zeros; kept when they are not or when the section ends first. |
 
+The strings follow in the order that the table shows. <!-- [S `FUN_08060268`] -->
+
 The server reads the main section only if it is at least 0x5c bytes long and
 holds its three strings. It cuts the strings to the lengths in the table. <!--
 [S `FUN_08060268`] -->
@@ -515,6 +523,8 @@ Struct `TrackerEntry` (dynamic):<a id="sTrackerEntry"></a>
 |  | `groups_len` | `str[6]` | `groups` | One line of the Groups field each: `Lab, Lab2` in frames 20 and 209, `Lab` in 252. <!-- [O `captures/linux-tracker.pcapng` frames 20, 209, 252] --> |
 |  | pad4 | `u8[]` | `padding` | Zeros; kept when they are not or when the section ends first. |
 
+The strings follow in the order that the table shows. <!-- [S `FUN_08061c10`] -->
+
 These are the strings of the Edit Tracker dialog: Name, Comments, Address,
 Login, Password, and Groups. <!-- [S client `FUN_0808b290`, client
 `FUN_0808b4d4`] --> The client writes one group for each line of its Groups
@@ -555,6 +565,8 @@ Struct `AddressRule` (dynamic):<a id="sAddressRule"></a>
 |  | `comments_len` | `str` | `comments` | The client keeps at most 0xff bytes. |
 |  | `ignored_1b_len` | `str` | `ignored_1b` | Unused. |
 |  | pad4 | `u8[]` | `padding` | Zeros; kept when they are not or when the section ends first. |
+
+The strings follow in the order that the table shows. <!-- [S `FUN_08060268`] -->
 
 When a client connects, the server takes the first rule that has not expired
 and whose `address` matches the client's address. It refuses the connection if
@@ -820,6 +832,8 @@ Struct `HistoryRecord` (dynamic):<a id="sHistoryRecord"></a>
 |  | `ignored_4b_len` | `str` | `ignored_4b` |  |
 |  | `path_len` | [`FilePath`](../encodings.md#sFilePath) | `path` |  |
 |  | pad4 | `u8[]` | `padding` |  |
+
+The strings follow in the order that the table shows. <!-- [S `FUN_08061d80`] -->
 
 The server zeroes the first 0x4c bytes of each record and writes the fields and
 the strings, but not the padding. It writes 0 as `error_code` in every record.

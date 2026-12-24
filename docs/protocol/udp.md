@@ -121,6 +121,9 @@ Struct `Registration` (dynamic):<a id="sRegistration"></a>
 |  | `ignored_3f_len` | `str` | `ignored_3f` | Unused: empty from every sender. |
 |  | pad4 | `u8[]` | `padding` | The datagram is padded to a multiple of 4. Server 1.620 does not clear the padding. |
 
+The strings follow in the order that the table shows.
+<!-- [S tracker `FUN_0804c048`, `FUN_0804b960`, server `FUN_08060e4c`] -->
+
 ## Checksum
 
 The checksum is CRC-32 with polynomial 0x04c11db7, MSB first (entry 1 of the

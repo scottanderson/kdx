@@ -153,6 +153,9 @@ Struct `ChatWindowInfo` (dynamic):<a id="sChatWindowInfo"></a>
 In frame 68 of `captures/probe.pcapng`, only the name (`Public Chat`) is set,
 and the payload is not padded.
 
+The server sends 0 at 0x23. The client counts 0x23 as a sixth length in its
+bound on the payload, but reads no string for it. <!-- [S server `FUN_08058710`, client `FUN_08082b90`] -->
+
 In `captures/linux-chat-rooms.pcapng`, the flags are 2 for a voice chat (frames
 70 and 115) and 0 for Public Chat (frame 176). The time is set for Public Chat,
 and 0 for chats made with [217 Create Chat](#m217). <!-- [O] -->
@@ -399,6 +402,9 @@ Struct `ChatTopicChanged` (dynamic):<a id="sChatTopicChanged"></a>
 | 0x1c | `topic_len` | `str` | `topic` |  |
 |  | `nick_len` | `str` | `nick` | The setter's nick, at most 0x3f bytes. |
 
+The topic comes first, then the nick, in the order of their lengths.
+<!-- [S server `FUN_08058eac`, client `FUN_080838e8`] -->
+
 The server stores the topic, the setter's nick, and the time in the chat, so a
 later [203 Chat Window Info](#m203) carries them. It writes 0 in `ignored_10`
 and `ignored_1a`. <!-- [S `FUN_08058eac`] --> The client does not read them. It
@@ -478,6 +484,10 @@ Struct `ChatInvitation` (dynamic):<a id="sChatInvitation"></a>
 | 0x1c | `message_len` | `str` | `message` | The request's message. |
 |  | `name_len` | `str` | `name` |  |
 |  | `topic_len` | `str` | `topic` |  |
+
+The server writes the message, the chat's name, and the chat's topic, in the
+order of their lengths. <!-- [S `FUN_080591ac`] --> The client reads them in the
+same order. <!-- [S client `FUN_08083c98`] -->
 
 The server clears the 0x1c-byte header. It copies the request's invitee count
 as sent, and its message, then adds the chat's member count, name, and topic.
@@ -573,6 +583,9 @@ Struct `ChatListEntry` (dynamic):<a id="sChatListEntry"></a>
 | 0x14 | `name_len` | `str` | `name` |  |
 |  | `description_len` | `str` | `description` |  |
 |  | pad4 | `u8[]` | `padding` |  |
+
+The name comes first, then the description, in the order of their lengths.
+<!-- [S server `FUN_080594dc`, client `FUN_08084040`] -->
 
 The lab has Public Chat (1), Voice Chat (2, flags 2), and Admin Lounge (3).
 Chats made with [217 Create Chat](#m217) follow, with random chat IDs

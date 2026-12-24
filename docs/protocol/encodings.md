@@ -242,6 +242,9 @@ Struct `UserRecord` (dynamic):<a id="sUserRecord"></a>
 |  | `info_len` | `str` | `info` | At most 0x7f bytes. |
 |  | pad4 | `u8[]` | `padding` | Zeros from the server. The client sends none. |
 
+The strings follow in the order that the table shows.
+<!-- [S server `FUN_0804af04`, `FUN_0804b304`, client `FUN_0808fbc0`] -->
+
 - The client sends [100 Set Identity](messages/session.md#m100) without padding:
   565 bytes in the capture. The server pads each record of [101 User
   List](messages/session.md#m101) with zeros to a multiple of 4: 568 bytes. <!--
@@ -390,6 +393,8 @@ Struct `ChatRecord` (dynamic):<a id="sChatRecord"></a>
 |  | `description_len` | `str` | `description` | At most 0x7f bytes. |
 |  | `irc_server_len` | `str` | `irc_server` | At most 0x7f bytes. `host:port`; if there is no port, the client adds `:6667`. <!-- [S client `FUN_080823a0`] --> |
 |  | `irc_channel_len` | `str` | `irc_channel` | At most 0x3f bytes. If the name has no channel prefix, the client adds `#`. <!-- [S] --> |
+
+The strings follow in the order that the table shows. <!-- [S `FUN_08059be8`, `FUN_08059944`, `FUN_08059e24`] -->
 
 In
 [217 Create Chat](messages/chat.md#m217) and

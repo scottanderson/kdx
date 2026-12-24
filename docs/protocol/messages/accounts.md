@@ -63,6 +63,8 @@ Struct `AccountClassInfo` (dynamic):<a id="sAccountClassInfo"></a>
 |  | `editor_login_len` | `str` | `editor_login` | The server sets it on [504 Set Account Class](#m504). The client shows it as Last Modified By. <!-- [S `FUN_080553c8`, client `FUN_0805c398`] --> |
 |  | pad4 | `u8[]` | `padding` |  |
 
+The strings follow in the order that the table shows. <!-- [S `FUN_080553c8`] -->
+
 The default flood protection is 0x50 (Relaxed) for Administrator, and 0x28
 (Strict) for Guest. <!-- [S] --> It is 0x3c (Average) for User, which [504 Set
 Account Class](#m504) sets to 0x14 (Very Strict) in
@@ -236,6 +238,8 @@ Struct `Account` (dynamic):<a id="sAccount"></a>
 |  | `comments_len` | `str` | `comments` | The Comments box of the client's account window, at most 255 bytes. Stored as given. <!-- [S `FUN_08055928`, client `FUN_0805c6ec`, `FUN_0805b6ac`] --> |
 |  | `editor_len` | `str` | `editor` | See below. |
 |  | pad4 | `u8[]` | `padding` |  |
+
+The strings follow in the order that the table shows. <!-- [S `FUN_08055928`, `FUN_08055ff4`] -->
 
 In a request, the server does not read the three times. Client 1.620 for Linux
 sends them as 0. <!-- [S `FUN_08055928`, `FUN_08055ff4`, client `FUN_0805b6ac`]
@@ -472,6 +476,8 @@ Struct `AccountListEntry` (dynamic):<a id="sAccountListEntry"></a>
 | 0x28 | `login_len` | `str` | `login` |  |
 |  | `name_len` | `str` | `name` |  |
 |  | pad4 | `u8[]` | `padding` |  |
+
+The strings follow in the order that the table shows. <!-- [S `FUN_080566bc`] -->
 
 The server zeroes the payload before it fills it in, so the padding is 0.
 <!-- [S `FUN_080566bc`] --> The accounts come in byte order of their logins.

@@ -876,3 +876,144 @@ fn trailing_bytes_after_list_round_trip() {
         GroupListEntry: GroupListEntry { name: a(), ..Default::default() },
     );
 }
+
+/// Asserts that `strings` follow one another from `start`, and that `wire` re-encodes byte for byte.
+fn strings_at(
+    name: &str,
+    wire: &[u8],
+    start: usize,
+    strings: &[&[u8]],
+    reencode: impl Fn(&[u8]) -> Vec<u8>,
+) {
+    let joined = strings.concat();
+    assert_eq!(
+        wire.get(start..start + joined.len()),
+        Some(&joined[..]),
+        "{name}"
+    );
+    assert_eq!(reencode(wire), wire, "{name}");
+}
+
+#[test]
+fn every_string_follows_its_length() {
+    let wire = ChatInvitation {
+        message: b"msg".to_vec(),
+        name: b"name".to_vec(),
+        topic: b"topic".to_vec(),
+        ..ChatInvitation::default()
+    }
+    .encode()
+    .unwrap();
+    assert_eq!(wire[0x18..0x1b], [3, 4, 5]);
+    strings_at("212", &wire, 0x1c, &[b"msg", b"name", b"topic"], |p| {
+        ChatInvitation::decode(p).unwrap().encode().unwrap()
+    });
+
+    let wire = FileListEntry::encode_list(&[FileListEntry {
+        name: b"f".to_vec(),
+        kind: b"exttype/bin".to_vec(),
+        comments: b"note".to_vec(),
+        ..Default::default()
+    }])
+    .unwrap();
+    assert_eq!(wire[4 + 0x35..4 + 0x38], [1, 11, 4]);
+    strings_at(
+        "401",
+        &wire,
+        4 + 0x38,
+        &[b"f", b"exttype/bin", b"note"],
+        |p| FileListEntry::encode_list(&FileListEntry::decode_list(p).unwrap()).unwrap(),
+    );
+
+    let wire = FileInfo {
+        name: b"f".to_vec(),
+        kind: b"folder".to_vec(),
+        comments: b"note".to_vec(),
+        ..FileInfo::default()
+    }
+    .encode()
+    .unwrap();
+    assert_eq!(wire[0x3d..0x40], [1, 6, 4]);
+    strings_at("410", &wire, 0x40, &[b"f", b"folder", b"note"], |p| {
+        FileInfo::decode(p).unwrap().encode().unwrap()
+    });
+
+    let set = SetFileInfo {
+        path: FilePath::new(["f"]),
+        name: b"g".to_vec(),
+        kind: b"kind".to_vec(),
+        comments: b"note".to_vec(),
+        ..SetFileInfo::default()
+    };
+    let path = set.path.encode().unwrap();
+    let wire = set.encode().unwrap();
+    assert_eq!(wire[0x31..0x34], [1, 4, 4]);
+    strings_at("411", &wire, 0x34, &[&path, b"g", b"kind", b"note"], |p| {
+        SetFileInfo::decode(p).unwrap().encode().unwrap()
+    });
+
+    let hit = FileSearchEntry {
+        name: b"f".to_vec(),
+        kind: b"exttype/bin".to_vec(),
+        comments: b"note".to_vec(),
+        path: FilePath::new(["f"]),
+        ..Default::default()
+    };
+    let path = hit.path.encode().unwrap();
+    let wire = FileSearchEntry::encode_list(&[hit]).unwrap();
+    assert_eq!(wire[4 + 0x35..4 + 0x38], [1, 11, 4]);
+    let strings: [&[u8]; 4] = [b"f", b"exttype/bin", b"note", &path];
+    strings_at("453", &wire, 4 + 0x38, &strings, |p| {
+        FileSearchEntry::encode_list(&FileSearchEntry::decode_list(p).unwrap()).unwrap()
+    });
+
+    let mut ignored_b2: [Vec<u8>; 6] = Default::default();
+    ignored_b2[5] = b"s".to_vec();
+    let wire = FolderAccess {
+        name: b"DB".to_vec(),
+        owner: b"admin".to_vec(),
+        description: b"d".to_vec(),
+        ignored_b0: b"xyz".to_vec(),
+        current_name: b"DC".to_vec(),
+        ignored_b2,
+        ..FolderAccess::default()
+    }
+    .encode()
+    .unwrap();
+    assert_eq!(wire[0xad..0xb8], [2, 5, 1, 3, 2, 0, 0, 0, 0, 0, 1]);
+    strings_at(
+        "1104",
+        &wire,
+        0xb8,
+        &[b"DB", b"admin", b"d", b"xyz", b"DC", b"s"],
+        |p| FolderAccess::decode(p).unwrap().encode().unwrap(),
+    );
+
+    let wire = UserInfo {
+        address: b"10.0.0.1:1".to_vec(),
+        nick: b"nick".to_vec(),
+        info: b"info".to_vec(),
+        account_name: b"acct".to_vec(),
+        login: b"login".to_vec(),
+        class_name: b"x".to_vec(),
+        ignored_42: b"y".to_vec(),
+        ignored_43: b"zz".to_vec(),
+        ..UserInfo::default()
+    }
+    .encode()
+    .unwrap();
+    assert_eq!(wire[0x3d..0x44], [4, 4, 4, 5, 1, 1, 2]);
+    let strings: [&[u8]; 8] = [
+        b"10.0.0.1:1",
+        b"nick",
+        b"info",
+        b"acct",
+        b"login",
+        b"x",
+        b"y",
+        b"zz",
+    ];
+    strings_at("153", &wire, 0x44, &strings, |p| {
+        UserInfo::decode(p).unwrap().encode().unwrap()
+    });
+}

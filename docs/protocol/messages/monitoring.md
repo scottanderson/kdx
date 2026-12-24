@@ -100,6 +100,8 @@ Struct `MonitoredConnection` (dynamic):<a id="sMonitoredConnection"></a>
 |  | `ignored_65_len` | `str` | `ignored_65` |  |
 |  | pad4 | `u8[]` | `padding` | Padding to a multiple of 4. |
 
+The strings follow in the order that the table shows. <!-- [S `FUN_0804b9b0`] -->
+
 The server zeroes the first 0x68 bytes of each record, then writes the fields
 and the strings. It does not write the padding, so the padding is uninitialized
 memory. <!-- [S `FUN_0804b9b0`] --> The captures show bytes other than 0 there:

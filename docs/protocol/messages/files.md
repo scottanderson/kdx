@@ -157,6 +157,8 @@ while [410 File/Folder Info](#m410) gives `text/plain` as text. <!-- [O
 `kdx-server` replays the capture and gets the same entries, apart from times
 and folder sizes. <!-- [O] -->
 
+The three strings follow in the order of their lengths. <!-- [S `FUN_0804d938`] -->
+
 The server does not clear the entry. It writes 0 at 0x24 to 0x2d and at 0x32,
 and copies 0x18 to 0x1f from the item's details, which the Linux server sets
 to 0. It leaves the padding as it was. <!-- [S `FUN_0804d938`, `FUN_08095830`]
@@ -367,6 +369,8 @@ Struct `FileInfo` (dynamic):<a id="sFileInfo"></a>
 |  | `comments_len` | `str` | `comments` | The item's comments. <!-- [S] --> |
 |  | rest | `u8[]` | `rest` | Any bytes after the comments. None in the capture. |
 
+The three strings follow in the order of their lengths. <!-- [S `FUN_0804ef00`] -->
+
 The client shows the reply in its info window, and ANDs `capabilities` with
 `rights` to choose what the user can edit. Bit 0x01 makes the name editable,
 0x02 the comments, 0x04 the kind (the window's Type field), and 0x80 the Color
@@ -410,6 +414,10 @@ Struct `SetFileInfo` (dynamic):<a id="sSetFileInfo"></a>
 |  | `name_len` | `str` | `name` | The new name, with flag 0x01. |
 |  | `kind_len` | `str` | `kind` | The new kind, with flag 0x04. |
 |  | `comments_len` | `str` | `comments` | The new comments, with flag 0x02. |
+
+The client writes the name, kind, and comments after the path, in that order.
+<!-- [S client `FUN_08074254`] --> The server counts all three lengths in its
+bound on the payload. <!-- [S `FUN_0804f684`] -->
 
 The client sends only the fields that the user changed in its info window
 (see [410 File/Folder Info](#m410)), and sets a flag for each one <!-- [S client
@@ -536,6 +544,10 @@ Struct `FileStrings` (dynamic):<a id="sFileStrings"></a>
 |  | `kind_len` | `str` | `kind` | See [Kinds](#kinds). `exttype/bin`. <!-- [S `FUN_08050984`; O] --> |
 |  | `comments_len` | `str` | `comments` | As in [410 File/Folder Info](#m410). Empty on Linux. <!-- [S; O] --> |
 |  | `fourth_len` | `str` | `fourth` | Always empty; see below. <!-- [S; O] --> |
+
+The four strings follow in the order of their lengths. <!-- [S `FUN_08050984`] -->
+When the server reads [415 Upload File](#m415), it keeps `comments` as the
+file's comments. <!-- [S `FUN_08051750`, `FUN_08051dec`] -->
 
 The Linux, Windows, and MacUnix servers 1.600 and later all leave `fourth`
 empty, and so does the Linux client. <!-- [S `FUN_0809553c`,
@@ -788,11 +800,16 @@ Struct `VolumeInfo` (dynamic):<a id="sVolumeInfo"></a>
 |  | `format_len` | `str` | `format` | The file system name, such as `tmpfs` at frame 51. <!-- [O] --> |
 |  | `comments_len` | `str` | `comments` |  |
 
+The strings follow in the order that the table shows. <!-- [S `FUN_0804ef00`] -->
+
 On Linux, the sizes and the item count are all ones, and the times are 0. <!--
 [O] --> `kdx_proto::msg::file::VolumeInfo` re-encodes the reply byte for byte.
 The client's labels are Free Size, Used Size, Total Size, Item Count, Disk Type,
 Format, Created, Modified, and Comments. The client makes the name or comments
 field read-only when its bit is clear. <!-- [S client `FUN_080a0410`] -->
+
+The server sends 0 at 0x4f. The client counts 0x4f in its bound on the payload,
+but reads the format right after the name. <!-- [S server `FUN_0804ef00`, client `FUN_080758dc`] -->
 
 Server 1.620 for Linux writes `caps & 2 | 1` to both 0x44 and 0x48, where `caps`
 is the constant 0x39. So the name can always be edited, and the comments never
@@ -817,10 +834,8 @@ disk type, so bytes 0x24, 0x25, and 0x27 are always 0. <!-- [S `FUN_08096e88`]
 0x34 to 0x43. <!-- [S client `FUN_080758dc`] --> The Linux server and the MacUnix
 server 1.600 always write 0x88 at 0x2c. <!-- [S `FUN_08096e88`, server
 `FUN_00036d68`] --> No client reads it, so its meaning is not decidable from
-these builds. The client counts byte 0x4f in its length check, but reads no
-string for it. <!-- [S client `FUN_080758dc`] --> The MacUnix server gives the
-number of files and folders as `item_count`. <!-- [S server `FUN_00036d68`,
-`FUN_00037aa4`] -->
+these builds. The MacUnix server gives the number of files and folders as
+`item_count`. <!-- [S server `FUN_00036d68`, `FUN_00037aa4`] -->
 
 ### <a id="m423"></a>423 Set Volume Info
 Initiator: Client. Privilege: See All Volumes (22).
@@ -849,6 +864,8 @@ Struct `SetVolumeInfo` (dynamic):<a id="sSetVolumeInfo"></a>
 |  | `new_name_len` | `str` | `new_name` |  |
 |  | `format_len` | `str` | `format` | Ignored. |
 |  | `comments_len` | `str` | `comments` |  |
+
+The strings follow in the order that the table shows. <!-- [S `FUN_0804f8d0`] -->
 
 If it succeeds, there is no reply, and the server writes history record
 0x1a7. <!-- [S] -->
