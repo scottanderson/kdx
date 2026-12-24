@@ -8,7 +8,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
@@ -22,6 +22,7 @@ use kdx_server::error::StoreError;
 use kdx_server::folder_access::FolderAccessProvider;
 use kdx_server::news::{NewsProvider, Newsgroup};
 use kdx_server::{ServerConfig, SettingsProvider};
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 /// The accounts file in the data folder.
 pub const ACCOUNTS: &str = "accounts.kdxd";
@@ -111,10 +112,26 @@ fn take_u32(buf: &[u8]) -> Option<(u32, &[u8])> {
     Some((u32::from_be_bytes(*head), rest))
 }
 
-fn save(path: &Path, records: Result<Vec<Record>, StoreError>) -> Result<(), StoreError> {
+/// Writes `records` to `path` on a thread that may block, and then runs `then` there.
+///
+/// The thread keeps `writing` until it ends, even if the caller stops waiting.
+async fn save(
+    path: &Path,
+    writing: OwnedMutexGuard<()>,
+    records: Result<Vec<Record>, StoreError>,
+    then: impl FnOnce() + Send + 'static,
+) -> Result<(), StoreError> {
     let records = records?;
-    write_records(path, &records)
-        .map_err(|err| StoreError::Failed(format!("writing {}: {err}", path.display()).into()))
+    let owned = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let _writing = writing;
+        write_records(&owned, &records)?;
+        then();
+        Ok(())
+    })
+    .await
+    .unwrap_or_else(|err| Err(std::io::Error::other(err)))
+    .map_err(|err| StoreError::Failed(format!("writing {}: {err}", path.display()).into()))
 }
 
 fn encoded(err: kdx_proto::msg::EncodeError) -> StoreError {
@@ -128,7 +145,7 @@ pub struct FileAccounts {
     path: PathBuf,
     memory: InMemoryAccountProvider,
     /// Held from reading the accounts to writing them, so the file gets the latest.
-    writing: tokio::sync::Mutex<()>,
+    writing: Arc<AsyncMutex<()>>,
 }
 
 impl FileAccounts {
@@ -148,7 +165,7 @@ impl FileAccounts {
         Ok(Some(Self {
             path: path.to_path_buf(),
             memory: InMemoryAccountProvider::new(accounts, classes),
-            writing: tokio::sync::Mutex::new(()),
+            writing: Arc::default(),
         }))
     }
 
@@ -157,7 +174,7 @@ impl FileAccounts {
         let made = Self {
             path: path.to_path_buf(),
             memory: InMemoryAccountProvider::new(accounts, classes),
-            writing: tokio::sync::Mutex::new(()),
+            writing: Arc::default(),
         };
         let records = futures_lite(made.records())?;
         write_records(path, &records).with_context(|| format!("writing {}", path.display()))?;
@@ -176,8 +193,8 @@ impl FileAccounts {
     }
 
     async fn save(&self) -> Result<(), StoreError> {
-        let _writing = self.writing.lock().await;
-        save(&self.path, self.records().await)
+        let writing = Arc::clone(&self.writing).lock_owned().await;
+        save(&self.path, writing, self.records().await, || {}).await
     }
 }
 
@@ -221,10 +238,12 @@ impl AccountProvider for FileAccounts {
 #[derive(Debug)]
 struct Kept<T> {
     path: PathBuf,
-    list: Mutex<Vec<T>>,
+    list: Arc<Mutex<Vec<T>>>,
+    /// Held while writing, so the file gets the lists in the order of their saves.
+    writing: Arc<AsyncMutex<()>>,
 }
 
-impl<T: Clone> Kept<T> {
+impl<T: Clone + Send + 'static> Kept<T> {
     /// Loads `path` with `decode`, or makes it with the list from `new`.
     fn open(
         path: &Path,
@@ -243,7 +262,8 @@ impl<T: Clone> Kept<T> {
         };
         Ok(Self {
             path: path.to_path_buf(),
-            list: Mutex::new(list),
+            list: Arc::new(Mutex::new(list)),
+            writing: Arc::default(),
         })
     }
 
@@ -251,15 +271,17 @@ impl<T: Clone> Kept<T> {
         self.list.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    fn save(
+    async fn save(
         &self,
         list: Vec<T>,
         records: Result<Vec<Record>, StoreError>,
     ) -> Result<(), StoreError> {
-        let mut kept = self.list.lock().unwrap_or_else(|e| e.into_inner());
-        save(&self.path, records)?;
-        *kept = list;
-        Ok(())
+        let writing = Arc::clone(&self.writing).lock_owned().await;
+        let kept = Arc::clone(&self.list);
+        save(&self.path, writing, records, move || {
+            *kept.lock().unwrap_or_else(|e| e.into_inner()) = list;
+        })
+        .await
     }
 }
 
@@ -309,7 +331,7 @@ impl ChatProvider for FileChats {
 
     async fn save(&self, chats: Vec<ChatRecord>) -> Result<(), StoreError> {
         let records = chat_records(&chats);
-        self.0.save(chats, records)
+        self.0.save(chats, records).await
     }
 }
 
@@ -346,7 +368,7 @@ impl FolderAccessProvider for FileFolderAccess {
 
     async fn save(&self, items: Vec<FolderAccess>) -> Result<(), StoreError> {
         let records = folder_access_records(&items);
-        self.0.save(items, records)
+        self.0.save(items, records).await
     }
 }
 
@@ -454,7 +476,7 @@ impl NewsProvider for FileNews {
 
     async fn save(&self, groups: Vec<Newsgroup>) -> Result<(), StoreError> {
         let records = news_records(&groups);
-        self.0.save(groups, records)
+        self.0.save(groups, records).await
     }
 }
 
@@ -465,7 +487,7 @@ impl NewsProvider for FileNews {
 pub struct FileSettings {
     path: PathBuf,
     /// Held while writing, so two saves do not share the temporary file.
-    writing: Mutex<()>,
+    writing: Arc<AsyncMutex<()>>,
 }
 
 impl FileSettings {
@@ -490,7 +512,7 @@ impl FileSettings {
         Ok((
             Self {
                 path: path.to_path_buf(),
-                writing: Mutex::new(()),
+                writing: Arc::default(),
             },
             config,
         ))
@@ -505,8 +527,8 @@ fn settings_records(config: &ServerConfig) -> Result<Vec<Record>, StoreError> {
 impl SettingsProvider for FileSettings {
     async fn save(&self, config: &ServerConfig) -> Result<(), StoreError> {
         let records = settings_records(config);
-        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-        save(&self.path, records)
+        let writing = Arc::clone(&self.writing).lock_owned().await;
+        save(&self.path, writing, records, || {}).await
     }
 }
 
