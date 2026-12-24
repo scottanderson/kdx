@@ -36,3 +36,10 @@ messages to a file under News Archives. kdx-server gives them to the
 
 Server 1.620 sends the items of a folder in the order the file system gives
 them. kdx-server sorts them by name, so every platform gives the same order.
+
+### Symbolic links
+
+Server 1.620 for Linux follows a symbolic link to its target, wherever the
+target is. <!-- [S `FUN_08095e98`] --> kdx-server keeps each user inside their
+base folder: it refuses a path that a link takes out of the base folder, and
+it shows a link whose target is outside the base folder as an unattached alias.
