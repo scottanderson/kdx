@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use bytes::{Bytes, BytesMut};
 use kdx_codec::{Frame, Handshake, HandshakeCodec, SessionCodec};
 use kdx_proto::handshake::{Hello, Proof};
+use kdx_proto::msg::dcc::Skpk;
 use kdx_proto::msg::ServerInfo;
 use kdx_proto::session::{
     padding_fill, Header, MessageType, Scramble, SessionCipher, CLIENT_MAX_PAYLOAD_LEN,
@@ -46,6 +47,7 @@ fn key(name: &str) -> AccountKey {
     let parent = match name {
         "kdx-news-40434"
         | "linux-accounts-news-36078"
+        | "linux-dcc-voice-failed-39968"
         | "linux-dcc-voice-failed-43114"
         | "linux-dcc-voice-failed-45702"
         | "linux-tracker-60698" => return AccountKey::EMPTY_PASSWORD,
@@ -54,6 +56,8 @@ fn key(name: &str) -> AccountKey {
         }
         "kdx-accounts-58336" => return AccountKey::from_password(b"rs-test-pw"),
         "linux-accounts-folder-access-52182" => return AccountKey::from_password(b"lab-peer-pw!1"),
+        "linux-dcc-voice-failed-50606" => return skpk_key("linux-dcc-voice-failed-45702"),
+        "linux-dcc-voice-failed-39972" => return skpk_key("linux-dcc-voice-failed-39968"),
         "probe-33082" => "probe-33068",
         "probe-48796" => "probe-48784",
         "probe-53518" => "probe-53514",
@@ -77,6 +81,25 @@ fn key(name: &str) -> AccountKey {
         })
         .unwrap();
     AccountKey(ServerInfo::decode(info).unwrap().session_key)
+}
+
+/// The key K from the peer's 117 SKPK on the DCC primary connection `parent`.
+fn skpk_key(parent: &str) -> AccountKey {
+    let (_, frames) = decode(
+        &read(parent, "s2c"),
+        &key(parent),
+        Scramble::Kdx,
+        CLIENT_MAX_PAYLOAD_LEN,
+        16,
+    );
+    let skpk = frames
+        .iter()
+        .find_map(|frame| match frame {
+            Frame::Message(h, p) if h.kind == MessageType::SKPK => Some(p),
+            _ => None,
+        })
+        .unwrap();
+    Skpk::decode(skpk).unwrap().key
 }
 
 /// The header scramble of a connection: GConsole's for the GConsole capture.

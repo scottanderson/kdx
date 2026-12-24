@@ -36,6 +36,10 @@ the server and on a DCC connection. <!-- [S client `FUN_0807e2c0`, `FUN_0808f3e0
 zeros there, such as `captures/linux-chat-admin.pcapng` frames 32 and 33.
 <!-- [O] -->
 
+On a DCC connection, `user_id` is always 1, the ID each client gives its peer,
+and `ignored` is 0; see [dcc.md](../dcc.md#primary-connection).
+<!-- [S client `FUN_0807d9b0`, `FUN_0808f77c`] -->
+
 ## <a id="m301"></a>301 Incoming Private Message
 Initiator: Server. Forwarded from [300 Send Private Message](#m300).
 

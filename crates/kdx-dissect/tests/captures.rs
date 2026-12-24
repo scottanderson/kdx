@@ -54,10 +54,7 @@ const EXPECTED: &[&str] = &[
 /// The message types `--audit` flags as `no codec`, in order; a `mismatch` is a codec bug.
 ///
 /// Each one is a gap in an issue under `.scratch/message-formats/`.
-const NO_CODEC: &[MessageType] = &[
-    MessageType::START_VOICE_REPLY,
-    MessageType::SET_VOICE_FORMAT,
-];
+const NO_CODEC: &[MessageType] = &[];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

@@ -195,6 +195,9 @@ A's DCC listener. Both are Client 1.620 for Linux.
 |---|---|
 | 45702 | the primary connection, with no password: both [117 SKPK](../../../../docs/protocol/messages/session.md#m117)s, [100 Set Identity](../../../../docs/protocol/messages/session.md#m100), and [300 Send Private Message](../../../../docs/protocol/messages/private-messages.md#m300) |
 | 43114 | B's server connection, logged in as guest with no password: both [223 Chat DCC Addresses](../../../../docs/protocol/messages/chat.md#m223) |
+| 50606 | B's first voice connection: [1000 Start Voice](../../../../docs/protocol/messages/voice.md#m1000), refused in [1001 Start Voice (R)](../../../../docs/protocol/messages/voice.md#m1001) |
+| 39968 | B's second primary connection, which gives the key for 39972 |
+| 39972 | B's second voice connection: [1001 Start Voice (R)](../../../../docs/protocol/messages/voice.md#m1001) with 0, and both [1002 Set Voice Format](../../../../docs/protocol/messages/voice.md#m1002) |
 
 `win-view-display-<port>.c2s.bin` and `.s2c.bin` come from
 `captures/win-view-display.pcapng`, where Client 1.620 for Linux logged in as

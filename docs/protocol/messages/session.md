@@ -473,12 +473,21 @@ Struct `Skpk` (48 bytes):<a id="sSkpk"></a>
 | 0x20 | 4 | `u32` | `dcc_port` | The sender's listener. |
 | 0x24 | 4 | `u32` | `connection_id` | The sender's ID for this primary connection. Each client numbers its own connections. |
 | 0x28 | 2 | `u16` | `client_version` | 0x0654 (1620). The receiver warns if it is older or newer. |
-| 0x2a | 6 | `u8[6]` | `ignored` | 0 as sent. |
+| 0x2a | 6 | `u8[6]` | `ignored` | Unused. 0 as sent. |
+
+The sender writes 0 in the u16 at 0x2a and in the u32 at 0x2c. <!-- [S
+`FUN_0808eefc`] --> The receiver needs at least 0x30 bytes, but reads nothing
+after `client_version`. <!-- [S `FUN_0808ff64`] -->
 
 Frames 22, 25, 119, and 122 match this layout, with ports 0x2968 and 0x2969, and
 connection IDs 2 and 4. <!-- [O `captures/linux-dcc-voice-failed.pcapng`
 frames 22, 25, 119, 122] -->
 `kdx_proto::msg::dcc::Skpk` encodes frames 22 and 25 again byte for byte.
+
+The server's name table gives this type the name "SKPK", at entry 0x75 of the
+jump table at 0x080abc6c. <!-- [S `FUN_08049d14`] --> The server's dispatcher
+has no case for the type, so it ignores the message and sends no reply. <!-- [S
+`FUN_0804fdac`] -->
 
 ## <a id="m118"></a>118 (unnamed)
 Initiator: Client. The dispatcher handles it itself. <!-- [S `FUN_0804fdac`] -->
