@@ -203,12 +203,12 @@ async fn downloads_resume_at_a_multiple_of_0x1000() {
 
     let (info, start, got) = download(&mut admin, &["big.bin"], 0).await.unwrap();
     assert_eq!((info.data_size, info.rsrc_size, start), (600_000, 0, 0));
-    assert_eq!(info.ignored_30, 1, "the attributes of a file");
+    assert_eq!(info.attributes, 1, "the attributes of a file");
     assert_eq!(
         info.strings,
         FileStrings {
             name: b"big.bin".to_vec(),
-            second: b"exttype/bin".to_vec(),
+            kind: b"exttype/bin".to_vec(),
             ..FileStrings::default()
         }
     );

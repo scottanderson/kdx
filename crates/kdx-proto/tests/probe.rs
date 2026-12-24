@@ -216,7 +216,7 @@ fn downloads() {
         let info = DownloadInfo::decode(wire).unwrap();
         assert_eq!(info.data_size, 70000);
         assert_eq!(info.strings.name, b"probe-dl.bin");
-        assert_eq!(info.strings.second, b"exttype/bin");
+        assert_eq!(info.strings.kind, b"exttype/bin");
         assert_eq!(info.encode().unwrap(), wire);
 
         // The data fork comes as a reply to the request, then the resource fork on its own.

@@ -125,10 +125,12 @@ in chunks that are multiples of 0x1000 bytes.
 ## Encryption
 
 The data stream is encrypted, unless the client asks for plain mode. To ask, it
-sets bit 0 of request offset 0x17. Plain mode needs privilege bit 65, which is
-probably Disable Encryption. <!-- [I] -->
+sets bit 0 of request offset 0x17. Plain mode needs [Disable Encryption
+(65)](privileges.md). <!-- [S `FUN_08050984`, `FUN_08051750`] -->
 
 Encrypted data has the same framing as a message: a header whose length gives
 the byte count, then that many bytes in 16-byte Twofish blocks. Thus a client
 can read the data with its normal receive path. <!-- [O] --> Nobody has tested
-plain mode yet.
+plain mode yet. The Linux client asks for it when an option of the connection is
+set, which is probably the bookmark's Encrypt File Transfers check box, cleared.
+<!-- [I] -->

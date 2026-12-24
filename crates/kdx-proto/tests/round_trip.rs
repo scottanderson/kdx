@@ -199,9 +199,12 @@ fn nonzero_gaps_round_trip() {
     let mut upload = UploadFile::default();
     upload.strings.name = b"f".to_vec();
     let wire = with(upload.encode().unwrap(), 3);
-    gaps("415", wire, &[0x10..0x17, 0x18..0x46, 0x4d..0x50], |p| {
-        UploadFile::decode(p).unwrap().encode().unwrap()
-    });
+    gaps(
+        "415",
+        wire,
+        &[0x10..0x17, 0x28..0x30, 0x34..0x46, 0x4d..0x50],
+        |p| UploadFile::decode(p).unwrap().encode().unwrap(),
+    );
     let wire = UploadReply::default().encode().to_vec();
     gaps("416", wire, &[0x10..0x18], |p| {
         UploadReply::decode(p).unwrap().encode().to_vec()
@@ -521,10 +524,7 @@ fn nonzero_gaps_round_trip() {
     gaps(
         "401",
         wire,
-        &at(
-            4,
-            &[0x18..0x20, 0x24..0x2e, 0x32..0x34, 0x37..0x38, 0x39..0x3c],
-        ),
+        &at(4, &[0x18..0x20, 0x24..0x2e, 0x32..0x34, 0x39..0x3c]),
         |p| FileListEntry::encode_list(&FileListEntry::decode_list(p).unwrap()).unwrap(),
     );
     gaps(
@@ -534,13 +534,16 @@ fn nonzero_gaps_round_trip() {
         |p| CreateFolder::decode(p).unwrap().encode().unwrap(),
     );
     let wire = with(FileInfo::default().encode().unwrap(), 2);
-    gaps("410", wire, &[0x20..0x28, 0x2c..0x3d, 0x3f..0x42], |p| {
-        FileInfo::decode(p).unwrap().encode().unwrap()
-    });
+    gaps(
+        "410",
+        wire,
+        &[0x20..0x28, 0x2c..0x36, 0x38..0x3d, 0x40..0x42],
+        |p| FileInfo::decode(p).unwrap().encode().unwrap(),
+    );
     gaps(
         "411",
         SetFileInfo::default().encode().unwrap(),
-        &[0..0x28, 0x2c..0x2e, 0x30..0x31, 0x32..0x34],
+        &[0..0x18, 0x19..0x28, 0x2c..0x2e, 0x30..0x31],
         |p| SetFileInfo::decode(p).unwrap().encode().unwrap(),
     );
     let wire = LaunchFile {
@@ -583,17 +586,7 @@ fn nonzero_gaps_round_trip() {
         ..Default::default()
     }])
     .unwrap();
-    let hit_gaps = at(
-        4,
-        &[
-            0x1c..0x20,
-            0x24..0x2e,
-            0x30..0x34,
-            0x35..0x36,
-            0x37..0x38,
-            0x3e..0x40,
-        ],
-    );
+    let hit_gaps = at(4, &[0x1c..0x20, 0x24..0x2e, 0x30..0x34, 0x3e..0x40]);
     gaps("453", wire, &hit_gaps, |p| {
         FileSearchEntry::encode_list(&FileSearchEntry::decode_list(p).unwrap()).unwrap()
     });
