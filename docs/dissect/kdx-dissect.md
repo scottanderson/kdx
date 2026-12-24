@@ -45,7 +45,9 @@ Each [capture note](../../captures/README.md#notes) ends with its inventory.
 
 Under each message, the dissector prints every field of its payload, one for
 each line, in wire order, with the field names of the
-[protocol reference](../protocol/README.md). Byte strings are in quotes.
+[protocol reference](../protocol/README.md). The hello and the proof print
+their fields in the same way, with the names in
+[handshake.md](../protocol/handshake.md). Byte strings are in quotes.
 Numbers are in decimal, and flags in hex. Keys, runs of unnamed bytes, and
 other blobs are in hex. A blob of more than 64 bytes shows only its size and
 its first 32 bytes; `--export` writes all of them. A time shows as a UTC date.

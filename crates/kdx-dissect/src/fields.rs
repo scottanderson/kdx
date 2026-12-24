@@ -7,6 +7,7 @@
 use std::fmt::{Display, LowerHex, Write as _};
 use std::net::Ipv4Addr;
 
+use kdx_proto::handshake::{self, Hello, Proof};
 use kdx_proto::msg::admin::{
     Account, AccountClass, AccountClassIndex, AccountListEntry, AccountLogin, ChangeOwnPassword,
     DisconnectMessage, DisconnectUser, ExitTerminateProcess, ExtraServerInfo, FolderAccess,
@@ -162,6 +163,10 @@ fn time(ms: &u64) -> Raw {
     } else {
         time_1900(*ms)
     })
+}
+
+fn text(bytes: &[u8]) -> Raw {
+    Raw(quoted(bytes))
 }
 
 fn hex_list(values: &[u32]) -> Raw {
@@ -326,6 +331,16 @@ impl Value for Privileges {
     }
 }
 
+/// A status shows its byte, then its meaning if the binaries give one.
+impl Value for handshake::Status {
+    fn value(&self, name: &str, out: &mut Out) {
+        match self {
+            Self::Other(byte) => out.line(name, format_args!("{byte:#x}")),
+            known => out.line(name, format_args!("{:#x} {known:?}", known.to_byte())),
+        }
+    }
+}
+
 /// Key material shows as hex: the session it decrypts is already open to the reader.
 impl Value for AccountKey {
     fn value(&self, name: &str, out: &mut Out) {
@@ -391,6 +406,10 @@ macro_rules! variants {
 }
 
 fields! {
+    // Handshake.
+    Hello { sub_protocol as text, version, sub_version as hex, challenge, nonce, name }
+    Proof { auth, response as blob, status }
+
     // Session.
     UserRecord {
         user_id, mini_icon, ignored_05, client_port, text_color, background_color, account_color,
@@ -409,7 +428,7 @@ fields! {
     YourAddress { 0 => address }
     Skpk { key, dcc_port, connection_id, client_version, ignored }
     StartVoiceReply { result as hex }
-    VoiceFormat { ignored_00, sample_rate, codec, buffer_ms, channels, bits_per_sample }
+    VoiceFormat { ignored_00, sample_rate, codec as text, buffer_ms, channels, bits_per_sample }
 
     // Chat and private messages.
     PrivateMessage { user_id, ignored, text }

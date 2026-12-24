@@ -308,8 +308,8 @@ struct Item {
 }
 
 enum What {
-    Hello(String),
-    Proof(String),
+    Hello,
+    Proof,
     /// The key that matched the proofs; it has no frame of its own.
     Key(String),
     Message {
@@ -328,8 +328,8 @@ impl Item {
     /// The `what` column of `--inventory`, or `None` for a line it leaves out.
     fn inventory(&self) -> Option<String> {
         Some(match &self.what {
-            What::Hello(_) => "hello".to_owned(),
-            What::Proof(_) => "proof".to_owned(),
+            What::Hello => "hello".to_owned(),
+            What::Proof => "proof".to_owned(),
             What::Key(_) => return None,
             What::Message { kind, len, .. } if is_data(*kind) => {
                 format!("{kind} data header, {len} bytes")
@@ -349,8 +349,8 @@ impl Item {
     fn write_text(&self, out: &mut String) {
         let Self { frame, dir, .. } = self;
         match &self.what {
-            What::Hello(text) => writeln!(out, "  [{frame}] {dir} hello: {text}"),
-            What::Proof(text) => writeln!(out, "  [{frame}] {dir} proof: {text}"),
+            What::Hello => writeln!(out, "  [{frame}] {dir} hello"),
+            What::Proof => writeln!(out, "  [{frame}] {dir} proof"),
             What::Key(text) => writeln!(out, "  key: {text}"),
             What::Message {
                 txid,
@@ -414,16 +414,10 @@ fn dissect(
                 return Some(Vec::new());
             }
         };
-        let text = format!(
-            "sub-protocol {} version {} sub-version {:#04x} challenge {} nonce {} name {}",
-            quoted(&hello.sub_protocol),
-            hello.version,
-            hello.sub_version,
-            hello.challenge,
-            hex::encode(hello.nonce),
-            quoted(&hello.name)
-        );
-        items.push(item(frame, dir, What::Hello(text)));
+        items.push(Item {
+            detail: field_lines(&hello),
+            ..item(frame, dir, What::Hello)
+        });
         hellos.push((hello, len));
     }
 
@@ -439,13 +433,10 @@ fn dissect(
                 return Some(Vec::new());
             }
         };
-        let text = format!(
-            "status {:?} auth {} response {}",
-            proof.status,
-            hex::encode(proof.auth),
-            quoted(&proof.response)
-        );
-        items.push(item(frame, dir, What::Proof(text)));
+        items.push(Item {
+            detail: field_lines(&proof),
+            ..item(frame, dir, What::Proof)
+        });
         proofs.push(proof);
     }
 
@@ -548,6 +539,13 @@ fn dissect(
         }
     }
     Some(new_keys)
+}
+
+/// The fields of a handshake struct, one per line under its item.
+fn field_lines(value: &impl fields::Fields) -> String {
+    let mut out = fields::Out::new("      ");
+    value.fields(&mut out);
+    out.finish()
 }
 
 /// Describes a registration datagram, or why the tracker would drop it.
