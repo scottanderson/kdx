@@ -246,8 +246,9 @@ pub(super) async fn set_settings(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 /// 174 Shutdown Server.
 ///
 /// Every user gets 151 Disconnect Message, the server stops taking new
-/// connections, and it closes every connection 5 seconds later. The
-/// application decides what the mode asks of the computer.
+/// connections, and it closes every connection 5 seconds later, or as soon
+/// as the last one closes. The application decides what the mode asks of the
+/// computer.
 pub(super) fn shutdown(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let request = ShutdownServer::decode(payload).map_err(invalid)?;
     if request.mode & 7 == 0 {
@@ -265,6 +266,7 @@ pub(super) fn shutdown(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     };
     ctx.state
         .send_all(MessageType::DISCONNECT_MESSAGE, &notice.encode()?, None);
+    ctx.state.lock().shutdown_mode = request.mode;
     ctx.state.stop_listening();
     ctx.state.emit(ServerEvent::ShuttingDown {
         user_id: requester.user_id,

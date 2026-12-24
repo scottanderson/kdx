@@ -18,7 +18,8 @@ use kdx_proto::{AccountKey, Story};
 use kdx_server::error::{StartError, StoreError};
 use kdx_server::settings::{InMemorySettingsProvider, SettingsProvider};
 use kdx_server::{ConfigError, Providers, Server, ServerConfig};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
@@ -405,6 +406,77 @@ async fn reading_news_is_recorded_only_with_messages() {
         [(607, b"General News".to_vec())],
         "the post-only header writes no record"
     );
+}
+
+/// A server on a free port, with the task that ends when the server stops.
+async fn running() -> (SocketAddr, JoinHandle<std::io::Result<()>>) {
+    let table = kdx_test_tables::table(Story::Kdx);
+    let providers = Providers::kdx(ADMIN_PASSWORD);
+    let server = Server::new(ServerConfig::default(), providers, table).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let running = tokio::spawn(async move { server.run_on(listener).await });
+    (addr, running)
+}
+
+/// Sends 174 Shutdown Server and waits for the notice that it runs.
+async fn shut_down(boss: &mut Client) {
+    let request = ShutdownServer {
+        mode: 1,
+        ..ShutdownServer::default()
+    };
+    boss.send(MessageType::SHUTDOWN_SERVER, &request.encode().unwrap())
+        .await
+        .unwrap();
+    event(boss, MessageType::DISCONNECT_MESSAGE).await;
+}
+
+/// Waits for the server to stop, for less than the 5 seconds of a shutdown.
+async fn stopped(running: JoinHandle<std::io::Result<()>>) {
+    timeout(Duration::from_secs(3), running)
+        .await
+        .expect("the server stops before its 5 seconds end")
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_ends_when_the_last_user_leaves() {
+    let (addr, running) = running().await;
+    let mut boss = admin(addr).await;
+    let guest = login(addr, b"", b"", b"visitor").await;
+    shut_down(&mut boss).await;
+    drop(guest);
+    drop(boss);
+    stopped(running).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_waits_for_a_connection_in_its_handshake() {
+    let (addr, mut running) = running().await;
+    let silent = TcpStream::connect(addr).await.unwrap();
+    let mut boss = admin(addr).await;
+    shut_down(&mut boss).await;
+    drop(boss);
+    timeout(Duration::from_millis(500), &mut running)
+        .await
+        .expect_err("the server waits for the connection in its handshake");
+    drop(silent);
+    stopped(running).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_does_not_wait_for_an_attached_transfer() {
+    let (addr, running) = running().await;
+    let mut boss = admin(addr).await;
+    let table = kdx_test_tables::table(Story::Kdx);
+    let transfer = Connection::attach(addr, boss.info.user_id, boss.info.session_key, &table)
+        .await
+        .unwrap();
+    shut_down(&mut boss).await;
+    drop(boss);
+    stopped(running).await;
+    drop(transfer);
 }
 
 /// The client port of a user, from 152 Get User Info.

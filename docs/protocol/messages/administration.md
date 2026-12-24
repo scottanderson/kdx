@@ -589,9 +589,12 @@ Struct `ShutdownServer` (dynamic):<a id="sShutdownServer"></a>
 Client 1.620 writes 0 at 0x00 and 0x02 to 0x03, and mode 4, 2, or 1.
 <!-- [S client `FUN_0808dfec`] --> The server reads neither. It keeps the whole
 mode byte, but reads only bits 1 and 2, and whether the byte is 0: while it is
-not, the server exits at once when the last user disconnects, before the 5000
+not, the server exits at once when the last connection closes, before the 5000
 ms end. Bits 3 to 7 have no effect. <!-- [S `FUN_08061598`, `FUN_0806155c`,
-`FUN_080528c8`] -->
+`FUN_080528c8`] --> A connection counts from the moment the server accepts it,
+so one that is still in its handshake keeps the server running. A transfer
+connection stops counting when it attaches to its user. <!-- [S
+`FUN_08052ad0`, `FUN_0805270c`] -->
 
 The server broadcasts [151 Disconnect Message](#m151) with flag 4, the
 requester's user ID and nick, and the message cut to 0xff bytes. It stops

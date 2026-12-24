@@ -194,6 +194,8 @@ pub(crate) struct Inner {
     pub history: History,
     /// The connections from each address, for the flood block.
     flood: ConnectionFlood,
+    /// The mode of a pending 174 Shutdown Server, or 0.
+    pub shutdown_mode: u8,
 }
 
 impl Inner {
@@ -662,12 +664,15 @@ impl SharedState {
     /// Departed and leaves the history. The history records 185 Disconnected,
     /// or 191 Login Failed after a failed handshake. The connection takes its
     /// transfer connections with it, and the others get 104 User Departed.
+    /// When the last connection closes during a shutdown, the server stops at once.
+    /// A connection in its handshake counts, and an attached transfer connection does not.
     pub(crate) fn remove(&self, user_id: u32) {
         let mut inner = self.lock();
         if let Some(at) = inner.users.iter().position(|e| e.user.user_id == user_id) {
             let entry = inner.users.remove(at);
             inner.leave_all(user_id);
             inner.history.members.retain(|&m| m != user_id);
+            let last_out = inner.shutdown_mode != 0 && inner.users.is_empty();
             drop(inner);
             let kind = if entry.login_failed {
                 MessageType::HISTORY_LOGIN_FAILED
@@ -687,6 +692,9 @@ impl SharedState {
             };
             self.send_all(MessageType::USER_DEPARTED, &departed.encode(), None);
             self.emit(ServerEvent::Disconnected { user_id });
+            if last_out {
+                self.shutdown();
+            }
             return;
         }
         for entry in &mut inner.users {

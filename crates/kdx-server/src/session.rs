@@ -21,6 +21,7 @@ use tokio::time::timeout;
 use tokio_util::codec::Framed;
 
 use crate::account::{account_color, account_with_class, effective_privileges};
+use crate::closing::Closing;
 use crate::error::{Causes, StoreError};
 use crate::event::ServerEvent;
 use crate::handlers::{self, Ctx, Reply};
@@ -33,34 +34,61 @@ use crate::{transfer, Acceptor};
 const LOGIN_FAILED: Status = Status::Other(1);
 
 /// Takes a connection off the user list when dropped, so a session cut short leaves no user.
-struct Listed<'a> {
-    state: &'a SharedState,
+struct Listed {
+    state: Arc<SharedState>,
     user_id: u32,
 }
 
-impl Drop for Listed<'_> {
+impl Drop for Listed {
     fn drop(&mut self) {
         self.state.remove(self.user_id);
     }
 }
 
+/// A connection in the user list that has not started its handshake.
+pub(crate) struct Admitted {
+    listed: Listed,
+    peer: SocketAddr,
+    rx: queue::Receiver,
+    full: queue::Full,
+    closing: Closing,
+}
+
+/// Adds a new connection to the user list, or returns `None` if the server refuses it.
+pub(crate) fn admit(state: &Arc<SharedState>, peer: SocketAddr) -> Option<Admitted> {
+    let peer = SocketAddr::new(peer.ip().to_canonical(), peer.port());
+    match state.connect(peer) {
+        Ok((user_id, rx, full, closing)) => Some(Admitted {
+            listed: Listed {
+                state: state.clone(),
+                user_id,
+            },
+            peer,
+            rx,
+            full,
+            closing,
+        }),
+        Err(reason) => {
+            tracing::info!("{peer}: refused: {reason:?}");
+            None
+        }
+    }
+}
+
 /// Runs one connection to the end.
-pub(crate) async fn serve<S>(state: Arc<SharedState>, stream: S, peer: SocketAddr)
+pub(crate) async fn serve<S>(stream: S, admitted: Admitted)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    let (user_id, rx, full, mut closing) = match state.connect(peer) {
-        Ok(connected) => connected,
-        Err(reason) => {
-            tracing::info!("{peer}: refused: {reason:?}");
-            return;
-        }
-    };
-    let _listed = Listed {
-        state: &state,
-        user_id,
-    };
-    let ctx = Ctx::new(&state, user_id, peer);
+    let Admitted {
+        listed,
+        peer,
+        rx,
+        full,
+        mut closing,
+    } = admitted;
+    let user_id = listed.user_id;
+    let ctx = Ctx::new(&listed.state, user_id, peer);
     tokio::select! {
         () = connection(&ctx, stream, rx) => {}
         () = full.wait() => tracing::info!("{peer}: user {user_id}: send queue full"),

@@ -96,8 +96,10 @@ impl Server {
             loop {
                 match accept().await {
                     Ok((stream, peer)) => {
-                        let server = self.clone();
-                        tokio::spawn(async move { server.serve(stream, peer).await });
+                        // The list has the connection before the next event, so a shutdown counts it.
+                        if let Some(admitted) = session::admit(&self.state, peer) {
+                            tokio::spawn(session::serve(stream, admitted));
+                        }
                     }
                     Err(err) => {
                         tracing::warn!("accept: {err}");
@@ -119,8 +121,9 @@ impl Server {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send,
     {
-        let peer = SocketAddr::new(peer.ip().to_canonical(), peer.port());
-        session::serve(self.state.clone(), stream, peer).await;
+        if let Some(admitted) = session::admit(&self.state, peer) {
+            session::serve(stream, admitted).await;
+        }
     }
 }
 
