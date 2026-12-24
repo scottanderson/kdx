@@ -12,6 +12,7 @@ use kdx_proto::msg::tracker::*;
 use kdx_proto::msg::transfer::*;
 use kdx_proto::msg::user::*;
 use kdx_proto::msg::user_info::*;
+use kdx_proto::msg::view_display::*;
 use kdx_proto::msg::{FilePath, PrivateMessage, Status};
 use kdx_proto::registration::Registration;
 
@@ -127,6 +128,10 @@ fn decode_all(buf: &[u8]) {
         MiniUserIcon::decode,
         MiniUserIconChanged::decode,
         RegistrationNotice::decode,
+        ViewDisplayParams::decode,
+        ViewDisplayUpdate::decode,
+        ViewDisplayMouse::decode,
+        ViewDisplayKeyboard::decode,
         Hello::decode_prefix,
         Proof::decode,
         Registration::decode,

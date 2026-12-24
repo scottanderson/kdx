@@ -58,7 +58,7 @@ impl Decoder for HandshakeCodec {
             Step::Hello => match Hello::decode_prefix(src) {
                 Ok((hello, len)) => {
                     let key = src.get_u32();
-                    src.advance(len - 4);
+                    src.advance(len.saturating_sub(4));
                     self.next = Step::Proof;
                     Ok(Some(Handshake::Hello { hello, key }))
                 }
@@ -70,7 +70,7 @@ impl Decoder for HandshakeCodec {
             },
             Step::Proof => {
                 if src.len() < Proof::LEN {
-                    src.reserve(Proof::LEN - src.len());
+                    src.reserve(Proof::LEN.saturating_sub(src.len()));
                     return Ok(None);
                 }
                 let proof = Proof::decode(src)?;
