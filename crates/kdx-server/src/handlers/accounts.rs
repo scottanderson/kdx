@@ -365,7 +365,7 @@ pub(super) async fn list(ctx: &Ctx<'_>) -> Handled {
             let turns_off = a.privilege_mask & !a.privileges != Privileges::NONE;
             let class = classes.iter().find(|c| c.index == a.class_index);
             AccountListEntry {
-                created: a.created,
+                created: a.modified,
                 last_login: a.last_login,
                 overrides: u32::from(turns_on) | u32::from(turns_off) << 1,
                 class_index: a.class_index,

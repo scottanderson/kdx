@@ -981,7 +981,7 @@ impl Account {
 /// An entry of 513 Account List.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccountListEntry {
-    /// Creation time in milliseconds.
+    /// Time of the account's last change in milliseconds, not its creation.
     pub created: u64,
     /// Last login time in milliseconds; 0 if never.
     pub last_login: u64,

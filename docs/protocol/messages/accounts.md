@@ -439,7 +439,7 @@ Struct `AccountListEntry` (dynamic):<a id="sAccountListEntry"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u64` | `created` |  |
+| 0x00 | 8 | `u64` | `created` | The time of the account's last change, not its creation. <!-- [S `FUN_080566bc`] --> |
 | 0x08 | 8 | `u64` | `last_login` | 0 if never. |
 | 0x10 | 8 | `u8[8]` | `ignored_10` | 0 as sent. <!-- [S `FUN_080566bc`] --> |
 | 0x18 | 4 | `u32` | `overrides` | Bit 0: the account turns on a privilege. Bit 1: it turns one off. 1 for admin, and 0 for guest. <!-- [S `FUN_080566bc`; O] --> |

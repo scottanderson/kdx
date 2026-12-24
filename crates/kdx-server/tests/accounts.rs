@@ -122,15 +122,17 @@ async fn accounts_can_be_made_changed_and_deleted() {
         key: [0; 32],
         ..account.clone()
     };
+    tokio::time::sleep(Duration::from_millis(5)).await;
     boss.set_account(&renamed).await.unwrap();
-    let logins: Vec<Vec<u8>> = boss
-        .accounts()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|a| a.login)
-        .collect();
+    let list = boss.accounts().await.unwrap();
+    let logins: Vec<&[u8]> = list.iter().map(|a| &a.login[..]).collect();
     assert_eq!(logins, [&b"admin"[..], b"alicia", b"guest"], "byte order");
+    let saved = boss.account(b"alicia").await.unwrap();
+    assert!(saved.modified > saved.created);
+    assert_eq!(
+        list[1].created, saved.modified,
+        "513 lists the modification time"
+    );
     login(addr, b"alicia", b"new")
         .await
         .expect("a zero key keeps the password");
