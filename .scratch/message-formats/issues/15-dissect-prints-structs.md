@@ -1,6 +1,6 @@
 # kdx-dissect prints each payload as its struct
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14
 
@@ -31,3 +31,24 @@ order, under the names the docs give:
 
 Done when every captured payload prints without a hexdump, or with one that
 an issue here explains.
+
+## Comments
+
+2026-12-24: Done. `kdx-dissect` prints each field of a decoded payload or
+UDP registration on its own line, in wire order, under the names in
+`docs/protocol/`. The `fields!` macro in `crates/kdx-dissect/src/fields.rs`
+lists each struct's fields, and one table in
+`crates/kdx-dissect/src/payload.rs` prints them and re-encodes the payload.
+A payload gets a hex dump only after a `!` or `~` line that gives the
+reason, so `--audit` is gone. The hello and the proof print one field
+for each line too. A test in `crates/kdx-dissect/src/doc_tables.rs` checks
+each `fields!` list against its struct table in `docs/protocol/`. Over
+every capture with the passwords in
+`crates/kdx-dissect/tests/captures.rs`, only one dump is left: the
+[400 Get File List](../../../docs/protocol/messages/files.md#m400) with a bad
+path in `probe`, which that capture sends on purpose. Some limits:
+
+- Length fields and constants that `kdx-proto` does not store are not
+  printed.
+- A blob of more than 64 bytes, such as an icon or file data, shows only
+  its size and its first 32 bytes.

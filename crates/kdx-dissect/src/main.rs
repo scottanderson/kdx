@@ -9,6 +9,9 @@
 mod fields;
 mod payload;
 
+#[cfg(test)]
+mod doc_tables;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::net::{IpAddr, SocketAddr};

@@ -372,18 +372,23 @@ macro_rules! put {
 ///
 /// Each field is `field`, `field as formatter`, or `field => doc_name`, as in `0 => chat_id`.
 macro_rules! fields {
-    ($($t:ty { $($f:tt $(=> $name:ident)? $(as $m:ident)?),* $(,)? })*) => {$(
-        impl Fields for $t {
-            fn fields(&self, out: &mut Out) {
-                $(put!(out, name!($f $($name)?), &self.$f $(, $m)?);)*
+    ($($t:ty { $($f:tt $(=> $name:ident)? $(as $m:ident)?),* $(,)? })*) => {
+        $(
+            impl Fields for $t {
+                fn fields(&self, out: &mut Out) {
+                    $(put!(out, name!($f $($name)?), &self.$f $(, $m)?);)*
+                }
             }
-        }
-        impl Value for $t {
-            fn value(&self, name: &str, out: &mut Out) {
-                out.nested(name, |out| self.fields(out));
+            impl Value for $t {
+                fn value(&self, name: &str, out: &mut Out) {
+                    out.nested(name, |out| self.fields(out));
+                }
             }
-        }
-    )*};
+        )*
+        /// Each struct's name and the names of its fields, in the order they print.
+        #[cfg(test)]
+        pub const LISTS: &[(&str, &[&str])] = &[$((stringify!($t), &[$(name!($f $($name)?)),*])),*];
+    };
 }
 
 /// Implements [`Fields`] for an enum: a line naming the variant, then its fields.
