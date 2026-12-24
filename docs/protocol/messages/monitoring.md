@@ -5,7 +5,7 @@ For hex and field notation, see [Conventions](../README.md#conventions).
 Message types [140 to 143](#m140) watch the list of connections to the server.
 
 ## <a id="m140"></a>140 Open Connection Monitor
-Initiator: Client. Privilege: Get User Info (40). <!-- [S `FUN_0804b950`] -->
+Initiator: Client. Privilege: Get User Info (40). <!-- [S `FUN_0804b92c`] -->
 
 The client opens the monitor, polls it any number of times, and closes it:
 
@@ -24,8 +24,8 @@ sequenceDiagram
 
 No payload.
 
-The request sets a flag on the user and writes history record 0x8c. There is no
-reply. <!-- [S `FUN_0804b950`] -->
+If the flag is off, the request sets it and writes history record 0x8c. There
+is no reply. <!-- [S `FUN_0804b92c`] -->
 
 ## <a id="m141"></a>141 Close Connection Monitor
 Initiator: Client. No privilege. <!-- [S `FUN_0804b97c`] -->
