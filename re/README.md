@@ -334,6 +334,9 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x08089034` / `0x0808889c` | send [600 Create Newsgroup](../docs/protocol/messages/news.md#m600) or [604 Set Newsgroup](../docs/protocol/messages/news.md#m604) / send [611 Post News Message](../docs/protocol/messages/news.md#m611) |
 | `KDXClientBETA5-Lnx` | `0x080898d0` / `0x08089bb4` | [603 Newsgroup Info](../docs/protocol/messages/news.md#m603) / [606 Newsgroup List](../docs/protocol/messages/news.md#m606) handlers |
 | `KDXClientBETA5-Lnx` | `0x08089f4c` / `0x0808a300` | [608 News Messages](../docs/protocol/messages/news.md#m608) / [610 News Message](../docs/protocol/messages/news.md#m610) handlers |
+| `KDXClientBETA5-Lnx` | `0x080692d0` | [721 TrackerServ Statistics](../docs/protocol/messages/tracker.md#m721) handler |
+| `KDXClientBETA5-Lnx` | `0x0806a930` / `0x0806a990` | tracker settings group record: read / write |
+| `KDXClientBETA5-Lnx` | `0x0808ac18` / `0x0808ae34` | tracker entry (upstream tracker): read / write |
 | `KDXClient1600-Win` | `0x0046d0b0` / `0x0046d430` | create connection object / set its payload limit |
 | `KDXClient1600-Win` | `0x00401000` | message type → name (jump table at `0x004c2c18`) |
 | `KDXClient1600-Win` | `0x0046e860` / `0x0046ed70` | session: receive and validate header (0x40075 if over the limit) / send header only |
@@ -366,7 +369,12 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXTrackerServ1110-Lnx` | `0x0804ca60` | rebind TCP and UDP on a new port |
 | `KDXTrackerServ1110-Lnx` | `0x0804d63c` | parse a `%KDXTSTG` settings blob ([712 Set TrackerServ Settings](../docs/protocol/messages/tracker.md#m712) and the settings file) |
 | `KDXTrackerServ1110-Lnx` | `0x0804df70` | register with upstream trackers (flags bit 0) |
+| `KDXTrackerServ1110-Lnx` | `0x0804e350` | upstream registration timer: register, then again in 400000 ms |
+| `KDXTrackerServ1110-Lnx` | `0x0804c7a8` | init: default port, new server ID on the first run, default groups |
+| `KDXTrackerServ1110-Lnx` | `0x0804bae0` | drop server records not seen for over 850 s |
 | `KDXTrackerServ1110-Lnx` | `0x0804c540` | start: opens TCP and UDP on the port (default 10800) |
+| `KDXTrackerServ1110-Win` | `0x00402960` / `0x00402330` / `0x00402040` | UDP receive / register or refresh a server / build a server record |
+| `KDXTrackerServ1110-Win` | `0x00404360` / `0x00403840` | parse / serialize a `%KDXTSTG` settings blob |
 | `KDXClient1110-Win` | `0x00460320` / `0x00460850` / `0x0045ef70` | session: receive and validate header / send header only / set receive cap |
 | `KDXClient1320-Win` | `0x00464cf0` / `0x00465220` / `0x00463870` | session: receive and validate header / send header only / set receive cap |
 | `KDXClient1400-Win` | `0x004677f0` / `0x00467d00` / `0x004663c0` | session: receive and validate header / send header only / set receive cap |

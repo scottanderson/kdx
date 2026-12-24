@@ -76,7 +76,7 @@ pub struct Settings {
     /// Enable Greeting.
     pub greeting_enabled: bool,
     /// The four limits of the general section, read from the file only.
-    pub limits: [u16; 4],
+    pub limits: [i16; 4],
     /// Server ID for upstream registrations, read from the file only.
     pub server_id: [u8; 12],
     /// The upstream tracker entries, as their section bytes.
