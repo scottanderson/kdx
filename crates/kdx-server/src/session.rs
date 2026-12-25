@@ -342,7 +342,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_transfer_needs_a_user_who_sent_their_identity() {
         let table = kdx_test_tables::table(Story::Kdx);
-        let server = Server::new(ServerConfig::default(), Providers::kdx(b""), table.clone());
+        let server =
+            Server::new(ServerConfig::default(), Providers::kdx(b""), table.clone()).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let running = server.clone();

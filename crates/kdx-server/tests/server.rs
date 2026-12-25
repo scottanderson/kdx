@@ -13,7 +13,7 @@ use kdx_proto::msg::{Privilege, ServerInfo, UserRecord};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, Story};
 use kdx_server::account::{AccountProvider, InMemoryAccountProvider};
-use kdx_server::error::StoreError;
+use kdx_server::error::{StartError, StoreError};
 use kdx_server::{ConfigError, Providers, Server, ServerConfig, ServerEvent};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
@@ -26,7 +26,7 @@ async fn start() -> (Server, SocketAddr) {
 
 async fn start_with(config: ServerConfig, providers: Providers) -> (Server, SocketAddr) {
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(config, providers, table);
+    let server = Server::new(config, providers, table).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let running = server.clone();
@@ -351,14 +351,20 @@ async fn settings_that_105_cannot_carry_are_refused() {
         name: vec![b'n'; 0x40],
         ..ServerConfig::default()
     };
+    let too_long = ConfigError::TooLong {
+        field: "name",
+        max: 0x3f,
+    };
     assert_eq!(
-        server.state().set_config(long_name),
-        Err(ConfigError::TooLong {
-            field: "name",
-            max: 0x3f
-        })
+        server.state().set_config(long_name.clone()),
+        Err(too_long.clone())
     );
     assert_eq!(server.state().config(), ServerConfig::default());
+    let table = kdx_test_tables::table(Story::Kdx);
+    assert_eq!(
+        Server::new(long_name, Providers::kdx(b""), table).err(),
+        Some(StartError::Config(too_long))
+    );
     let longest = ServerConfig {
         name: vec![b'n'; 0x3f],
         description: vec![b'd'; 0xff],
