@@ -376,9 +376,7 @@ impl TrackerSettings {
 
     /// The bytes of section `index` if the tracker would read it: present is 1 and size not 0.
     ///
-    /// # Panics
-    ///
-    /// If `index` is not below [`Self::SECTIONS`].
+    /// An `index` past the last section gives `None`.
     pub fn section(&self, index: usize) -> Option<&[u8]> {
         let section = self.sections.get(index)?.as_deref()?;
         (self.present.get(index) == Some(&1) && !section.is_empty()).then_some(section)
@@ -386,9 +384,7 @@ impl TrackerSettings {
 
     /// Sets section `index` and marks it present.
     ///
-    /// # Panics
-    ///
-    /// If `index` is not below [`Self::SECTIONS`].
+    /// An `index` past the last section changes nothing.
     pub fn set_section(&mut self, index: usize, bytes: Vec<u8>) {
         if let (Some(section), Some(present)) =
             (self.sections.get_mut(index), self.present.get_mut(index))
@@ -686,6 +682,14 @@ impl AdminSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_section_past_the_last_is_ignored() {
+        let mut settings = TrackerSettings::default();
+        settings.set_section(TrackerSettings::SECTIONS, vec![1]);
+        assert_eq!(settings, TrackerSettings::default());
+        assert_eq!(settings.section(TrackerSettings::SECTIONS), None);
+    }
 
     #[test]
     fn settings_from_parts() {
