@@ -105,10 +105,13 @@ impl Server {
     }
 
     /// Serves one connection from `peer` to its end, over any stream.
+    ///
+    /// An IPv4-mapped IPv6 address, as a dual-stack listener gives, counts as its IPv4 address.
     pub async fn serve<S>(&self, stream: S, peer: SocketAddr)
     where
         S: AsyncRead + AsyncWrite + Unpin + Send,
     {
+        let peer = SocketAddr::new(peer.ip().to_canonical(), peer.port());
         session::serve(self.state.clone(), stream, peer).await;
     }
 }

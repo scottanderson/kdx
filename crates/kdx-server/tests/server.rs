@@ -613,3 +613,16 @@ async fn a_dropped_session_leaves_the_user_list() {
     drop(serving);
     assert!(server.state().users().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mapped_address_counts_as_its_ipv4_address() {
+    let (_client, stream) = tokio::io::duplex(1024);
+    let table = kdx_test_tables::table(Story::Kdx);
+    let providers = Providers::kdx(ADMIN_PASSWORD);
+    let server = Server::new(ServerConfig::default(), providers, table).unwrap();
+    let peer = "[::ffff:192.0.2.1]:5".parse().unwrap();
+    let mut serving = Box::pin(server.serve(stream, peer));
+    assert!(futures_util::poll!(&mut serving).is_pending());
+    let users = server.state().users();
+    assert_eq!(users[0].address, "192.0.2.1:5".parse().unwrap());
+}
