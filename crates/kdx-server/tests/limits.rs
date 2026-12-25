@@ -23,7 +23,7 @@ const PEER_PASSWORD: &[u8] = b"lab-peer-pw!1";
 
 async fn start(config: ServerConfig, providers: Providers) -> (Server, SocketAddr) {
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(config, providers, table);
+    let server = Server::new(config, providers, table).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let running = server.clone();
@@ -158,7 +158,7 @@ async fn the_ban_list_closes_denied_addresses_but_never_127_0_0_1() {
 #[tokio::test(flavor = "multi_thread")]
 async fn linux_request_flood() {
     let providers = Providers::kdx(ADMIN_PASSWORD);
-    let mut class = providers.accounts.class(1).await.unwrap();
+    let mut class = providers.accounts.class(1).await.unwrap().unwrap();
     class.flood_protection = 0x14;
     providers.accounts.set_class(class).await.unwrap();
     let account = Account {

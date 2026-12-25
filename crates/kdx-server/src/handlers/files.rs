@@ -4,7 +4,6 @@
 //! Each handler then checks folder access on the folders it touches.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use kdx_proto::msg::admin::{FolderAccess, FolderRight};
 use kdx_proto::msg::file::{
@@ -43,7 +42,7 @@ pub(super) fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
 }
 
 /// The file store, or a refusal for a server without files.
-pub(super) fn store(ctx: &Ctx<'_>) -> Result<Arc<FileStore>, Refusal> {
+pub(super) fn store(ctx: &Ctx<'_>) -> Result<FileStore, Refusal> {
     ctx.state
         .providers()
         .files
@@ -58,7 +57,7 @@ pub(super) async fn base(ctx: &Ctx<'_>, store: &FileStore, user: &User) -> Resul
         .providers()
         .accounts
         .class(user.class_index)
-        .await
+        .await?
         .map(|c| c.name)
         .unwrap_or_default();
     store.base(user, &class)

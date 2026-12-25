@@ -6,11 +6,11 @@ use kdx_proto::AccountKey;
 
 use crate::account::{AccountProvider, InMemoryAccountProvider};
 use crate::chat::{ChatProvider, InMemoryChatProvider};
-use crate::config::{InMemorySettingsProvider, SettingsProvider};
 use crate::files::FileStore;
 use crate::folder_access::{FolderAccessProvider, InMemoryFolderAccessProvider};
 use crate::news::{InMemoryNewsProvider, NewsProvider};
 use crate::policy::{KdxPolicy, ServerPolicy};
+use crate::settings::{InMemorySettingsProvider, SettingsProvider};
 use crate::{defaults, time};
 
 /// The pluggable backends of a [`Server`](crate::Server), each supplied by the application.
@@ -25,7 +25,10 @@ pub struct Providers {
     /// See [`FolderAccessProvider`].
     pub folder_access: Arc<dyn FolderAccessProvider>,
     /// The files that users browse, or `None` for a server without files.
-    pub files: Option<Arc<FileStore>>,
+    ///
+    /// Unlike the other fields, this is not pluggable: [`FileStore`] always
+    /// serves folders of the local file system.
+    pub files: Option<FileStore>,
     /// See [`SettingsProvider`].
     pub settings: Arc<dyn SettingsProvider>,
     /// See [`ServerPolicy`].

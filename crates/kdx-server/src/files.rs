@@ -35,6 +35,8 @@ const PARTIAL_EXTENSION: &str = ".prt";
 const MAX_TRASH_COPIES: u32 = 30;
 
 /// The folders that hold the base folders and the trash.
+///
+/// A clone holds the same two paths, so it serves the same files.
 #[derive(Debug, Clone)]
 pub struct FileStore {
     bases: PathBuf,

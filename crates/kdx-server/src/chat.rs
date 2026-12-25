@@ -15,7 +15,11 @@ use crate::error::StoreError;
 #[async_trait]
 pub trait ChatProvider: Send + Sync {
     /// The chats the server starts with, in list order.
-    fn chats(&self) -> Vec<ChatRecord>;
+    ///
+    /// The server calls this once, before it takes a connection. If it fails,
+    /// the server does not start, so it never saves over chats it did not read.
+    /// A store with no chats yet returns an empty list, or a new server's chats.
+    fn chats(&self) -> Result<Vec<ChatRecord>, StoreError>;
 
     /// Keeps `chats`, which replace the chats kept before.
     async fn save(&self, chats: Vec<ChatRecord>) -> Result<(), StoreError>;
@@ -38,8 +42,8 @@ impl InMemoryChatProvider {
 
 #[async_trait]
 impl ChatProvider for InMemoryChatProvider {
-    fn chats(&self) -> Vec<ChatRecord> {
-        self.chats.read().unwrap_or_else(|e| e.into_inner()).clone()
+    fn chats(&self) -> Result<Vec<ChatRecord>, StoreError> {
+        Ok(self.chats.read().unwrap_or_else(|e| e.into_inner()).clone())
     }
 
     async fn save(&self, chats: Vec<ChatRecord>) -> Result<(), StoreError> {

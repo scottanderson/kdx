@@ -4,6 +4,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +14,9 @@ use kdx_proto::msg::file::{CreateFolder, FileInfo, MoveItems, SetFileInfo};
 use kdx_proto::msg::{FilePath, Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, Story};
+use kdx_server::error::{StartError, StoreError};
 use kdx_server::files::FileStore;
+use kdx_server::folder_access::FolderAccessProvider;
 use kdx_server::{Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
@@ -54,7 +57,7 @@ impl Drop for TempDir {
 async fn start(dir: &Path) -> SocketAddr {
     let store = FileStore::open(dir.join("Bases"), dir.join("Trash")).unwrap();
     let providers = Providers {
-        files: Some(Arc::new(store)),
+        files: Some(store),
         ..Providers::kdx(ADMIN_PASSWORD)
     };
     let own = Privileges::of(&[
@@ -75,7 +78,7 @@ async fn start(dir: &Path) -> SocketAddr {
     };
     providers.accounts.create(member).await.unwrap();
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(ServerConfig::default(), providers, table);
+    let server = Server::new(ServerConfig::default(), providers, table).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { server.run_on(listener).await });
@@ -584,4 +587,34 @@ fn a_new_store_has_the_default_folders() {
         .collect();
     made.sort();
     assert_eq!(made, ["Admin Dropbox [DB]", "Uploads [UL]"]);
+}
+
+/// Folder access items that can't be read, and whether they were saved over.
+#[derive(Default)]
+struct NoItems {
+    saved: AtomicBool,
+}
+
+#[kdx_server::async_trait]
+impl FolderAccessProvider for NoItems {
+    fn items(&self) -> Result<Vec<FolderAccess>, StoreError> {
+        Err(StoreError::failed("disk gone"))
+    }
+    async fn save(&self, _: Vec<FolderAccess>) -> Result<(), StoreError> {
+        self.saved.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_server_does_not_start_without_its_folder_access() {
+    let items = Arc::new(NoItems::default());
+    let providers = Providers {
+        folder_access: items.clone(),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    };
+    let table = kdx_test_tables::table(Story::Kdx);
+    let err = Server::new(ServerConfig::default(), providers, table).unwrap_err();
+    assert!(matches!(err, StartError::Store(StoreError::Failed(_))));
+    assert!(!items.saved.load(Ordering::Relaxed));
 }

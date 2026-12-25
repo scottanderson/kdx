@@ -124,12 +124,12 @@ async fn linux_files() {
     let dir = TempDir::new("files-replay");
     let providers = Providers {
         folder_access: Arc::new(InMemoryFolderAccessProvider::new(folder_access(&answers))),
-        files: Some(Arc::new(files(&dir.0))),
+        files: Some(files(&dir.0)),
         ..Providers::kdx(common::PASSWORD)
     };
 
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(ServerConfig::default(), providers, table.clone());
+    let server = Server::new(ServerConfig::default(), providers, table.clone()).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { server.run_on(listener).await });

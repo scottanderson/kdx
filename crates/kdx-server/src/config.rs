@@ -1,14 +1,10 @@
 //! The server's settings, and the blob of 171 Server Settings Info that carries them.
 
-use std::sync::Mutex;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use kdx_proto::msg::server_info::{
     AddressRule, MainSettings, ServerGreeting, ServerSettings, TrackerEntry,
 };
-
-use crate::error::StoreError;
 
 /// The port a new server listens on.
 pub const DEFAULT_PORT: u16 = 10700;
@@ -222,35 +218,7 @@ fn cut(bytes: &[u8], max: usize) -> Vec<u8> {
     bytes[..bytes.len().min(max)].to_vec()
 }
 
-/// Keeps the settings from one run of the server to the next.
-#[async_trait]
-pub trait SettingsProvider: Send + Sync {
-    /// Keeps `config` after 172 Set Server Settings changed it.
-    async fn save(&self, config: &ServerConfig) -> Result<(), StoreError>;
-}
-
-/// Keeps the last settings saved, in memory.
-#[derive(Debug, Default)]
-pub struct InMemorySettingsProvider {
-    saved: Mutex<Option<ServerConfig>>,
-}
-
-impl InMemorySettingsProvider {
-    /// The settings saved last, if any.
-    pub fn saved(&self) -> Option<ServerConfig> {
-        self.saved.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-}
-
-#[async_trait]
-impl SettingsProvider for InMemorySettingsProvider {
-    async fn save(&self, config: &ServerConfig) -> Result<(), StoreError> {
-        *self.saved.lock().unwrap_or_else(|e| e.into_inner()) = Some(config.clone());
-        Ok(())
-    }
-}
-
-/// Why [`SharedState::set_config`](crate::SharedState::set_config) refused a [`ServerConfig`].
+/// Why the server refused a [`ServerConfig`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ConfigError {
