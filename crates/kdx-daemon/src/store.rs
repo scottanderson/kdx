@@ -25,24 +25,28 @@ use kdx_server::{ServerConfig, SettingsProvider};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 /// The accounts file in the data folder.
-pub const ACCOUNTS: &str = "accounts.kdxd";
+pub(crate) const ACCOUNTS: &str = "accounts.kdxd";
 /// The chats file.
-pub const CHATS: &str = "chats.kdxd";
+pub(crate) const CHATS: &str = "chats.kdxd";
 /// The news file.
-pub const NEWS: &str = "news.kdxd";
+pub(crate) const NEWS: &str = "news.kdxd";
 /// The folder access file.
-pub const FOLDER_ACCESS: &str = "folder-access.kdxd";
+pub(crate) const FOLDER_ACCESS: &str = "folder-access.kdxd";
 /// The settings file, which also holds the bans.
-pub const SETTINGS: &str = "settings.kdxd";
+pub(crate) const SETTINGS: &str = "settings.kdxd";
+/// The folder of base folders.
+pub(crate) const FILES: &str = "files";
+/// The trash folder.
+pub(crate) const TRASH: &str = "trash";
 
 /// A record: its tag and its bytes.
-pub type Record = (u8, Vec<u8>);
+type Record = (u8, Vec<u8>);
 
 const MAGIC: &[u8; 4] = b"KDXD";
 const VERSION: u32 = 1;
 
 /// Reads the records of `path`, or `None` if it does not exist.
-pub fn read_records(path: &Path) -> Result<Option<Vec<Record>>> {
+fn read_records(path: &Path) -> Result<Option<Vec<Record>>> {
     let data = match std::fs::read(path) {
         Ok(data) => data,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -75,7 +79,7 @@ pub fn read_records(path: &Path) -> Result<Option<Vec<Record>>> {
 ///
 /// A temporary file left by an earlier run is removed first, so the new one
 /// is made with owner-only access.
-pub fn write_records(path: &Path, records: &[Record]) -> std::io::Result<()> {
+fn write_records(path: &Path, records: &[Record]) -> std::io::Result<()> {
     let mut data = MAGIC.to_vec();
     data.extend_from_slice(&VERSION.to_be_bytes());
     for (tag, bytes) in records {
@@ -549,5 +553,27 @@ fn futures_lite<T>(future: impl std::future::Future<Output = T>) -> T {
     match future.as_mut().poll(&mut context) {
         std::task::Poll::Ready(value) => value,
         std::task::Poll::Pending => unreachable!("in-memory providers never wait"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stale_temporary_file_does_not_widen_access() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(CHATS);
+        let temp = temp_path(&path);
+        std::fs::write(&temp, b"stale and longer than the records").unwrap();
+        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_records(&path, &[(b'C', b"chat".to_vec())]).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let records = read_records(&path).unwrap().unwrap();
+        assert_eq!(records, [(b'C', b"chat".to_vec())]);
+        assert!(!temp.exists());
     }
 }

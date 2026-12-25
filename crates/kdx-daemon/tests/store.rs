@@ -98,20 +98,3 @@ fn only_the_owner_may_read_the_records() {
         assert_eq!(mode & 0o777, 0o600, "{name}");
     }
 }
-
-#[cfg(unix)]
-#[test]
-fn a_stale_temporary_file_does_not_widen_access() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("chats.kdxd");
-    let temp = dir.path().join("chats.kdxd.new");
-    std::fs::write(&temp, b"stale and longer than the records").unwrap();
-    std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o644)).unwrap();
-    kdx_daemon::store::write_records(&path, &[(b'C', b"chat".to_vec())]).unwrap();
-    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o600);
-    let records = kdx_daemon::store::read_records(&path).unwrap().unwrap();
-    assert_eq!(records, [(b'C', b"chat".to_vec())]);
-    assert!(!temp.exists());
-}

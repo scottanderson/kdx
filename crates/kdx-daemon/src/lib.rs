@@ -12,14 +12,9 @@ use kdx_proto::AccountKey;
 use kdx_server::files::FileStore;
 use kdx_server::{defaults, time, KdxPolicy, Providers, ServerConfig};
 
-pub mod store;
+mod store;
 
-use store::{FileAccounts, FileChats, FileFolderAccess, FileNews, FileSettings};
-
-/// The folder of base folders in the data folder.
-pub const FILES: &str = "files";
-/// The trash folder in the data folder.
-pub const TRASH: &str = "trash";
+pub use store::{FileAccounts, FileChats, FileFolderAccess, FileNews, FileSettings};
 
 /// Opens the records in `dir`, and makes the folder and new records if there are none.
 ///
@@ -52,7 +47,7 @@ pub fn open(
     let folder_access =
         FileFolderAccess::open(&dir.join(store::FOLDER_ACCESS), defaults::folder_access)?;
     let (settings, config) = FileSettings::open(&dir.join(store::SETTINGS), config)?;
-    let files = FileStore::open(dir.join(FILES), dir.join(TRASH))
+    let files = FileStore::open(dir.join(store::FILES), dir.join(store::TRASH))
         .with_context(|| format!("making the files folder in {}", dir.display()))?;
     let providers = Providers {
         accounts: Arc::new(accounts),
