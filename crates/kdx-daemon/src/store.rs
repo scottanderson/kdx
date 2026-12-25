@@ -192,31 +192,34 @@ impl FileAccounts {
         accounts: Vec<Account>,
         classes: Vec<AccountClass>,
     ) -> Result<Self, Error> {
-        let made = Self {
+        let records = account_records(&accounts, &classes).map_err(Error::encode(path))?;
+        write_records(path, &records).map_err(Error::io(path))?;
+        Ok(Self {
             path: path.to_path_buf(),
             memory: InMemoryAccountProvider::new(accounts, classes),
             writing: Arc::default(),
-        };
-        let records = futures_lite(made.records()).map_err(Error::encode(path))?;
-        write_records(path, &records).map_err(Error::io(path))?;
-        Ok(made)
-    }
-
-    async fn records(&self) -> Result<Vec<Record>, EncodeError> {
-        let mut records = Vec::new();
-        for class in self.memory.classes().await {
-            records.push((b'C', class.encode_info()?));
-        }
-        for account in self.memory.accounts().await {
-            records.push((b'A', account.encode()?));
-        }
-        Ok(records)
+        })
     }
 
     async fn save(&self) -> Result<(), StoreError> {
         let writing = Arc::clone(&self.writing).lock_owned().await;
-        save(&self.path, writing, self.records().await, || {}).await
+        let records = account_records(&self.memory.accounts().await, &self.memory.classes().await);
+        save(&self.path, writing, records, || {}).await
     }
+}
+
+fn account_records(
+    accounts: &[Account],
+    classes: &[AccountClass],
+) -> Result<Vec<Record>, EncodeError> {
+    let mut records = Vec::new();
+    for class in classes {
+        records.push((b'C', class.encode_info()?));
+    }
+    for account in accounts {
+        records.push((b'A', account.encode()?));
+    }
+    Ok(records)
 }
 
 #[async_trait]
@@ -554,16 +557,6 @@ impl SettingsProvider for FileSettings {
         let records = settings_records(config);
         let writing = Arc::clone(&self.writing).lock_owned().await;
         save(&self.path, writing, records, || {}).await
-    }
-}
-
-/// Runs a future that never waits, as the in-memory providers' futures do.
-fn futures_lite<T>(future: impl std::future::Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-    match future.as_mut().poll(&mut context) {
-        std::task::Poll::Ready(value) => value,
-        std::task::Poll::Pending => unreachable!("in-memory providers never wait"),
     }
 }
 
