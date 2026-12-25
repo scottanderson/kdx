@@ -1,6 +1,7 @@
 //! Disconnects, bans, user info, the connection monitor, the history, and shutdown, against a server on loopback.
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +15,9 @@ use kdx_proto::msg::server_info::ServerSettings;
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, Story};
-use kdx_server::{InMemorySettingsProvider, Providers, Server, ServerConfig};
+use kdx_server::error::{StartError, StoreError};
+use kdx_server::settings::{InMemorySettingsProvider, SettingsProvider};
+use kdx_server::{ConfigError, Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
@@ -27,7 +30,7 @@ const ACCESS_DENIED: u32 = 0x1_0014;
 
 async fn start(providers: Providers) -> SocketAddr {
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(ServerConfig::default(), providers, table);
+    let server = Server::new(ServerConfig::default(), providers, table).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { server.run_on(listener).await });
@@ -440,4 +443,62 @@ async fn shutdown_needs_a_mode_and_the_privilege() {
         .await
         .unwrap_err();
     assert_eq!(code(&upgrade), 0x3_0067);
+}
+
+#[tokio::test]
+async fn a_server_starts_with_the_kept_settings() {
+    let settings = Arc::new(InMemorySettingsProvider::default());
+    let new = || {
+        let config = ServerConfig {
+            name: b"given".to_vec(),
+            ..ServerConfig::default()
+        };
+        let providers = Providers {
+            settings: settings.clone(),
+            ..Providers::kdx(ADMIN_PASSWORD)
+        };
+        Server::new(config, providers, kdx_test_tables::table(Story::Kdx))
+    };
+    let named = |name: &[u8]| ServerConfig {
+        name: name.to_vec(),
+        ..ServerConfig::default()
+    };
+    assert_eq!(new().unwrap().state().config().name, b"given");
+    settings.save(&named(b"kept")).await.unwrap();
+    assert_eq!(new().unwrap().state().config().name, b"kept");
+    settings.save(&named(&[b'x'; 0x40])).await.unwrap();
+    assert!(matches!(
+        new().unwrap_err(),
+        StartError::Config(ConfigError::TooLong { field: "name", .. })
+    ));
+}
+
+/// Settings that can't be read, and whether they were saved over.
+#[derive(Default)]
+struct NoSettings {
+    saved: AtomicBool,
+}
+
+#[kdx_server::async_trait]
+impl SettingsProvider for NoSettings {
+    fn load(&self, _: ServerConfig) -> Result<ServerConfig, StoreError> {
+        Err(StoreError::failed("disk gone"))
+    }
+    async fn save(&self, _: &ServerConfig) -> Result<(), StoreError> {
+        self.saved.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_server_does_not_start_without_its_settings() {
+    let settings = Arc::new(NoSettings::default());
+    let providers = Providers {
+        settings: settings.clone(),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    };
+    let table = kdx_test_tables::table(Story::Kdx);
+    let err = Server::new(ServerConfig::default(), providers, table).unwrap_err();
+    assert!(matches!(err, StartError::Store(StoreError::Failed(_))));
+    assert!(!settings.saved.load(Ordering::Relaxed));
 }

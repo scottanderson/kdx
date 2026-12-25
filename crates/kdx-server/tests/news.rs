@@ -1,6 +1,7 @@
 //! Newsgroups and news messages, against a server on loopback.
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use kdx_proto::msg::news::{
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, Story};
-use kdx_server::error::StoreError;
+use kdx_server::error::{StartError, StoreError};
 use kdx_server::news::{InMemoryNewsProvider, NewsProvider, Newsgroup};
 use kdx_server::{defaults, Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
@@ -28,7 +29,7 @@ const ADMINISTRATORS: u32 = 0x8000_0000;
 
 async fn start(providers: Providers) -> SocketAddr {
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(ServerConfig::default(), providers, table);
+    let server = Server::new(ServerConfig::default(), providers, table).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { server.run_on(listener).await });
@@ -290,8 +291,8 @@ struct Archive {
 
 #[async_trait]
 impl NewsProvider for Archive {
-    fn groups(&self) -> Vec<Newsgroup> {
-        defaults::newsgroups(0)
+    fn groups(&self) -> Result<Vec<Newsgroup>, StoreError> {
+        let groups = defaults::newsgroups(0)
             .into_iter()
             .map(|g| Newsgroup {
                 size_limit_kib: 4,
@@ -299,7 +300,8 @@ impl NewsProvider for Archive {
                 last_message_id: 0,
                 ..g
             })
-            .collect()
+            .collect();
+        Ok(groups)
     }
 
     async fn save(&self, groups: Vec<Newsgroup>) -> Result<(), StoreError> {
@@ -347,4 +349,34 @@ async fn a_full_group_archives_its_oldest_messages() {
         left.iter().map(|m| m.message_id).collect::<Vec<_>>(),
         [5, 6]
     );
+}
+
+/// News that can't be read, and whether it was saved over.
+#[derive(Default)]
+struct NoNews {
+    saved: AtomicBool,
+}
+
+#[async_trait]
+impl NewsProvider for NoNews {
+    fn groups(&self) -> Result<Vec<Newsgroup>, StoreError> {
+        Err(StoreError::failed("disk gone"))
+    }
+    async fn save(&self, _: Vec<Newsgroup>) -> Result<(), StoreError> {
+        self.saved.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_server_does_not_start_without_its_news() {
+    let news = Arc::new(NoNews::default());
+    let providers = Providers {
+        news: news.clone(),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    };
+    let table = kdx_test_tables::table(Story::Kdx);
+    let err = Server::new(ServerConfig::default(), providers, table).unwrap_err();
+    assert!(matches!(err, StartError::Store(StoreError::Failed(_))));
+    assert!(!news.saved.load(Ordering::Relaxed));
 }

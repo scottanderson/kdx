@@ -56,7 +56,7 @@ pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
     let mut records = Vec::new();
     for user in ctx.state.users() {
         let (login, class_name) = if user.logged_in {
-            let class = accounts.class(user.class_index).await;
+            let class = accounts.class(user.class_index).await?;
             let name = class.map_or_else(|| UNKNOWN.to_vec(), |c| c.name);
             (user.login.clone(), name)
         } else {
@@ -172,9 +172,9 @@ pub(super) async fn user_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         .ok_or(Refusal(code::NOT_FOUND))?;
     let (account_name, login, class_name) = if user.logged_in {
         let accounts = &ctx.state.providers().accounts;
-        match accounts.account(&user.login).await {
+        match accounts.account(&user.login).await? {
             Some(account) => {
-                let class = accounts.class(account.class_index).await;
+                let class = accounts.class(account.class_index).await?;
                 let class_name = class.map_or_else(|| UNKNOWN.to_vec(), |c| c.name);
                 (account.name, user.login.clone(), class_name)
             }
