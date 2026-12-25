@@ -1,6 +1,7 @@
 //! One client connection: the handshake, then requests until it closes.
 
 use std::net::SocketAddr;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -20,7 +21,7 @@ use tokio::time::timeout;
 use tokio_util::codec::Framed;
 
 use crate::account::{account_color, account_with_class, effective_privileges};
-use crate::error::StoreError;
+use crate::error::{Causes, StoreError};
 use crate::event::ServerEvent;
 use crate::handlers::{self, Ctx, Reply};
 use crate::state::{Outgoing, SharedState, User};
@@ -29,23 +30,51 @@ use crate::Acceptor;
 /// The proof status Server 1.620 sends for a failed login.
 const LOGIN_FAILED: Status = Status::Other(1);
 
+/// Takes a connection off the user list when dropped, so a session cut short leaves no user.
+struct Listed<'a> {
+    state: &'a SharedState,
+    user_id: u32,
+}
+
+impl Drop for Listed<'_> {
+    fn drop(&mut self) {
+        self.state.remove(self.user_id);
+    }
+}
+
 /// Runs one connection to the end.
 pub(crate) async fn serve<S>(state: Arc<SharedState>, stream: S, peer: SocketAddr)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    let (user_id, rx) = state.connect(peer);
+    let (user_id, rx, mut closing) = state.connect(peer);
+    let _listed = Listed {
+        state: &state,
+        user_id,
+    };
     let ctx = Ctx {
         state: &state,
         user_id,
         peer,
     };
-    let handshake_timeout = state.config().handshake_timeout;
-    match timeout(handshake_timeout, login(&ctx, stream)).await {
+    tokio::select! {
+        () = connection(&ctx, stream, rx) => {}
+        () = closing.wait() => tracing::info!("{peer}: user {user_id} did not read in time"),
+    }
+}
+
+/// Logs a connection in and serves it until it closes.
+async fn connection<S>(ctx: &Ctx<'_>, stream: S, rx: UnboundedReceiver<Outgoing>)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let Ctx { user_id, peer, .. } = *ctx;
+    let handshake_timeout = ctx.state.config().handshake_timeout;
+    match timeout(handshake_timeout, login(ctx, stream)).await {
         Err(_) => tracing::debug!("{peer}: handshake timed out"),
         Ok(None) => {}
         Ok(Some((framed, Login::Account))) => {
-            if let Err(err) = run(&ctx, framed, rx).await {
+            if let Err(err) = run(ctx, framed, rx).await {
                 tracing::debug!("{peer}: user {user_id}: {err}");
             }
             tracing::info!("{peer}: user {user_id} left");
@@ -56,7 +85,6 @@ where
             }
         }
     }
-    state.remove(user_id);
 }
 
 type Session<S> = Framed<S, SessionCodec>;
@@ -104,7 +132,7 @@ where
     let target = match refuse(&client) {
         Some(status) => Err(status),
         None => Ok(target(ctx, &name).await.unwrap_or_else(|err| {
-            tracing::warn!("{peer}: can't read the account: {err}");
+            tracing::warn!("{peer}: can't read the account: {}", Causes(&err));
             None
         })),
     };
@@ -128,11 +156,9 @@ where
     let key = accepted.key;
     let framed = accepted.framed.map_codec(|_| SessionCodec::server(&key));
     match target.ok().flatten()? {
-        Target::Account(found) => {
-            let (account, class) = *found;
-            log_in(ctx, account, class).await;
-            Some((framed, Login::Account))
-        }
+        Target::Account(_) => log_in(ctx, &name, &key)
+            .await
+            .then_some((framed, Login::Account)),
         Target::Transfer { parent, .. } => {
             if !state.attach(ctx.user_id, parent) {
                 return None;
@@ -183,8 +209,24 @@ async fn target(ctx: &Ctx<'_>, name: &[u8]) -> std::result::Result<Option<Target
         .map(|found| Target::Account(Box::new(found))))
 }
 
-/// Records the login on the account, and puts the user in the user list.
-async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
+/// Puts the user of account `name` in the user list, and records the login on the account.
+///
+/// It reads the account again, since a change during the handshake must
+/// count. Returns false if the account can't log in any more, or if its key
+/// is not `key`, which the client proved.
+async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
+    let _changing = ctx.state.changing_accounts.lock().await;
+    let (account, class) = match target(ctx, name).await {
+        Ok(Some(Target::Account(found))) if found.0.key == key.0 => *found,
+        Ok(_) => {
+            tracing::info!("{}: the account changed during the login", ctx.peer);
+            return false;
+        }
+        Err(err) => {
+            tracing::warn!("{}: can't read the account: {}", ctx.peer, Causes(&err));
+            return false;
+        }
+    };
     let mut stamped = account.clone();
     stamped.last_login = crate::time::now();
     if let Err(err) = ctx
@@ -194,10 +236,14 @@ async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
         .update(&account.login, stamped)
         .await
     {
-        tracing::warn!("{}: can't record the login time: {err}", ctx.peer);
+        tracing::warn!(
+            "{}: can't record the login time: {}",
+            ctx.peer,
+            Causes(&err)
+        );
     }
     let Some(before) = ctx.state.user(ctx.user_id) else {
-        return;
+        return false;
     };
     let privileges = effective_privileges(class.as_ref(), &account);
     let mut session_key = AccountKey([0; AccountKey::LEN]);
@@ -229,6 +275,7 @@ async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
         login,
         address: ctx.peer,
     });
+    true
 }
 
 /// Whether a request of this type counts as activity for the idle time.
@@ -249,7 +296,11 @@ async fn run<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    // A shutdown that ran before this session logged in counts too.
     let mut shutdown = ctx.state.shutdown_signal();
+    let mut shutdown = pin!(async move {
+        let _ = shutdown.wait_for(|&down| down).await;
+    });
     let mut txids = random_txids();
     loop {
         tokio::select! {
@@ -286,7 +337,7 @@ where
                 Some(Outgoing::Message(kind, payload)) => send(&mut framed, txids.next(kind), payload).await?,
                 Some(Outgoing::Close) | None => return Ok(()),
             },
-            _ = shutdown.changed() => {
+            () = &mut shutdown => {
                 while let Ok(Outgoing::Message(kind, payload)) = rx.try_recv() {
                     send(&mut framed, txids.next(kind), payload).await?;
                 }
@@ -336,9 +387,13 @@ where
 #[cfg(test)]
 mod tests {
     use kdx_client::{Client, Connection, Login};
-    use kdx_proto::Story;
+    use kdx_proto::{MessageType, Story};
     use tokio::net::TcpListener;
 
+    use tokio::time::Instant;
+
+    use crate::closing::GRACE;
+    use crate::testing::{self, TestClient};
     use crate::{Providers, Server, ServerConfig};
 
     #[tokio::test(flavor = "multi_thread")]
@@ -368,5 +423,57 @@ mod tests {
         assert!(Connection::attach(addr, quiet_id, key.0, &table)
             .await
             .is_err());
+    }
+
+    /// Queues more for a client than the stream holds.
+    fn fill(server: &Server, client: &TestClient) {
+        for n in 0..100_u8 {
+            server.state().send_to(
+                client.user_id,
+                MessageType::RCV_BROADCAST_MESSAGE,
+                vec![n; 0x100],
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_does_not_read_is_closed_after_the_grace() {
+        let server = testing::server();
+        let client = TestClient::login(&server, b"guest").await;
+        fill(&server, &client);
+        let start = Instant::now();
+        server.state().close(client.user_id);
+        client.serving.await.unwrap();
+        assert_eq!(start.elapsed(), GRACE);
+        assert!(server.state().users().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_does_not_read_does_not_outlive_the_shutdown() {
+        let server = testing::server();
+        let client = TestClient::login(&server, b"guest").await;
+        fill(&server, &client);
+        server.state().shutdown();
+        client.serving.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_reads_gets_all_that_was_queued_before_the_close() {
+        for shutdown in [false, true] {
+            let server = testing::server();
+            let mut client = TestClient::login(&server, b"guest").await;
+            fill(&server, &client);
+            if shutdown {
+                server.state().shutdown();
+            } else {
+                server.state().close(client.user_id);
+            }
+            for n in 0..100 {
+                tokio::time::sleep(GRACE / 200).await;
+                let (_, payload) = client.recv().await.expect("the message");
+                assert_eq!(payload[0], n);
+            }
+            assert_eq!(client.recv().await, None);
+        }
     }
 }

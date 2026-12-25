@@ -485,3 +485,144 @@ async fn a_failed_account_read_refuses_the_login() {
     );
     assert!(!accounts.written.load(Ordering::Relaxed));
 }
+
+/// Accounts that change right after the first read of the guest account.
+struct ChangedAfterRead {
+    inner: InMemoryAccountProvider,
+    change: std::sync::Mutex<Option<Account>>,
+}
+
+#[kdx_server::async_trait]
+impl AccountProvider for ChangedAfterRead {
+    async fn account(&self, login: &[u8]) -> Result<Option<Account>, StoreError> {
+        let found = self.inner.account(login).await;
+        let change = self.change.lock().unwrap().take();
+        if let Some(account) = change {
+            self.inner.update(login, account).await?;
+        }
+        found
+    }
+    async fn accounts(&self) -> Result<Vec<Account>, StoreError> {
+        self.inner.accounts().await
+    }
+    async fn create(&self, account: Account) -> Result<(), StoreError> {
+        self.inner.create(account).await
+    }
+    async fn update(&self, login: &[u8], account: Account) -> Result<(), StoreError> {
+        self.inner.update(login, account).await
+    }
+    async fn delete(&self, login: &[u8]) -> Result<Account, StoreError> {
+        self.inner.delete(login).await
+    }
+    async fn classes(&self) -> Result<Vec<AccountClass>, StoreError> {
+        self.inner.classes().await
+    }
+    async fn set_class(&self, class: AccountClass) -> Result<(), StoreError> {
+        self.inner.set_class(class).await
+    }
+}
+
+/// Logs in as guest while `change` alters the account during the handshake.
+///
+/// Returns the login, the server, and the account as changed and as kept.
+async fn change_during_login(
+    change: impl FnOnce(&mut Account),
+) -> (anyhow::Result<Client>, Server, Account, Account) {
+    let kdx = Providers::kdx(ADMIN_PASSWORD).accounts;
+    let mut changed = kdx.account(b"guest").await.unwrap().unwrap();
+    change(&mut changed);
+    let accounts = Arc::new(ChangedAfterRead {
+        inner: InMemoryAccountProvider::new(
+            kdx.accounts().await.unwrap(),
+            kdx.classes().await.unwrap(),
+        ),
+        change: std::sync::Mutex::new(Some(changed.clone())),
+    });
+    let providers = Providers {
+        accounts: accounts.clone(),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    };
+    let (server, addr) = start_with(ServerConfig::default(), providers).await;
+    let guest = login(addr, b"", b"", &me(b"visitor")).await;
+    let kept = accounts.account(b"guest").await.unwrap().unwrap();
+    (guest, server, changed, kept)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_keeps_an_account_change_made_during_the_handshake() {
+    let (guest, server, changed, kept) = change_during_login(|guest| {
+        guest.privileges.insert(Privilege::Broadcast);
+        guest.privilege_mask.insert(Privilege::Broadcast);
+    })
+    .await;
+    let guest = guest.unwrap();
+    let user = server.state().user(guest.info.user_id).unwrap();
+    assert!(user.can(Privilege::Broadcast), "the session has the change");
+    assert!(kept.last_login > 0);
+    assert_eq!(
+        Account {
+            last_login: changed.last_login,
+            ..kept
+        },
+        changed
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_password_change_during_the_handshake_refuses_the_login() {
+    let (guest, _, changed, kept) =
+        change_during_login(|guest| guest.key = AccountKey::from_password(b"new").0).await;
+    assert!(guest.is_err());
+    assert_eq!(kept, changed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_after_the_shutdown_closes() {
+    let table = kdx_test_tables::table(Story::Kdx);
+    let providers = Providers::kdx(ADMIN_PASSWORD);
+    let server = Server::new(ServerConfig::default(), providers, table.clone()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    server.state().shutdown();
+    let serving = tokio::spawn(async move {
+        let (stream, peer) = listener.accept().await.unwrap();
+        server.serve(stream, peer).await;
+    });
+    let guest = Login {
+        name: b"guest".to_vec(),
+        password: Vec::new(),
+    };
+    let _conn = Connection::connect(addr, &guest, &table).await;
+    timeout(Duration::from_secs(5), serving)
+        .await
+        .expect("the session ends")
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_session_leaves_the_user_list() {
+    let (_client, stream) = tokio::io::duplex(1024);
+    let table = kdx_test_tables::table(Story::Kdx);
+    let providers = Providers::kdx(ADMIN_PASSWORD);
+    let server = Server::new(ServerConfig::default(), providers, table).unwrap();
+    let peer = "127.0.0.1:1".parse().unwrap();
+    let mut serving = Box::pin(server.serve(stream, peer));
+    let running = timeout(Duration::from_millis(10), &mut serving).await;
+    assert!(running.is_err());
+    assert_eq!(server.state().users().len(), 1);
+    drop(serving);
+    assert!(server.state().users().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mapped_address_counts_as_its_ipv4_address() {
+    let (_client, stream) = tokio::io::duplex(1024);
+    let table = kdx_test_tables::table(Story::Kdx);
+    let providers = Providers::kdx(ADMIN_PASSWORD);
+    let server = Server::new(ServerConfig::default(), providers, table).unwrap();
+    let peer = "[::ffff:192.0.2.1]:5".parse().unwrap();
+    let mut serving = Box::pin(server.serve(stream, peer));
+    assert!(futures_util::poll!(&mut serving).is_pending());
+    let users = server.state().users();
+    assert_eq!(users[0].address, "192.0.2.1:5".parse().unwrap());
+}

@@ -10,7 +10,7 @@ use kdx_proto::{AccountKey, MessageType};
 
 use super::{Ctx, Handled, Reply};
 use crate::account::{account_color, account_with_class, effective_privileges, merged_privileges};
-use crate::error::{code, Refusal};
+use crate::error::{code, Causes, Refusal};
 use crate::state::User;
 use crate::{text, time};
 
@@ -121,7 +121,10 @@ async fn refresh(ctx: &Ctx<'_>, user_id: u32) {
             Ok(Some(found)) => found,
             Ok(None) => return,
             Err(err) => {
-                tracing::warn!("user {user_id} keeps their old privileges: {err}");
+                tracing::warn!(
+                    "user {user_id} keeps their old privileges: {}",
+                    Causes(&err)
+                );
                 return;
             }
         };
