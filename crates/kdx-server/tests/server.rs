@@ -598,3 +598,18 @@ async fn a_login_after_the_shutdown_closes() {
         .expect("the session ends")
         .unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_session_leaves_the_user_list() {
+    let (_client, stream) = tokio::io::duplex(1024);
+    let table = kdx_test_tables::table(Story::Kdx);
+    let providers = Providers::kdx(ADMIN_PASSWORD);
+    let server = Server::new(ServerConfig::default(), providers, table).unwrap();
+    let peer = "127.0.0.1:1".parse().unwrap();
+    let mut serving = Box::pin(server.serve(stream, peer));
+    let running = timeout(Duration::from_millis(10), &mut serving).await;
+    assert!(running.is_err());
+    assert_eq!(server.state().users().len(), 1);
+    drop(serving);
+    assert!(server.state().users().is_empty());
+}

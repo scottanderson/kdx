@@ -30,12 +30,28 @@ use crate::Acceptor;
 /// The proof status Server 1.620 sends for a failed login.
 const LOGIN_FAILED: Status = Status::Other(1);
 
+/// Takes a connection off the user list when dropped, so a session cut short leaves no user.
+struct Listed<'a> {
+    state: &'a SharedState,
+    user_id: u32,
+}
+
+impl Drop for Listed<'_> {
+    fn drop(&mut self) {
+        self.state.remove(self.user_id);
+    }
+}
+
 /// Runs one connection to the end.
 pub(crate) async fn serve<S>(state: Arc<SharedState>, stream: S, peer: SocketAddr)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
     let (user_id, rx) = state.connect(peer);
+    let _listed = Listed {
+        state: &state,
+        user_id,
+    };
     let ctx = Ctx {
         state: &state,
         user_id,
@@ -57,7 +73,6 @@ where
             }
         }
     }
-    state.remove(user_id);
 }
 
 type Session<S> = Framed<S, SessionCodec>;
