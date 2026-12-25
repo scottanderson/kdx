@@ -6,7 +6,7 @@ use std::time::SystemTime;
 
 use bytes::Bytes;
 use kdx_proto::msg::user::UserDeparted;
-use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
+use kdx_proto::msg::{Color, EncodeError, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
 use tokio::sync::{broadcast, mpsc, watch};
 
@@ -415,13 +415,19 @@ impl SharedState {
         }
     }
 
-    /// The records of the user list, in order.
-    pub(crate) fn user_records(&self) -> Vec<UserRecord> {
-        self.lock()
-            .users
-            .iter()
-            .map(|e| e.user.record.clone())
-            .collect()
+    /// Sends 101 User List to one user.
+    ///
+    /// It is queued before the list can change again, so a later change reaches the user after it.
+    pub(crate) fn send_user_list(&self, user_id: u32) -> Result<(), EncodeError> {
+        let inner = self.lock();
+        let records: Vec<UserRecord> = inner.users.iter().map(|e| e.user.record.clone()).collect();
+        let list = UserRecord::encode_list(&records)?;
+        if let Some(entry) = inner.entry(user_id) {
+            let _ = entry
+                .tx
+                .send(Outgoing::Message(MessageType::USER_LIST, list.into()));
+        }
+        Ok(())
     }
 }
 
@@ -457,6 +463,36 @@ mod tests {
             rx.try_recv(),
             Ok(Outgoing::Message(MessageType::PING, _))
         ));
+    }
+
+    #[test]
+    fn a_user_list_has_no_user_whose_departure_came_first() {
+        let table = ChallengeTable::default();
+        let state = SharedState::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
+        let address = SocketAddr::from(([127, 0, 0, 1], 1));
+        let (reader, mut rx) = state.connect(address);
+        state.log_in(state.user(reader).unwrap());
+        std::thread::scope(|s| {
+            let leaving = s.spawn(|| {
+                for _ in 0..500 {
+                    let (user_id, _rx) = state.connect(address);
+                    state.remove(user_id);
+                }
+            });
+            while !leaving.is_finished() {
+                state.send_user_list(reader).unwrap();
+            }
+        });
+        let mut departed = Vec::new();
+        while let Ok(Outgoing::Message(kind, payload)) = rx.try_recv() {
+            if kind == MessageType::USER_DEPARTED {
+                departed.push(UserDeparted::decode(&payload).unwrap().user_id);
+            } else {
+                let users = UserRecord::decode_list(&payload).unwrap();
+                assert!(users.iter().all(|u| !departed.contains(&u.user_id)));
+            }
+        }
+        assert_eq!(departed.len(), 500);
     }
 
     #[test]
