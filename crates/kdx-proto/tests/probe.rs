@@ -164,7 +164,7 @@ macro_rules! transfer {
         let session = common::session_with_key(
             include_bytes!(concat!("fixtures/probe-", $port, ".c2s.bin")),
             include_bytes!(concat!("fixtures/probe-", $port, ".s2c.bin")),
-            &AccountKey(info.session_key),
+            &info.session_key,
         );
         (info.user_id, session)
     }};
@@ -187,11 +187,11 @@ fn session_key() {
     .map(|session| ServerInfo::decode(one(&session, MessageType::SERVER_INFO)).unwrap())
     .map(|info| info.session_key);
     for key in &keys {
-        assert_eq!(key[..16], account.0[..16]);
-        assert_ne!(key[16..], account.0[16..]);
+        assert_eq!(key.0[..16], account.0[..16]);
+        assert_ne!(key.0[16..], account.0[16..]);
     }
-    assert_ne!(keys[0][16..], keys[1][16..]);
-    assert_ne!(keys[1][16..], keys[2][16..]);
+    assert_ne!(keys[0].0[16..], keys[1].0[16..]);
+    assert_ne!(keys[1].0[16..], keys[2].0[16..]);
 }
 
 #[test]

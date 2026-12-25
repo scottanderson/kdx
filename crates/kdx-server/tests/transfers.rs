@@ -112,7 +112,7 @@ async fn attach(addr: SocketAddr, client: &Client) -> Connection {
     Connection::attach(
         addr,
         client.info.user_id,
-        client.info.session_key,
+        &client.info.session_key,
         &kdx_test_tables::table(Story::Kdx),
     )
     .await

@@ -6,7 +6,6 @@ use kdx_proto::msg::view_display::{
 };
 use kdx_proto::msg::ServerInfo;
 use kdx_proto::session::{Header, MessageType};
-use kdx_proto::AccountKey;
 
 mod common;
 
@@ -24,7 +23,7 @@ fn view() -> Vec<(Header, Vec<u8>)> {
     common::session_with_key(
         include_bytes!("fixtures/win-view-display-36564.c2s.bin"),
         include_bytes!("fixtures/win-view-display-36564.s2c.bin"),
-        &AccountKey(info.session_key),
+        &info.session_key,
     )
 }
 

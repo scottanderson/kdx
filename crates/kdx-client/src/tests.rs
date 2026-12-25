@@ -16,7 +16,7 @@ use tokio_util::codec::Framed;
 
 use crate::{Client, Login, Responses, ServerError, Tracker};
 
-const SESSION_KEY: [u8; 32] = [9; 32];
+const SESSION_KEY: AccountKey = AccountKey([9; AccountKey::LEN]);
 const USER_ID: u32 = 7;
 
 type Session = Framed<TcpStream, SessionCodec>;
@@ -270,7 +270,7 @@ async fn download_from(offset: u64, late: usize) -> (u64, Vec<u8>, Vec<u8>) {
     let file: Vec<u8> = (0..LEN).map(|i| (i % 251) as u8).collect();
     let served = file.clone();
     let mut client = login(move |listener, _session| async move {
-        let (mut transfer, name) = accept(&listener, &AccountKey(SESSION_KEY)).await;
+        let (mut transfer, name) = accept(&listener, &SESSION_KEY).await;
         assert_eq!(name, [0, 0, 0, 0, USER_ID as u8]);
         let (header, payload) = recv(&mut transfer).await;
         assert_eq!(header.kind, MessageType::DOWNLOAD_FILE);
@@ -324,7 +324,7 @@ async fn upload() {
     let file: Vec<u8> = (0..LEN).map(|i| (i % 253) as u8).collect();
     let expected = file[0x2000..].to_vec();
     let mut client = login(move |listener, _session| async move {
-        let (mut transfer, _) = accept(&listener, &AccountKey(SESSION_KEY)).await;
+        let (mut transfer, _) = accept(&listener, &SESSION_KEY).await;
         let (header, payload) = recv(&mut transfer).await;
         assert_eq!(header.kind, MessageType::UPLOAD_FILE);
         let request = UploadFile::decode(&payload).unwrap();

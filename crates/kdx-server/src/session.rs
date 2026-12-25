@@ -485,7 +485,7 @@ mod tests {
             .find(|&id| id != visitor.info.user_id)
             .expect("the quiet connection is in the user list");
         let key = server.state().user(quiet_id).unwrap().session_key;
-        assert!(Connection::attach(addr, quiet_id, key.0, &table)
+        assert!(Connection::attach(addr, quiet_id, &key, &table)
             .await
             .is_err());
     }

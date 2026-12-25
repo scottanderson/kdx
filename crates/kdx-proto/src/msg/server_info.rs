@@ -13,7 +13,7 @@ pub struct ServerInfo {
     /// Key for transfer connections: the account key's first 16 bytes, then 16 random bytes.
     ///
     /// See `Connection::attach` in kdx-client.
-    pub session_key: [u8; 32],
+    pub session_key: AccountKey,
     /// The server's optional File Transfer port; 0 if it has none.
     pub file_transfer_port: u32,
     /// The client's own user ID.
@@ -39,7 +39,7 @@ pub struct ServerInfo {
 impl Default for ServerInfo {
     fn default() -> Self {
         Self {
-            session_key: [0; 32],
+            session_key: AccountKey([0; AccountKey::LEN]),
             file_transfer_port: 0,
             user_id: 0,
             version: 0,
@@ -62,7 +62,7 @@ impl ServerInfo {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let session_key = r.array()?;
+        let session_key = AccountKey(r.array()?);
         let file_transfer_port = r.at(0x20).u32()?;
         let user_id = r.u32()?;
         let version = r.u16()?;
@@ -90,7 +90,7 @@ impl ServerInfo {
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         Ok(Writer::new()
-            .bytes(&self.session_key)
+            .bytes(&self.session_key.0)
             .at(0x20)
             .u32(self.file_transfer_port)
             .u32(self.user_id)
@@ -114,7 +114,7 @@ impl ServerInfo {
 impl std::fmt::Debug for ServerInfo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ServerInfo")
-            .field("session_key", &"<redacted>")
+            .field("session_key", &self.session_key)
             .field("file_transfer_port", &self.file_transfer_port)
             .field("user_id", &self.user_id)
             .field("version", &self.version)

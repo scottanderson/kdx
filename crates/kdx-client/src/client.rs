@@ -424,7 +424,7 @@ impl Client {
         Connection::attach_with(
             self.addr,
             self.info.user_id,
-            self.info.session_key,
+            &self.info.session_key,
             &self.responses,
         )
         .await

@@ -157,7 +157,7 @@ fn payloads() {
                 let info = ServerInfo::decode(payload).unwrap();
                 assert_eq!(info.name, b"New Server");
                 assert_eq!(info.version, 0x0654);
-                assert!(!format!("{info:?}").contains(&format!("{:?}", info.session_key)));
+                assert!(format!("{info:?}").contains("session_key: AccountKey(..)"));
                 assert_eq!(info.encode().unwrap(), payload);
             }
             MessageType::SEND_PRIVATE_MESSAGE | MessageType::INCOMING_PRIVATE_MESSAGE => {

@@ -465,7 +465,7 @@ async fn shutdown_does_not_wait_for_an_attached_transfer() {
     let (addr, running) = running().await;
     let mut boss = admin(addr).await;
     let table = kdx_test_tables::table(Story::Kdx);
-    let transfer = Connection::attach(addr, boss.info.user_id, boss.info.session_key, &table)
+    let transfer = Connection::attach(addr, boss.info.user_id, &boss.info.session_key, &table)
         .await
         .unwrap();
     shut_down(&mut boss).await;
