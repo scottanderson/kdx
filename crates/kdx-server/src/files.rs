@@ -5,10 +5,11 @@
 //! must resolve, through any links, to a place inside the base folder. An
 //! alias is a symbolic link to the absolute path of its original.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use kdx_proto::msg::file::{
@@ -241,13 +242,24 @@ impl Base {
     }
 
     /// Opens or creates the partial file `<name>.prt` of an upload to `place`, and gives its size.
-    pub fn open_partial(&self, place: &Path) -> Result<(fs::File, PathBuf, u64), Refusal> {
+    ///
+    /// Fails if another upload in `uploads` writes it, or if `place` is taken.
+    pub fn open_partial(
+        &self,
+        place: &Path,
+        uploads: &ActiveUploads,
+    ) -> Result<(fs::File, ActivePartial, u64), Refusal> {
         let mut name = place.file_name().ok_or(Refusal(code::BAD_NAME))?.to_owned();
         name.push(PARTIAL_EXTENSION);
         if name_bytes(&name).len() > MAX_NAME {
             return Err(Refusal(code::BAD_NAME));
         }
         let partial = place.with_file_name(name);
+        // An upload that just ended has its file in place by now.
+        let active = uploads.claim(&partial)?;
+        if place.symlink_metadata().is_ok() {
+            return Err(Refusal(code::NAME_EXISTS));
+        }
         if partial.symlink_metadata().is_ok_and(|m| !m.is_file()) {
             return Err(Refusal(code::NAME_EXISTS));
         }
@@ -259,7 +271,7 @@ impl Base {
             .open(&partial)
             .map_err(refusal)?;
         let size = file.metadata().map_err(refusal)?.len();
-        Ok((file, partial, size))
+        Ok((file, active, size))
     }
 
     /// What the server says about `item`, which it calls `name`.
@@ -308,6 +320,47 @@ impl Base {
             .ok()
             .filter(|t| t.starts_with(&self.root))
             .unwrap_or_else(|| item.to_path_buf())
+    }
+}
+
+/// The partial files that uploads write now.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ActiveUploads(Arc<Mutex<HashSet<PathBuf>>>);
+
+impl ActiveUploads {
+    /// Marks the partial file at `path` as in use, unless it is already.
+    fn claim(&self, path: &Path) -> Result<ActivePartial, Refusal> {
+        if !self.lock().insert(path.to_path_buf()) {
+            return Err(Refusal(code::NAME_EXISTS));
+        }
+        Ok(ActivePartial {
+            uploads: self.clone(),
+            path: path.to_path_buf(),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// A partial file that no other upload may open until this is dropped.
+#[derive(Debug)]
+pub(crate) struct ActivePartial {
+    uploads: ActiveUploads,
+    path: PathBuf,
+}
+
+impl ActivePartial {
+    /// Renames the complete file to `place`, unless an item is there.
+    pub fn finish(self, place: &Path) -> Result<(), Refusal> {
+        rename_to(&self.path, place)
+    }
+}
+
+impl Drop for ActivePartial {
+    fn drop(&mut self) {
+        self.uploads.lock().remove(&self.path);
     }
 }
 

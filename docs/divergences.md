@@ -72,6 +72,15 @@ an account, or the settings does not reach the running downloads while none of
 them has a limit. <!-- [S `FUN_08052554`] --> kdx-server works out the limits
 at once.
 
+### Two uploads of one file
+
+Server 1.620 lets two uploads of the same name into a folder write to one
+partial file at the same time. <!-- [S `FUN_08051750`] --> The file can then
+hold a mix of the two. <!-- [I] --> kdx-server refuses the second [415 Upload
+File](protocol/messages/files.md#m415) with 0x30073, name already exists, until
+the first upload ends. After an upload that did not finish, the next one resumes
+it.
+
 ### Protocol errors in a transfer
 
 When a client breaks the protocol on a transfer connection, for example with

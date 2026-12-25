@@ -18,6 +18,7 @@ use crate::closing::{self, Closer, Closing, GRACE};
 use crate::config::{ConfigError, ServerConfig};
 use crate::error::{Causes, StartError};
 use crate::event::ServerEvent;
+use crate::files::ActiveUploads;
 use crate::history::History;
 use crate::limits::{self, ConnectionFlood, Rejection};
 use crate::news::Newsgroup;
@@ -303,6 +304,7 @@ pub struct SharedState {
     providers: Providers,
     /// Held from reading an account to writing it, so one change does not undo another.
     pub(crate) changing_accounts: tokio::sync::Mutex<()>,
+    pub(crate) uploads: ActiveUploads,
     pub(crate) table: ChallengeTable,
     inner: Mutex<Inner>,
     events: broadcast::Sender<ServerEvent>,
@@ -353,6 +355,7 @@ impl SharedState {
             config: RwLock::new(config),
             providers,
             changing_accounts: tokio::sync::Mutex::new(()),
+            uploads: ActiveUploads::default(),
             table,
             inner: Mutex::new(Inner {
                 rooms,

@@ -455,15 +455,27 @@ where
         );
         let mut file = tokio::fs::File::from_std(file);
         file.seek(std::io::SeekFrom::End(0)).await?;
-        self.receive_fork(len, &mut file).await?;
-        self.receive_fork(0, &mut tokio::io::sink()).await?;
-        file.flush().await?;
+        let received = self.receive_forks(len, &mut file).await;
+        // The last write must end before another upload may open the file.
+        let written = file.flush().await;
         drop(file);
-        tokio::task::spawn_blocking(move || crate::files::rename_to(&partial, &place))
+        received?;
+        written?;
+        tokio::task::spawn_blocking(move || partial.finish(&place))
             .await
             .map_err(|_| Stop::Refused(code::OS_ERROR))?
             .map_err(|refusal| Stop::Refused(refusal.0))?;
         Ok(())
+    }
+
+    /// Receives the data fork of `len` bytes into `file`, then the empty resource fork.
+    async fn receive_forks(
+        &mut self,
+        len: u64,
+        file: &mut tokio::fs::File,
+    ) -> std::result::Result<(), Stop> {
+        self.receive_fork(len, file).await?;
+        self.receive_fork(0, &mut tokio::io::sink()).await
     }
 
     /// Receives one 417 Upload File (D), which must hold `len` bytes, into `out`.
@@ -525,7 +537,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use kdx_proto::msg::transfer::DownloadFile;
+    use kdx_proto::msg::transfer::{DownloadFile, FileStrings, UploadFile, UploadReply};
 
     use super::*;
     use crate::files::{FileStore, DEFAULT_BASE};
@@ -583,5 +595,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_second_upload_waits_for_the_first_to_end_and_then_resumes_it() {
+        let dir = TempDir::new("transfer-two-uploads");
+        let server = server(&dir);
+        let place = dir.0.join("Bases").join(DEFAULT_BASE).join("up.bin");
+        let upload = UploadFile {
+            data_size: 0x1800,
+            strings: FileStrings {
+                name: b"up.bin".to_vec(),
+                ..FileStrings::default()
+            },
+            ..UploadFile::default()
+        };
+        let upload = upload.encode().unwrap();
+        let user = TestClient::login(&server, b"admin").await;
+        let mut first = TestClient::attach(&server, &user).await;
+        let mut second = TestClient::attach(&server, &user).await;
+
+        let (kind, _) = first.request(MessageType::UPLOAD_FILE, &upload).await;
+        assert_eq!(kind, MessageType::UPLOAD_FILE_REPLY);
+        first.send_data(0x1800, &[b'x'; 0x1200]).await;
+        let (_, refused) = second.request(MessageType::UPLOAD_FILE, &upload).await;
+        let expected = handlers::error(code::NAME_EXISTS, MessageType::UPLOAD_FILE);
+        assert_eq!(refused, expected);
+
+        drop(first.framed);
+        first.serving.await.unwrap();
+        let (_, reply) = second.request(MessageType::UPLOAD_FILE, &upload).await;
+        assert_eq!(UploadReply::decode(&reply).unwrap().data_offset, 0x1200);
+        second.send_data(0x800, &[b'y'; 0x800]).await;
+        second.send_data(0, &[]).await;
+        let (kind, _) = second.recv().await.unwrap();
+        assert_eq!(kind, MessageType::UPLOAD_FILE_COMPLETE);
+        let file = std::fs::read(place).unwrap();
+        assert!(file == [[b'x'; 0x800], [b'x'; 0x800], [b'y'; 0x800]].concat());
     }
 }

@@ -13,7 +13,7 @@ use kdx_proto::MessageType;
 use super::files::{base, blocking, check, parent, requester, store};
 use super::{invalid, Ctx};
 use crate::error::{code, Refusal};
-use crate::files;
+use crate::files::{self, ActivePartial};
 use crate::state::User;
 
 /// The bit of a request's options that asks for a plain transfer.
@@ -46,8 +46,8 @@ pub(crate) struct Download {
 pub(crate) struct Upload {
     /// The partial file, to write from `offset`.
     pub file: fs::File,
-    /// The partial file's place.
-    pub partial: PathBuf,
+    /// Keeps other uploads off the partial file.
+    pub partial: ActivePartial,
     /// Where the file goes when it is complete.
     pub place: PathBuf,
     /// The folder and the name.
@@ -161,14 +161,12 @@ pub(crate) async fn upload(ctx: &Ctx<'_>, payload: &[u8], busy: bool) -> Result<
     check_plain(&user, request.options)?;
     let store = store(ctx)?;
     let base = base(ctx, &store, &user).await?;
+    let uploads = ctx.state.uploads.clone();
     let (names, sent, data_size) = (request.folder.0.clone(), name.clone(), request.data_size);
     let (file, partial, place, size, offset) = blocking(move || {
         let folder = base.folder(&names)?;
         let place = base.new_item(&folder, &sent)?;
-        if place.symlink_metadata().is_ok() {
-            return Err(Refusal(code::NAME_EXISTS));
-        }
-        let (file, partial, size) = base.open_partial(&place)?;
+        let (file, partial, size) = base.open_partial(&place, &uploads)?;
         let offset = resume_at(size, data_size);
         file.set_len(offset).map_err(files::refusal)?;
         Ok((file, partial, place, size, offset))
