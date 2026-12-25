@@ -424,7 +424,7 @@ the icon section holds the bytes of [106 Server Icon](session.md#m106). A [172
 Set Server Settings](#m172) without the icon gives the icon section length 0
 and byte 0x69 the value 0, and the server then keeps its icon: in
 `captures/linux-server-settings.pcapng`, frames 56 and 225 sent no icon, and
-the [171 Server Settings Info](#m171) at frame 221 still holds it.
+the [171 Server Settings Info](#m171) at frame 221 still holds it. <!-- [O] -->
 
 `kdx_proto::msg::server_info::ServerSettings` types sections 0, 1, 2, 3, 5 and
 7 and keeps the others as bytes. It re-encodes all six blobs of
