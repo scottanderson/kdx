@@ -20,7 +20,6 @@ use etherparse::{NetSlice, SlicedPacket, TransportSlice};
 use kdx_proto::handshake::{compute_auth, Hello, Proof, SUB_PROTOCOL_GCONSOLE};
 use kdx_proto::msg::dcc::Skpk;
 use kdx_proto::msg::{FilePath, ServerInfo};
-use kdx_proto::registration::Registration;
 use kdx_proto::session::{Header, Scramble, SessionCipher};
 use kdx_proto::{AccountKey, MessageType};
 use pcap_file::pcap::PcapReader;
@@ -557,47 +556,8 @@ fn registration(frame: usize, src: SocketAddr, dst: SocketAddr, datagram: &[u8])
         "[{frame}] registration {src} -> {dst} len {}\n",
         datagram.len()
     );
-    let r = match Registration::decode(datagram) {
-        Ok(r) => r,
-        Err(err) => {
-            writeln!(out, "    ! {err}").unwrap();
-            out.push_str(&hexdump(datagram, "    "));
-            return out;
-        }
-    };
-    write!(
-        out,
-        "    = checksum ok, flags {:#x} server id {} server port {} users {} login {} name {} description {}",
-        r.flags,
-        hex(&r.server_id),
-        r.server_port,
-        r.users,
-        quoted(&r.login),
-        quoted(&r.name),
-        quoted(&r.description)
-    )
-    .unwrap();
-    for (label, s) in [
-        ("ignored_33", &r.ignored_33),
-        ("ignored_37", &r.ignored_37),
-        ("ignored_3e", &r.ignored_3e),
-        ("ignored_3f", &r.ignored_3f),
-    ] {
-        if !s.is_empty() {
-            write!(out, " {label} {}", quoted(s)).unwrap();
-        }
-    }
-    let groups: Vec<String> = r
-        .groups
-        .iter()
-        .filter(|g| !g.is_empty())
-        .map(|g| quoted(g))
-        .collect();
-    write!(out, " groups [{}]", groups.join(", ")).unwrap();
-    if r.padding.iter().any(|&b| b != 0) {
-        write!(out, " padding {}", hex(&r.padding)).unwrap();
-    }
-    out.push('\n');
+    let report = payload::registration(datagram, "    ");
+    write_report(&mut out, report, datagram, "    ");
     out
 }
 
@@ -767,10 +727,6 @@ fn time_1900(ms: u64) -> String {
         ms / 1000 % 60,
         ms % 1000
     )
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn quoted(bytes: &[u8]) -> String {

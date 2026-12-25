@@ -36,6 +36,7 @@ use kdx_proto::msg::view_display::{
 use kdx_proto::msg::{
     DecodeError, EncodeError, FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord,
 };
+use kdx_proto::registration::Registration;
 use kdx_proto::MessageType;
 
 use crate::fields::{AccountClassInfo, AccountClassListEntry, Fields, Out};
@@ -126,6 +127,16 @@ fn difference(wire: &[u8], out: &[u8]) -> String {
         how += &format!(" ({} bytes in, {} out)", wire.len(), out.len());
     }
     how
+}
+
+/// Decodes a UDP registration datagram and prints its fields at `indent`.
+pub fn registration(datagram: &[u8], indent: &str) -> Report {
+    check(
+        datagram,
+        indent,
+        Registration::decode(datagram),
+        Registration::encode,
+    )
 }
 
 /// Decodes payload `p` of type `kind` and prints its fields at `indent`.

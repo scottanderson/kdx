@@ -51,7 +51,7 @@ other blobs are in hex. A blob of more than 64 bytes shows only its size and
 its first 32 bytes; `--export` writes all of them. A time shows as a UTC date.
 A list shows each record as `[0]`, `[1]`, and so on, with its fields indented
 under it. Length fields are not printed, because the strings and lists show
-them.
+them. A UDP registration prints in the same way.
 
 The output shows account keys and session keys in full. An account key is as
 good as its password to log in with, and a session key opens the transfers of

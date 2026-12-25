@@ -46,6 +46,7 @@ use kdx_proto::msg::view_display::{
 use kdx_proto::msg::{
     Color, FilePath, PrivateMessage, Privileges, ServerInfo, Status, UserInfo, UserRecord,
 };
+use kdx_proto::registration::Registration;
 use kdx_proto::{AccountKey, MessageType};
 
 use crate::{quoted, time_1900};
@@ -617,6 +618,10 @@ fields! {
         ignored_1b, padding as blob,
     }
     AdminSettings { ignored_00, flags_07 as hex, key, ignored_28, ignored_91, login, padding as blob }
+    Registration {
+        flags as hex, server_id, server_port, ignored_1c, users, ignored_26, ignored_33, login,
+        name, description, ignored_37, groups, ignored_3e, ignored_3f, padding as blob,
+    }
 
     // View display.
     ViewDisplayParams { flags as hex, ignored }
