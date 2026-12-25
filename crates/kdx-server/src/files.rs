@@ -8,6 +8,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use kdx_proto::msg::file::{
@@ -99,6 +100,7 @@ impl FileStore {
     pub(crate) fn trash_item(&self, item: &Path) -> Result<(), Refusal> {
         let name = item.file_name().ok_or(Refusal(code::ITEM_MISSING))?;
         create_private_dir_all(&self.trash).map_err(refusal)?;
+        let _names = changing_names();
         let mut place = self.trash.join(name);
         let mut copy = 2;
         while place.symlink_metadata().is_ok() {
@@ -291,10 +293,19 @@ impl Entry {
     }
 }
 
+/// Holds off every other change of names, from the check that a name is free to its use.
+///
+/// It cannot hold off other programs.
+fn changing_names() -> MutexGuard<'static, ()> {
+    static CHANGING_NAMES: Mutex<()> = Mutex::new(());
+    CHANGING_NAMES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Creates the folder `folder`, which only the server's user may open.
 pub(crate) fn create_folder(folder: &Path) -> Result<(), Refusal> {
     let mut builder = fs::DirBuilder::new();
     private(&mut builder);
+    let _names = changing_names();
     builder.create(folder).map_err(refusal)
 }
 
@@ -306,6 +317,7 @@ pub(crate) fn move_item(item: &Path, folder: &Path) -> Result<(), Refusal> {
 
 /// Renames `item` to `place`, unless an item is there.
 pub(crate) fn rename_to(item: &Path, place: &Path) -> Result<(), Refusal> {
+    let _names = changing_names();
     if place.symlink_metadata().is_ok() {
         return Err(Refusal(code::NAME_EXISTS));
     }
@@ -314,6 +326,7 @@ pub(crate) fn rename_to(item: &Path, place: &Path) -> Result<(), Refusal> {
 
 /// Makes an alias at `place` to `original`.
 pub(crate) fn make_alias(original: &Path, place: &Path) -> Result<(), Refusal> {
+    let _names = changing_names();
     symlink(original, place).map_err(refusal)
 }
 
@@ -555,6 +568,27 @@ mod tests {
         let entries = base.entries(items).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].name, b"b");
+    }
+
+    #[test]
+    fn of_two_renames_to_one_name_only_one_succeeds() {
+        let dir = TempDir::new("files-renames");
+        let place = dir.0.join("place");
+        let both = std::sync::Barrier::new(2);
+        for _ in 0..200 {
+            let rename = |name| {
+                let item = dir.0.join(name);
+                fs::write(&item, name).unwrap();
+                both.wait();
+                rename_to(&item, &place)
+            };
+            let (a, b) = std::thread::scope(|s| {
+                let a = s.spawn(|| rename("a"));
+                (rename("b"), a.join().unwrap())
+            });
+            assert_ne!(a.is_ok(), b.is_ok());
+            fs::remove_file(&place).unwrap();
+        }
     }
 
     #[test]
