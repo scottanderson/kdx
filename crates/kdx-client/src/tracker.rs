@@ -5,18 +5,19 @@ use std::collections::VecDeque;
 use anyhow::Result;
 use kdx_proto::msg::tracker::{GetServerList, GroupListEntry, ServerListEntry, TrackerStats};
 use kdx_proto::session::MessageType;
-use kdx_proto::{AccountKey, ChallengeTable};
-use tokio::net::ToSocketAddrs;
+use kdx_proto::ChallengeTable;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::{TcpStream, ToSocketAddrs};
 
 use crate::client::{next_event, wait_reply};
-use crate::{Connection, Event, Login, Responses};
+use crate::{open_tcp, Connection, Event, Login};
 
-/// A logged-in tracker session.
+/// A logged-in tracker session, over TCP unless it was given another stream.
 ///
 /// Its requests and events are as cancel-safe as those of a [`Client`](crate::Client).
 #[derive(Debug)]
-pub struct Tracker {
-    conn: Connection,
+pub struct Tracker<S = TcpStream> {
+    conn: Connection<S>,
     events: VecDeque<Event>,
 }
 
@@ -24,24 +25,21 @@ impl Tracker {
     /// The default TCP and UDP port.
     pub const PORT: u16 = 10800;
 
-    /// Connects and logs in; an empty login is a guest, which can't use [`Self::stats`].
+    /// Connects over TCP and logs in; an empty login is a guest, which can't use [`Self::stats`].
     pub async fn login(
         addr: impl ToSocketAddrs,
         login: &Login,
         table: ChallengeTable,
     ) -> Result<Self> {
-        Self::login_with(addr, login, &Responses::Table(table)).await
+        Self::login_over(open_tcp(addr).await?, login, table).await
     }
+}
 
-    pub(crate) async fn login_with(
-        addr: impl ToSocketAddrs,
-        login: &Login,
-        responses: &Responses,
-    ) -> Result<Self> {
-        let key = AccountKey::from_password(&login.password);
-        let conn = Connection::connect_with_key(addr, login.name.clone(), key, responses).await?;
+impl<S: AsyncRead + AsyncWrite + Unpin> Tracker<S> {
+    /// Logs in over `stream`, as [`Connection::connect_over`] does.
+    pub async fn login_over(stream: S, login: &Login, table: ChallengeTable) -> Result<Self> {
         Ok(Self {
-            conn,
+            conn: Connection::connect_over(stream, login, &table).await?,
             events: VecDeque::new(),
         })
     }

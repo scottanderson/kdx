@@ -66,8 +66,7 @@ Done. The docs gained what the handlers of Server 1.620 do that they lacked:
 
 `kdx-server` has a `Server` with the core. The tests in
 `crates/kdx-server/tests/server.rs` log in as guest and as admin with
-`kdx-client`, and check the login sequence in order. They run on loopback TCP,
-not a duplex stream, because `kdx-client` connects only by address.
+`kdx-client`, and check the login sequence in order. They run on loopback TCP.
 
 Left for the issues of their areas: the history records (07), the per-address
 limit, the ban list, and flood protection (08), and the license reminder that
