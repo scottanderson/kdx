@@ -1,6 +1,7 @@
 //! Transfer connections: file lists, new folders, downloads, and uploads, one transfer at a time.
 
 use std::collections::VecDeque;
+use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -9,6 +10,7 @@ use bytes::{Bytes, BytesMut};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use kdx_codec::Frame;
+use kdx_proto::msg::FilePath;
 use kdx_proto::session::{Header, Incoming, Request, Txids};
 use kdx_proto::MessageType;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
@@ -20,7 +22,7 @@ use crate::handlers::{self, Ctx, Reply};
 use crate::limits;
 use crate::queue::{self, Outgoing};
 use crate::session::{self, Result, Session};
-use crate::state::SharedState;
+use crate::state::{SharedState, User};
 
 /// The first chunk of a download, in bytes.
 const FIRST_CHUNK: usize = 0x1_0000;
@@ -108,9 +110,8 @@ where
                     return conn.end(request, stop).await;
                 }
             }
-            out = conn.rx.recv() => match out {
-                Some(Outgoing::Message(..) | Outgoing::Reply(..)) => {}
-                Some(Outgoing::Close) | None => return Ok(()),
+            out = conn.rx.recv() => if closes(out.as_ref()) {
+                return Ok(());
             },
         }
     }
@@ -126,6 +127,30 @@ fn message(
         Some(Ok(Frame::Message(header, payload))) => Ok(Some((header, payload))),
         Some(Ok(_)) => Err(Stop::Refused(code::BAD_DATA)),
     }
+}
+
+/// Waits for `work` on the connection, or until the parent leaves.
+///
+/// Work that can end at once ends even if the parent has left.
+async fn unless_closed(
+    rx: &mut queue::Receiver,
+    work: impl Future<Output = std::result::Result<(), kdx_codec::Error>>,
+) -> std::result::Result<(), Stop> {
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            done = &mut work => return Ok(done?),
+            out = rx.recv() => if closes(out.as_ref()) {
+                return Err(Stop::Closed);
+            },
+        }
+    }
+}
+
+/// Whether `out` from the queue ends the connection; notifications go to the parent instead.
+const fn closes(out: Option<&Outgoing>) -> bool {
+    matches!(out, None | Some(Outgoing::Close))
 }
 
 impl<S> Connection<'_, S>
@@ -234,10 +259,13 @@ where
         kind: MessageType,
         payload: Vec<u8>,
     ) -> std::result::Result<(), Stop> {
-        self.sink
-            .send(Frame::Message(request.reply(kind), payload.into()))
-            .await?;
-        Ok(())
+        self.send(Frame::Message(request.reply(kind), payload.into()))
+            .await
+    }
+
+    /// Sends `frame`, unless the parent leaves before the client takes it.
+    async fn send(&mut self, frame: Frame) -> std::result::Result<(), Stop> {
+        unless_closed(&mut self.rx, self.sink.send(frame)).await
     }
 
     /// Streams a download that 412 Download File started, then records how it ended.
@@ -246,20 +274,27 @@ where
         request: Request,
         download: Download,
     ) -> std::result::Result<(), Stop> {
-        let path = download.path.clone();
+        let (user, path) = (self.ctx.user(), download.path.clone());
         let result = self.stream_download(request, download).await;
         let kind = if result.is_ok() {
             MessageType::HISTORY_FINISHED_FILE_DOWNLOAD
         } else {
             MessageType::HISTORY_ABORT_FILE_DOWNLOAD
         };
-        self.ctx.record_at(kind, &[], &path);
-        self.ctx.flush_records();
+        self.record_end(user, kind, path);
         self.ctx.state.end_download(self.own);
         if self.ctx.state.config().speed_limit != 0 {
             self.ctx.state.apply_speed_limits(None);
         }
         result
+    }
+
+    /// Records the end of a transfer, about the parent as it is now, or as `user` if it has left.
+    fn record_end(&self, user: Option<User>, kind: MessageType, path: FilePath) {
+        if let Some(user) = self.ctx.user().or(user) {
+            self.ctx.push_record(user, kind, &[], path);
+        }
+        self.ctx.flush_records();
     }
 
     async fn stream_download(
@@ -280,7 +315,7 @@ where
             len,
             ..request.reply(MessageType::DOWNLOAD_FILE_DATA)
         };
-        self.sink.feed(Frame::DataHeader(data)).await?;
+        unless_closed(&mut self.rx, self.sink.feed(Frame::DataHeader(data))).await?;
         self.ctx.flush_records();
         tracing::info!(
             "{}: user {} downloads \"{}\"",
@@ -312,7 +347,7 @@ where
                     refill = Instant::now() + limits::BUDGET_PERIOD;
                 }
                 if budget == 0 {
-                    self.sink.flush().await?;
+                    unless_closed(&mut self.rx, self.sink.flush()).await?;
                     self.wait_until(refill).await?;
                     continue;
                 }
@@ -323,13 +358,12 @@ where
             if file.read_exact(&mut buf).await.is_err() {
                 return Err(Stop::Failed("the file ended early".into()));
             }
-            self.sink.send(Frame::Data(buf.freeze())).await?;
+            self.send(Frame::Data(buf.freeze())).await?;
             left -= n;
             chunk = (chunk + FIRST_CHUNK).min(MAX_CHUNK);
         }
         let rsrc = self.txids.next(MessageType::DOWNLOAD_FILE_DATA);
-        self.sink.send(Frame::DataHeader(rsrc)).await?;
-        Ok(())
+        self.send(Frame::DataHeader(rsrc)).await
     }
 
     /// Keeps a message that came during a download to answer after it, unless it is a reply.
@@ -369,31 +403,23 @@ where
                     let Some(message) = message(frame)? else { return Err(Stop::Closed) };
                     self.keep(message);
                 }
-                out = self.rx.recv() => {
-                    if !matches!(out, Some(Outgoing::Message(..))) {
-                        return Err(Stop::Closed);
-                    }
-                }
+                out = self.rx.recv() => if closes(out.as_ref()) {
+                    return Err(Stop::Closed);
+                },
             }
         }
     }
 
     /// Receives an upload that 415 Upload File started, then records how it ended.
     async fn upload(&mut self, request: Request, upload: Upload) -> std::result::Result<(), Stop> {
-        let path = upload.path.clone();
+        let (user, path) = (self.ctx.user(), upload.path.clone());
         let result = self.receive_upload(request, upload).await;
         if result.is_ok() {
-            self.ctx
-                .record_at(MessageType::HISTORY_FINISHED_FILE_UPLOAD, &[], &path);
-            self.ctx.flush_records();
+            self.record_end(user, MessageType::HISTORY_FINISHED_FILE_UPLOAD, path);
             let complete = self.txids.next(MessageType::UPLOAD_FILE_COMPLETE);
-            self.sink
-                .send(Frame::Message(complete, Bytes::new()))
-                .await?;
+            self.send(Frame::Message(complete, Bytes::new())).await?;
         } else {
-            self.ctx
-                .record_at(MessageType::HISTORY_ABORT_FILE_UPLOAD, &[], &path);
-            self.ctx.flush_records();
+            self.record_end(user, MessageType::HISTORY_ABORT_FILE_UPLOAD, path);
         }
         result
     }
@@ -451,9 +477,10 @@ where
         let header = loop {
             let frame = tokio::select! {
                 frame = self.stream.next() => frame,
-                out = self.rx.recv() => match out {
-                    Some(Outgoing::Message(..) | Outgoing::Reply(..)) => continue,
-                    Some(Outgoing::Close) | None => return Err(Stop::Closed),
+                out = self.rx.recv() => if closes(out.as_ref()) {
+                    return Err(Stop::Closed);
+                } else {
+                    continue;
                 },
             };
             match frame {
@@ -476,9 +503,10 @@ where
         while left > 0 {
             let frame = tokio::select! {
                 frame = self.stream.next() => frame,
-                out = self.rx.recv() => match out {
-                    Some(Outgoing::Message(..) | Outgoing::Reply(..)) => continue,
-                    Some(Outgoing::Close) | None => return Err(Stop::Closed),
+                out = self.rx.recv() => if closes(out.as_ref()) {
+                    return Err(Stop::Closed);
+                } else {
+                    continue;
                 },
             };
             match frame {
@@ -492,5 +520,68 @@ where
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kdx_proto::msg::transfer::DownloadFile;
+
+    use super::*;
+    use crate::files::{FileStore, DEFAULT_BASE};
+    use crate::testing::{self, TempDir, TestClient};
+    use crate::{Providers, Server};
+
+    /// A server whose base folder holds 20 small files, and `big`, which the test's stream cannot hold.
+    fn server(dir: &TempDir) -> Server {
+        let store = FileStore::open(dir.0.join("Bases"), dir.0.join("Trash")).unwrap();
+        let base = store.bases().join(DEFAULT_BASE);
+        for n in 0..20 {
+            std::fs::write(base.join(format!("file {n}")), "").unwrap();
+        }
+        std::fs::write(base.join("big"), [0; 0x1_0000]).unwrap();
+        testing::server_with(Providers {
+            files: Some(store),
+            ..Providers::kdx(b"")
+        })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_transfer_whose_client_does_not_read_ends_with_its_user() {
+        let dir = TempDir::new("transfer-stalled");
+        let download = DownloadFile {
+            path: FilePath::new(["big"]),
+            ..DownloadFile::default()
+        };
+        let download = download.encode().unwrap();
+        let list = FilePath::default().encode().unwrap();
+        for (kind, payload) in [
+            (MessageType::DOWNLOAD_FILE, &download),
+            (MessageType::GET_FILE_LIST, &list),
+        ] {
+            for shutdown in [false, true] {
+                let server = server(&dir);
+                let state = server.state();
+                let user = TestClient::login(&server, b"admin").await;
+                let mut transfer = TestClient::attach(&server, &user).await;
+                transfer.send(kind, payload).await;
+                // Once the first byte is there, the rest does not fit.
+                transfer.framed.get_mut().read_u8().await.unwrap();
+                let start = Instant::now();
+                if shutdown {
+                    state.shutdown();
+                } else {
+                    state.close(user.user_id);
+                }
+                transfer.serving.await.unwrap();
+                assert_eq!(start.elapsed(), std::time::Duration::ZERO);
+                if kind == MessageType::DOWNLOAD_FILE {
+                    let records = state.lock().history.records();
+                    let last = records.last().unwrap();
+                    assert_eq!(last.kind, MessageType::HISTORY_ABORT_FILE_DOWNLOAD);
+                    assert_eq!(last.path, FilePath::new(["big"]));
+                }
+            }
+        }
     }
 }

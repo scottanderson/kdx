@@ -35,8 +35,9 @@ Thus a client that does not read stays in the user list.
 <!-- [I] -->
 
 kdx-server waits for 5 seconds, and then closes the connection and drops what
-is left. This holds for a client that the server disconnects, for its transfer
-connections, and for a shutdown.
+is left. This holds for a client that the server disconnects, and for a
+shutdown. A transfer ends at once with its user, as in the original.
+<!-- [S `FUN_0804a930`] -->
 
 ### News archive
 
