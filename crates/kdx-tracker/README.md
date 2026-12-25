@@ -9,8 +9,9 @@ kdx-tracker --admin-login admin --admin-password secret
 ```
 
 The first run saves its settings, including the admin account, in
-`kdx-tracker.stg`. As a library it offers `Tracker::run` to embed the same
-tracker in another program.
+`kdx-tracker.stg`. `RUST_LOG` sets how much it logs. As a library it offers
+`Tracker::run` to embed the same tracker in another program, and it logs through
+[tracing](https://docs.rs/tracing), so that program decides where the log goes.
 
 See the [kdx-tracker
 guide](https://github.com/scottanderson/kdx/blob/main/docs/tracker/kdx-tracker.md)

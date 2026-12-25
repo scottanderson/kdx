@@ -1,13 +1,14 @@
 //! Replays requests from `captures/linux-tracker.pcapng` and compares the replies with Tracker 1.110's.
 
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
 
 use kdx_proto::handshake::{Hello, Proof};
 use kdx_proto::msg::tracker::ServerListEntry;
 use kdx_proto::session::{Header, MessageType, SessionCipher};
-use kdx_proto::AccountKey;
+use kdx_proto::{AccountKey, ChallengeTable};
 
-use crate::{error, status, Reply, Settings, State};
+use crate::{error, status, Reply, Settings, State, Tracker};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../kdx-proto/tests/fixtures");
 const ADMIN_PASSWORD: &[u8] = b"lab-tracker-pw!1";
@@ -271,4 +272,38 @@ fn bad_server_list_requests() {
         Reply::Error(error::NOT_FOUND)
     );
     assert_eq!(reply(&mut state, MessageType(999), &[], false), Reply::None);
+}
+
+#[test]
+fn registrations_go_to_the_programs_subscriber() {
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().write(bytes)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_ansi(false)
+        .finish();
+    let tracker = Tracker::new(
+        Settings::new(b"admin", ADMIN_PASSWORD),
+        None,
+        ChallengeTable::default(),
+    );
+    tracing::subscriber::with_default(subscriber, || {
+        let datagram = fixture("linux-tracker-reg-23.bin");
+        tracker.receive("127.0.0.1:50000".parse().unwrap(), &datagram);
+    });
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(log.contains("INFO"), "{log}");
+    assert!(log.contains("127.0.0.1:50000: registered"), "{log}");
 }

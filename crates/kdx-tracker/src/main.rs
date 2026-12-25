@@ -1,5 +1,6 @@
 //! `kdx-tracker`: a KDX tracker.
 
+use std::io::IsTerminal;
 use std::net::IpAddr;
 use std::path::PathBuf;
 
@@ -35,6 +36,13 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
+        .init();
     let args = Args::parse();
     let table = match &args.table {
         Some(path) => table::load(Story::Kdx, path)?,
@@ -71,7 +79,7 @@ async fn main() -> Result<()> {
     let sockets = Sockets::bind(args.address, settings.tracker_port)
         .await
         .with_context(|| format!("binding {}:{}", args.address, settings.tracker_port))?;
-    eprintln!("listening on {}", sockets.local_addr()?);
+    tracing::info!("listening on {}", sockets.local_addr()?);
     Tracker::new(settings, Some(args.settings), table)
         .run(sockets)
         .await

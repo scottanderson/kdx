@@ -15,6 +15,8 @@
 //!
 //! It doesn't register with upstream trackers; it keeps their entries only
 //! to hand them back in 711.
+//!
+//! It logs through [`tracing`], so the program decides where the log goes.
 
 use std::collections::HashMap;
 use std::io;
@@ -146,26 +148,26 @@ impl Tracker {
                     let (stream, peer) = match accepted {
                         Ok(accepted) => accepted,
                         Err(err) => {
-                            eprintln!("accept: {err}");
+                            tracing::warn!("accept: {err}");
                             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                             continue;
                         }
                     };
                     let Some(guard) = self.admit(peer.ip()) else {
-                        eprintln!("{peer}: too many connections");
+                        tracing::warn!("{peer}: too many connections");
                         continue;
                     };
                     let tracker = self.clone();
                     tokio::spawn(async move {
                         if let Err(err) = session::serve(&tracker, stream, peer).await {
-                            eprintln!("{peer}: {err:#}");
+                            tracing::info!("{peer}: {err:#}");
                         }
                         drop(guard);
                     });
                 }
                 received = sockets.udp.recv_from(&mut buf) => match received {
                     Ok((len, from)) => self.receive(from, &buf[..len]),
-                    Err(err) => eprintln!("udp: {err}"),
+                    Err(err) => tracing::warn!("udp: {err}"),
                 },
                 Ok(()) = port.changed() => {
                     let new = *port.borrow_and_update();
@@ -173,9 +175,9 @@ impl Tracker {
                     match Sockets::bind(ip, new).await {
                         Ok(bound) => {
                             sockets = bound;
-                            eprintln!("listening on {}", sockets.local_addr()?);
+                            tracing::info!("listening on {}", sockets.local_addr()?);
                         }
-                        Err(err) => eprintln!("port {new}: {err}"),
+                        Err(err) => tracing::error!("port {new}: {err}"),
                     }
                 }
             }
@@ -189,8 +191,10 @@ impl Tracker {
         };
         let name = String::from_utf8_lossy(&reg.name);
         match registered {
-            Registered::Added => eprintln!("{from}: registered {name:?} port {}", reg.server_port),
-            Registered::Removed => eprintln!("{from}: unregistered port {}", reg.server_port),
+            Registered::Added => {
+                tracing::info!("{from}: registered {name:?} port {}", reg.server_port)
+            }
+            Registered::Removed => tracing::info!("{from}: unregistered port {}", reg.server_port),
             Registered::Updated | Registered::Ignored => {}
         }
     }
@@ -216,10 +220,10 @@ impl Tracker {
         let port = state.settings.tracker_port;
         let reply = state.handle(kind, payload, admin, peer);
         if kind == MessageType::SET_TRACKERSERV_SETTINGS && matches!(reply, Reply::Message(..)) {
-            eprintln!("{peer}: TrackerServ settings changed remotely");
+            tracing::info!("{peer}: TrackerServ settings changed remotely");
             if let Some(path) = &self.settings_path {
                 if let Err(err) = state.settings.save(path) {
-                    eprintln!("{err:#}");
+                    tracing::error!("{err:#}");
                 }
             }
             if state.settings.tracker_port != port {

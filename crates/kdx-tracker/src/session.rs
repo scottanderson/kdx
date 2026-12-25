@@ -48,7 +48,7 @@ pub(crate) async fn serve(tracker: &Tracker, stream: TcpStream, peer: SocketAddr
         .await
         .map_err(|_| anyhow!("idle during the handshake"))??;
     let who = if admin { "admin" } else { "guest" };
-    eprintln!("{peer}: logged in as {who}");
+    tracing::info!("{peer}: logged in as {who}");
 
     let key = accepted.key;
     let mut framed = accepted
