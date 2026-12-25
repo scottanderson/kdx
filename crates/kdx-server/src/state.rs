@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, RwLock};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use kdx_proto::msg::admin::HistoryRecord;
@@ -673,6 +673,13 @@ impl SharedState {
         if let Some(entry) = self.lock().entry(user_id) {
             let _ = entry.tx.send(Outgoing::Close);
             entry.closer.close_within(GRACE);
+        }
+    }
+
+    /// Closes a connection at once, and loses what is queued.
+    pub(crate) fn drop_connection(&self, user_id: u32) {
+        if let Some(entry) = self.lock().entry(user_id) {
+            entry.closer.close_within(Duration::ZERO);
         }
     }
 

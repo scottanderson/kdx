@@ -84,8 +84,8 @@ pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
 /// 150 Disconnect User.
 ///
 /// A ban adds a deny rule for the target's IP address to the settings. The
-/// target gets 151 Disconnect Message unless the request is silent or the
-/// target has not logged in.
+/// target gets 151 Disconnect Message, unless the request is silent or the
+/// target has not logged in: then the connection closes at once.
 pub(super) async fn disconnect(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let request = DisconnectUser::decode(payload).map_err(invalid)?;
     let requester = ctx.user().ok_or(Refusal(code::NOT_FOUND))?;
@@ -127,6 +127,7 @@ pub(super) async fn disconnect(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     }
     if notify {
         ctx.record(MessageType::DISCONNECT_USER, &target.record.nick);
+        ctx.state.close(target.user_id);
     } else {
         // Before the target's 185 Disconnected.
         ctx.state.record(
@@ -134,8 +135,8 @@ pub(super) async fn disconnect(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             MessageType::DISCONNECT_USER,
             &target.record.nick,
         );
+        ctx.state.drop_connection(target.user_id);
     }
-    ctx.state.close(target.user_id);
     if target.user_id == ctx.user_id {
         Ok(Reply::None)
     } else {
@@ -320,4 +321,40 @@ pub(super) fn leave_history(ctx: &Ctx<'_>) -> Reply {
             .record(ctx.user_id, MessageType::SERVER_HISTORY_LEAVE, &[]);
     }
     Reply::None
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::time::Instant;
+
+    use super::*;
+    use crate::closing::GRACE;
+    use crate::testing::{self, TestClient};
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_disconnect_does_not_wait_for_a_client_that_does_not_read() {
+        for (options, delay) in [(DisconnectUser::SILENT, Duration::ZERO), (0, GRACE)] {
+            let server = testing::server();
+            let mut admin = TestClient::login(&server, b"admin").await;
+            let target = TestClient::login(&server, b"guest").await;
+            for _ in 0..100 {
+                server.state().send_to(
+                    target.user_id,
+                    MessageType::RCV_BROADCAST_MESSAGE,
+                    vec![0; 0x100],
+                );
+            }
+            let request = DisconnectUser {
+                user_id: target.user_id,
+                options,
+                ..DisconnectUser::default()
+            };
+            let start = Instant::now();
+            admin
+                .send(MessageType::DISCONNECT_USER, &request.encode().unwrap())
+                .await;
+            target.serving.await.unwrap();
+            assert_eq!(start.elapsed(), delay);
+        }
+    }
 }
