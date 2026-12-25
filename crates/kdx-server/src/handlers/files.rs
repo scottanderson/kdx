@@ -196,8 +196,7 @@ pub(super) async fn info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         rest: Vec::new(),
     };
     ctx.record_at(MessageType::GET_FILE_FOLDER_INFO, &[], &path);
-    let payload = reply.encode().map_err(|_| Refusal(ErrorCode::LIMIT))?;
-    Ok(Reply::Message(MessageType::FILE_FOLDER_INFO, payload))
+    Reply::of(&reply).map_err(|_| Refusal(ErrorCode::LIMIT))
 }
 
 /// 402 Create Folder.

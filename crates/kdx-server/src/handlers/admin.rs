@@ -221,9 +221,9 @@ pub(super) async fn user_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             .collect(),
         ..UserInfo::default()
     };
-    let payload = info.encode()?;
+    let reply = Reply::of(&info)?;
     ctx.record(MessageType::GET_USER_INFO, &user.record.nick);
-    Ok(Reply::Message(MessageType::USER_INFO, payload))
+    Ok(reply)
 }
 
 /// A transfer as 153 User Info shows it, if it is a download, an upload, or none.

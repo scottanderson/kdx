@@ -202,17 +202,14 @@ pub(super) fn extra_server_info(ctx: &Ctx<'_>) -> Handled {
         os: os.name,
         ..ExtraServerInfo::default()
     };
-    Ok(Reply::Message(
-        MessageType::EXTRA_SERVER_INFO,
-        info.encode()?,
-    ))
+    Ok(Reply::of(&info)?)
 }
 
 /// 115 Get My Address.
 pub(super) fn my_address(ctx: &Ctx<'_>) -> Handled {
     let text = format!("{}:{}", ctx.peer.ip(), ctx.peer.port());
     let address = YourAddress(text.into_bytes());
-    Ok(Reply::Message(MessageType::YOUR_ADDRESS, address.encode()?))
+    Ok(Reply::of(&address)?)
 }
 
 /// 118, the client's registration; a payload under 4 bytes is ignored.
