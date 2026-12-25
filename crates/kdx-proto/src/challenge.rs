@@ -27,18 +27,23 @@ pub enum Story {
     /// The 1739-byte story of every client, server, and tracker connection.
     Kdx,
     /// The 3193-byte story, its trailing NUL included, of GConsole connections; only the clients hold it.
-    Hgc,
+    GConsole,
 }
 
 impl Story {
     /// Every story.
-    pub const ALL: [Self; 2] = [Self::Kdx, Self::Hgc];
+    pub const ALL: [Self; 2] = [Self::Kdx, Self::GConsole];
+
+    /// The earlier name of [`Self::GConsole`].
+    #[deprecated(note = "use `Story::GConsole`")]
+    #[allow(non_upper_case_globals)]
+    pub const Hgc: Self = Self::GConsole;
 
     /// The hello sub-protocol of the connections that use the story.
     pub const fn sub_protocol(self) -> [u8; 4] {
         match self {
             Self::Kdx => SUB_PROTOCOL_KDX,
-            Self::Hgc => SUB_PROTOCOL_GCONSOLE,
+            Self::GConsole => SUB_PROTOCOL_GCONSOLE,
         }
     }
 
@@ -46,7 +51,7 @@ impl Story {
     pub const fn size(self) -> usize {
         match self {
             Self::Kdx => 1739,
-            Self::Hgc => 3193,
+            Self::GConsole => 3193,
         }
     }
 
@@ -59,7 +64,7 @@ impl Story {
     pub const fn marker(self) -> &'static [u8] {
         match self {
             Self::Kdx => b"This program including the following story",
-            Self::Hgc => b"The following story is Copyright 2004",
+            Self::GConsole => b"The following story is Copyright 2004",
         }
     }
 
@@ -71,7 +76,7 @@ impl Story {
                 0x6e, 0x12, 0xe5, 0xe0, 0x31, 0xad, 0x61, 0xad, 0xd6, 0x5c, 0x5e, 0x97, 0x5d, 0x3d,
                 0xaf, 0xf4, 0xb9, 0xe7,
             ],
-            Self::Hgc => [
+            Self::GConsole => [
                 0xb4, 0x3f, 0x22, 0x22, 0x29, 0x71, 0xa5, 0x7a, 0x0d, 0x8b, 0xdb, 0x3a, 0x5a, 0xf2,
                 0x74, 0x7c, 0x7f, 0xf5, 0x11, 0xea, 0x88, 0xf0, 0xba, 0x8c, 0x24, 0xe3, 0x8e, 0x9e,
                 0xdc, 0x02, 0x9c, 0x36,
@@ -84,7 +89,7 @@ impl std::fmt::Display for Story {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Kdx => "KDX story",
-            Self::Hgc => "GConsole story",
+            Self::GConsole => "GConsole story",
         })
     }
 }
@@ -206,8 +211,8 @@ mod tests {
             })
         );
         assert_eq!(
-            ChallengeTable::from_bytes(Story::Hgc, &[0; 3193]),
-            Err(ChallengeError::WrongChecksum(Story::Hgc))
+            ChallengeTable::from_bytes(Story::GConsole, &[0; 3193]),
+            Err(ChallengeError::WrongChecksum(Story::GConsole))
         );
     }
 
@@ -221,7 +226,7 @@ mod tests {
             eprintln!("skipping: no {path}");
             return;
         };
-        let table = ChallengeTable::extract(Story::Hgc, &file).unwrap();
+        let table = ChallengeTable::extract(Story::GConsole, &file).unwrap();
         assert_eq!(table.as_bytes().last(), Some(&0));
     }
 

@@ -133,8 +133,10 @@ async fn drain(conn: &mut Connection, wait: Duration) -> Result<()> {
 /// Accepts one client as a GConsole peer, sends the requests, and prints what it sends.
 async fn listen(addr: &str, args: &Args) -> Result<()> {
     let table = match &args.table {
-        Some(path) => kdx_table::load(Story::Hgc, path)?,
-        None => kdx_table::cached(Story::Hgc).context("no cached GConsole story; pass --table")?,
+        Some(path) => kdx_table::load(Story::GConsole, path)?,
+        None => {
+            kdx_table::cached(Story::GConsole).context("no cached GConsole story; pass --table")?
+        }
     };
     let requests = parse_requests(&args.requests)?;
     let key = AccountKey::from_password(args.password.as_bytes());

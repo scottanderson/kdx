@@ -18,7 +18,7 @@ pub const PROTOCOL_TXP: [u8; 4] = *b"%TXP";
 /// The sub-protocol used between clients, servers, and trackers.
 pub const SUB_PROTOCOL_KDX: [u8; 4] = *b"%KDX";
 /// The sub-protocol a GConsole peer sends; the client then switches to
-/// [`Story::Hgc`](crate::challenge::Story::Hgc) and
+/// [`Story::GConsole`](crate::challenge::Story::GConsole) and
 /// [`Scramble::GConsole`](crate::session::Scramble::GConsole).
 pub const SUB_PROTOCOL_GCONSOLE: [u8; 4] = *b"%HGC";
 /// The only hello version that current programs accept.

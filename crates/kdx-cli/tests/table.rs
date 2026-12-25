@@ -34,7 +34,7 @@ fn server_commands_take_server_options() {
 fn fetch_keeps_cached_tables() {
     let (table, gconsole) = (
         kdx_test_tables::table(Story::Kdx),
-        kdx_test_tables::table(Story::Hgc),
+        kdx_test_tables::table(Story::GConsole),
     );
     let cache = std::env::temp_dir().join(format!("kdx-table-test-{}", std::process::id()));
     // The KDX table is at its legacy path, to be moved; the stale legacy GConsole table is removed.

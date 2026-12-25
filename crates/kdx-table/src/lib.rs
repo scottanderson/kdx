@@ -77,7 +77,7 @@ pub const fn fetch_url(story: Story) -> &'static str {
         // Tracker 1.110 for Windows, 248 KB.
         Story::Kdx => "https://web.archive.org/web/20051014065628id_/http://www.haxial.com:80/download/KDXTrackerServ1110-Win.zip",
         // Client 1.600 for Windows, 793 KB; no server or tracker holds this story.
-        Story::Hgc => "https://web.archive.org/web/20051014063319id_/http://www.haxial.com:80/download/KDXClient1600-Win.zip",
+        Story::GConsole => "https://web.archive.org/web/20051014063319id_/http://www.haxial.com:80/download/KDXClient1600-Win.zip",
     }
 }
 
@@ -85,7 +85,7 @@ pub const fn fetch_url(story: Story) -> &'static str {
 pub const fn fetch_sha256(story: Story) -> &'static str {
     match story {
         Story::Kdx => "8f50ef0cd4f82fc5b071340932c498a9df3556ed6cff6f23ecd6c36c43683583",
-        Story::Hgc => "cc6ec09bad1969e354ed5778ad594a0f8639ae8e3aa05e169916cc4b8d4f038b",
+        Story::GConsole => "cc6ec09bad1969e354ed5778ad594a0f8639ae8e3aa05e169916cc4b8d4f038b",
     }
 }
 
@@ -93,7 +93,7 @@ pub const fn fetch_sha256(story: Story) -> &'static str {
 const fn legacy_cache_file(story: Story) -> &'static str {
     match story {
         Story::Kdx => "challenge-table.bin",
-        Story::Hgc => "gconsole-table.bin",
+        Story::GConsole => "gconsole-table.bin",
     }
 }
 
@@ -284,7 +284,7 @@ mod tests {
         let program =
             Path::new(VENDOR).join("KDXServer1620-Lnx/extracted/KDXServer1620-Lnx/KDXServer.lexe");
         assert_eq!(load(Story::Kdx, &program).unwrap(), table);
-        assert!(load(Story::Hgc, &program).is_err());
+        assert!(load(Story::GConsole, &program).is_err());
     }
 
     #[test]
@@ -295,11 +295,11 @@ mod tests {
             eprintln!("skipping: {} not found", zip.display());
             return;
         };
-        check(Story::Hgc, &bytes).unwrap();
-        let table = load(Story::Hgc, &zip).unwrap();
+        check(Story::GConsole, &bytes).unwrap();
+        let table = load(Story::GConsole, &zip).unwrap();
         let program = Path::new(VENDOR)
             .join("KDXClient-Lnx-beta5/extracted/KDXClientBETA5-Lnx/KDXClient.lexe");
-        assert_eq!(load(Story::Hgc, &program).unwrap(), table);
+        assert_eq!(load(Story::GConsole, &program).unwrap(), table);
     }
 
     #[test]
@@ -327,7 +327,7 @@ mod tests {
             matches!(other, Err(Error::NotATable(Story::Kdx))),
             "{other:?}"
         );
-        let truncated = from_file_bytes(Story::Hgc, b"PK\x03\x04 but truncated");
+        let truncated = from_file_bytes(Story::GConsole, b"PK\x03\x04 but truncated");
         assert!(matches!(truncated, Err(Error::Zip(_))), "{truncated:?}");
     }
 

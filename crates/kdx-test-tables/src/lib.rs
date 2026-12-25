@@ -43,6 +43,6 @@ fn env_var(story: Story) -> String {
 const fn vendor_program(story: Story) -> &'static str {
     match story {
         Story::Kdx => "KDXServer1620-Lnx/extracted/KDXServer1620-Lnx/KDXServer.lexe",
-        Story::Hgc => "KDXClient-Lnx-beta5/extracted/KDXClientBETA5-Lnx/KDXClient.lexe",
+        Story::GConsole => "KDXClient-Lnx-beta5/extracted/KDXClientBETA5-Lnx/KDXClient.lexe",
     }
 }
