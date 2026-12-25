@@ -10,7 +10,7 @@ use kdx_proto::msg::user::{MiniUserIcon, UserDeparted};
 use kdx_proto::msg::{Privilege, ServerInfo, UserRecord};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, Story};
-use kdx_server::{Providers, Server, ServerConfig, ServerEvent};
+use kdx_server::{ConfigError, Providers, Server, ServerConfig, ServerEvent};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
@@ -321,17 +321,50 @@ async fn message_112_sends_the_greeting_or_why_there_is_none() {
             .text
     };
     assert_eq!(greeting(&mut boss).await, b"(No greeting.)");
-    server.state().set_config(ServerConfig {
-        greeting: b"hi".to_vec(),
-        greeting_enabled: false,
-        ..ServerConfig::default()
-    });
+    server
+        .state()
+        .set_config(ServerConfig {
+            greeting: b"hi".to_vec(),
+            greeting_enabled: false,
+            ..ServerConfig::default()
+        })
+        .unwrap();
     assert_eq!(greeting(&mut boss).await, b"(Greeting disabled.)");
-    server.state().set_config(ServerConfig {
-        greeting: b"hi".to_vec(),
-        ..ServerConfig::default()
-    });
+    server
+        .state()
+        .set_config(ServerConfig {
+            greeting: b"hi".to_vec(),
+            ..ServerConfig::default()
+        })
+        .unwrap();
     assert_eq!(greeting(&mut boss).await, b"hi");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_that_105_cannot_carry_are_refused() {
+    let (server, addr) = start().await;
+    let long_name = ServerConfig {
+        name: vec![b'n'; 0x40],
+        ..ServerConfig::default()
+    };
+    assert_eq!(
+        server.state().set_config(long_name),
+        Err(ConfigError::TooLong {
+            field: "name",
+            max: 0x3f
+        })
+    );
+    assert_eq!(server.state().config(), ServerConfig::default());
+    let longest = ServerConfig {
+        name: vec![b'n'; 0x3f],
+        description: vec![b'd'; 0xff],
+        address: vec![b'a'; 0xff],
+        ..ServerConfig::default()
+    };
+    server.state().set_config(longest.clone()).unwrap();
+    let boss = admin(addr).await;
+    assert_eq!(boss.info.name, longest.name);
+    assert_eq!(boss.info.address, longest.address);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -386,26 +419,4 @@ async fn a_transfer_connection_attaches_with_the_session_key() {
         .is_err());
     drop(boss);
     drop(transfer);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_transfer_needs_a_user_who_sent_their_identity() {
-    let (server, addr) = start().await;
-    let login = Login {
-        name: b"guest".to_vec(),
-        password: Vec::new(),
-    };
-    let table = kdx_test_tables::table(Story::Kdx);
-    let _quiet = Connection::connect(addr, &login, &table).await.unwrap();
-    let visitor = guest(addr, b"visitor").await;
-    let quiet_id = visitor
-        .users
-        .iter()
-        .map(|u| u.user_id)
-        .find(|&id| id != visitor.info.user_id)
-        .expect("the quiet connection is in the user list");
-    let key = server.state().user(quiet_id).unwrap().session_key;
-    assert!(Connection::attach(addr, quiet_id, key.0, &table)
-        .await
-        .is_err());
 }

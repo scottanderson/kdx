@@ -25,9 +25,51 @@ mod text;
 pub mod time;
 
 pub use accept::{AcceptError, Accepted, Acceptor, Pending};
-pub use config::ServerConfig;
+pub use config::{ConfigError, ServerConfig};
 pub use event::ServerEvent;
-pub use policy::{KdxPolicy, ServerPolicy};
+pub use policy::{KdxPolicy, OsInfo, ServerPolicy};
 pub use providers::Providers;
 pub use server::Server;
-pub use state::{SharedState, User};
+pub use state::{Registration, SharedState, User};
+
+/// The attribute of the async provider traits, such as
+/// [`AccountProvider`](account::AccountProvider); put it on each `impl` of one.
+///
+/// ```
+/// use kdx_proto::msg::admin::{Account, AccountClass};
+/// use kdx_server::account::AccountProvider;
+/// use kdx_server::error::StoreError;
+///
+/// struct NoAccounts;
+///
+/// #[kdx_server::async_trait]
+/// impl AccountProvider for NoAccounts {
+///     async fn account(&self, _login: &[u8]) -> Option<Account> {
+///         None
+///     }
+///     async fn accounts(&self) -> Vec<Account> {
+///         Vec::new()
+///     }
+///     async fn create(&self, _account: Account) -> Result<(), StoreError> {
+///         Err(StoreError::Invalid("account"))
+///     }
+///     async fn update(&self, _login: &[u8], _account: Account) -> Result<(), StoreError> {
+///         Err(StoreError::NotFound)
+///     }
+///     async fn delete(&self, _login: &[u8]) -> Result<Account, StoreError> {
+///         Err(StoreError::NotFound)
+///     }
+///     async fn classes(&self) -> Vec<AccountClass> {
+///         Vec::new()
+///     }
+///     async fn set_class(&self, _class: AccountClass) -> Result<(), StoreError> {
+///         Err(StoreError::NotFound)
+///     }
+/// }
+/// ```
+pub use async_trait::async_trait;
+
+/// The README's example, compiled as a doctest.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctest;
