@@ -111,3 +111,4 @@ libraries do the work, and the programs only configure them:
 - [The kdx-daemon program](issues/13-daemon.md)
 - [Differential tests against the original server](issues/14-differential.md)
 - [The rest of the server](issues/15-later.md)
+- [Take each section of 172 Set Server Settings on its own](issues/17-settings-sections.md)
