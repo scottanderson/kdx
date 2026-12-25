@@ -13,7 +13,7 @@ use kdx_proto::msg::Privilege;
 use kdx_proto::MessageType;
 
 use super::{invalid, Ctx, Handled, Reply};
-use crate::error::{code, Refusal};
+use crate::error::{code, Causes, Refusal};
 use crate::event::ServerEvent;
 use crate::state::User;
 use crate::time;
@@ -81,8 +81,8 @@ pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
 /// 150 Disconnect User.
 ///
 /// A ban adds a deny rule for the target's IP address to the settings. The
-/// target gets 151 Disconnect Message unless the request is silent or the
-/// target has not logged in.
+/// target gets 151 Disconnect Message, unless the request is silent or the
+/// target has not logged in: then the connection closes at once.
 pub(super) async fn disconnect(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let request = DisconnectUser::decode(payload).map_err(invalid)?;
     let requester = ctx.user().ok_or(Refusal(code::NOT_FOUND))?;
@@ -124,6 +124,7 @@ pub(super) async fn disconnect(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     }
     if notify {
         ctx.record(MessageType::DISCONNECT_USER, &target.record.nick);
+        ctx.state.close(target.user_id);
     } else {
         // Before the target's 185 Disconnected.
         ctx.state.record(
@@ -131,8 +132,8 @@ pub(super) async fn disconnect(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             MessageType::DISCONNECT_USER,
             &target.record.nick,
         );
+        ctx.state.drop_connection(target.user_id);
     }
-    ctx.state.close(target.user_id);
     if target.user_id == ctx.user_id {
         Ok(Reply::None)
     } else {
@@ -231,9 +232,10 @@ pub(super) async fn set_settings(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         }
     });
     if let Err(err) = ctx.state.providers().settings.save(&config).await {
-        tracing::warn!("{}: can't keep the settings: {err}", ctx.peer);
+        tracing::warn!("{}: can't keep the settings: {}", ctx.peer, Causes(&err));
     }
     drop(saving);
+    ctx.state.apply_speed_limits(None);
     ctx.record(MessageType::SET_SERVER_SETTINGS, &[]);
     Ok(Reply::Message(
         MessageType::SET_SERVER_SETTINGS_DONE,
@@ -295,11 +297,12 @@ pub(super) fn join_history(ctx: &Ctx<'_>) -> Handled {
         records: inner.history.records(),
         ..HistoryList::default()
     };
-    drop(inner);
-    Ok(Reply::Message(
+    inner.reply(
+        ctx.user_id,
         MessageType::SERVER_HISTORY_JOIN_REPLY,
         list.encode()?,
-    ))
+    );
+    Ok(Reply::Queued)
 }
 
 /// 182 Server History Leave.
@@ -314,4 +317,120 @@ pub(super) fn leave_history(ctx: &Ctx<'_>) -> Reply {
             .record(ctx.user_id, MessageType::SERVER_HISTORY_LEAVE, &[]);
     }
     Reply::None
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::time::Instant;
+
+    use super::*;
+    use crate::closing::GRACE;
+    use crate::limits::Rejection;
+    use crate::queue::Outgoing;
+    use crate::testing::{self, TestClient};
+    use crate::ServerConfig;
+
+    #[test]
+    fn the_history_reaches_a_new_member_before_a_later_record() {
+        let server = testing::server();
+        let state = server.state();
+        let address = "192.0.2.1:5".parse().unwrap();
+        let (user_id, mut rx, ..) = state.connect(address).unwrap();
+        state.log_in(state.user(user_id).unwrap());
+        join_history(&Ctx::new(state, user_id, address)).unwrap();
+        state.record(user_id, MessageType::GET_USER_INFO, &[]);
+        let mut kinds = Vec::new();
+        while let Ok(Outgoing::Message(kind, _) | Outgoing::Reply(kind, _)) = rx.try_recv() {
+            kinds.push(kind);
+        }
+        assert_eq!(
+            kinds,
+            [
+                MessageType::SERVER_HISTORY_JOIN_REPLY,
+                MessageType::SERVER_HISTORY_ADDED
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_ban_holds_for_an_address_from_a_dual_stack_listener() {
+        const MAPPED: &str = "[::ffff:192.0.2.9]:5";
+        let server = testing::server();
+        let mut events = server.state().subscribe();
+        let mut admin = TestClient::login(&server, b"admin").await;
+        let target = TestClient::login_from(MAPPED, &server, b"guest").await;
+        let request = DisconnectUser {
+            user_id: target.user_id,
+            ban_seconds: 60,
+            ..DisconnectUser::default()
+        };
+        admin
+            .request(MessageType::DISCONNECT_USER, &request.encode().unwrap())
+            .await;
+        target.serving.await.unwrap();
+        let (_ours, theirs) = tokio::io::duplex(1);
+        server.serve(theirs, MAPPED.parse().unwrap()).await;
+        let mut last = None;
+        while let Ok(event) = events.try_recv() {
+            last = Some(event);
+        }
+        assert!(matches!(
+            last,
+            Some(ServerEvent::Rejected {
+                reason: Rejection::Banned,
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_running_download_gets_the_new_total_speed_limit() {
+        let server = testing::server();
+        let admin = TestClient::login(&server, b"admin").await;
+        let state = server.state();
+        let address = state.user(admin.user_id).unwrap().address;
+        state.update_user(admin.user_id, |u| {
+            u.privileges.remove(Privilege::IgnoreSpeedLimits);
+        });
+        let (own, ..) = state.connect(address).unwrap();
+        assert!(state.attach(own, admin.user_id));
+        assert!(state.start_download(admin.user_id, own, false));
+        let ctx = Ctx::new(state, admin.user_id, address);
+        for total in [0x5000, 0] {
+            let config = ServerConfig {
+                speed_limit: total,
+                ..ServerConfig::default()
+            };
+            let settings = config.to_settings().encode().unwrap();
+            set_settings(&ctx, &settings).await.unwrap();
+            assert_eq!(state.download_limit(own), total);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_disconnect_does_not_wait_for_a_client_that_does_not_read() {
+        for (options, delay) in [(DisconnectUser::SILENT, Duration::ZERO), (0, GRACE)] {
+            let server = testing::server();
+            let mut admin = TestClient::login(&server, b"admin").await;
+            let target = TestClient::login(&server, b"guest").await;
+            for _ in 0..100 {
+                server.state().send_to(
+                    target.user_id,
+                    MessageType::RCV_BROADCAST_MESSAGE,
+                    vec![0; 0x100],
+                );
+            }
+            let request = DisconnectUser {
+                user_id: target.user_id,
+                options,
+                ..DisconnectUser::default()
+            };
+            let start = Instant::now();
+            admin
+                .send(MessageType::DISCONNECT_USER, &request.encode().unwrap())
+                .await;
+            target.serving.await.unwrap();
+            assert_eq!(start.elapsed(), delay);
+        }
+    }
 }

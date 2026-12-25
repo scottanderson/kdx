@@ -24,7 +24,20 @@ connection closes.
 kdx-server caps the notifications queued for each connection at 0x800000
 bytes of payload, the View Display limit. A notification that would go over
 the cap ends the connection at once, without waiting for what is queued.
-Replies to the client's own requests are not queued, so they do not count.
+Replies to the client's own requests do not count.
+
+### Closing a connection whose client does not read
+
+When Server 1.620 closes a connection that still has data to send, it waits
+until the client has read it all, with no time limit.
+<!-- [S `FUN_0804c42c`, `FUN_08097cd8`] -->
+Thus a client that does not read stays in the user list.
+<!-- [I] -->
+
+kdx-server waits for 5 seconds, and then closes the connection and drops what
+is left. This holds for a client that the server disconnects, and for a
+shutdown. A transfer ends at once with its user, as in the original.
+<!-- [S `FUN_0804a930`] -->
 
 ### News archive
 
@@ -62,6 +75,20 @@ while the timer runs gets no budget until the next tick.
 kdx-server gives each limited download its own timer, which starts with the
 download and its first budget. The rate stays the same, but a short download
 does not wait for a tick that another download set.
+
+Server 1.620 also works out new limits on that timer, so a change of a class,
+an account, or the settings does not reach the running downloads while none of
+them has a limit. <!-- [S `FUN_08052554`] --> kdx-server works out the limits
+at once.
+
+### Two uploads of one file
+
+Server 1.620 lets two uploads of the same name into a folder write to one
+partial file at the same time. <!-- [S `FUN_08051750`] --> The file can then
+hold a mix of the two. <!-- [I] --> kdx-server refuses the second [415 Upload
+File](protocol/messages/files.md#m415) with 0x30073, name already exists, until
+the first upload ends. After an upload that did not finish, the next one resumes
+it.
 
 ### Protocol errors in a transfer
 

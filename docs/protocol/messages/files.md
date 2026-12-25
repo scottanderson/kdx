@@ -535,13 +535,14 @@ Before step 5, the server cleans up the name: <!-- [S `FUN_0804a36c`] -->
   known kind, see [Kinds](#kinds). A `.` at the end of the name goes first.
   <!-- [S `FUN_0806a10c`, `FUN_0806afcc`] -->
 
-It writes to the partial
-file `<name>.prt`, which it opens or creates. If the partial file is shorter
-than `data_size`, the upload resumes at its size rounded down to a multiple of
-0x1000. Else it resumes at `data_size`, and the client has nothing left to
-send. Resource forks never resume. <!-- [S `FUN_08051750`] --> At the end, the
-server applies the second to fourth strings to the file. They probably hold
-type and comment information. <!-- [I] -->
+It writes to the partial file `<name>.prt`, which it opens or creates. On Unix,
+only the server's user may read and write a new one. <!-- [S `FUN_080931f4`] -->
+If the partial file is shorter than `data_size`, the upload resumes at its size
+rounded down to a multiple of 0x1000. Else it resumes at `data_size`, and the
+client has nothing left to send. Resource forks never resume.
+<!-- [S `FUN_08051750`] --> At the end, the server applies the second to fourth
+strings to the file. They probably hold type and comment information.
+<!-- [I] -->
 
 After [416 Upload File (R)](#m416), the server writes a [415 Upload
 File](#m415) history record with the folder path and the name joined, and logs

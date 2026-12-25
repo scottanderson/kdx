@@ -18,6 +18,8 @@ pub(crate) const MAX_QUEUED: usize = 0x80_0000;
 pub(crate) enum Outgoing {
     /// A notification.
     Message(MessageType, Bytes),
+    /// The reply to the request that the session runs now, which does not count against the cap.
+    Reply(MessageType, Bytes),
     /// Close the connection after what is queued.
     Close,
 }

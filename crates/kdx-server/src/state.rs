@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, RwLock};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use bytes::Bytes;
 use kdx_proto::msg::admin::HistoryRecord;
@@ -10,13 +10,15 @@ use kdx_proto::msg::chat::{ChatRecord, PUBLIC_CHAT};
 use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::transfer::NotifySpeedLimit;
 use kdx_proto::msg::user::UserDeparted;
-use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
+use kdx_proto::msg::{Color, EncodeError, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
 use tokio::sync::{broadcast, watch};
 
+use crate::closing::{self, Closer, Closing, GRACE};
 use crate::config::{ConfigError, ServerConfig};
-use crate::error::StartError;
+use crate::error::{Causes, StartError};
 use crate::event::ServerEvent;
+use crate::files::ActiveUploads;
 use crate::history::History;
 use crate::limits::{self, ConnectionFlood, Rejection};
 use crate::news::Newsgroup;
@@ -132,6 +134,7 @@ impl User {
 struct Entry {
     user: User,
     tx: queue::Sender,
+    closer: Closer,
     /// The transfer connections attached to this user.
     transfers: Vec<Transfer>,
     /// Whether the user opened the connection monitor with 140 Open Connection Monitor.
@@ -144,6 +147,7 @@ struct Entry {
 struct Transfer {
     user_id: u32,
     tx: queue::Sender,
+    closer: Closer,
     /// While a download runs on it, the download's speed limit in bytes per second, or 0 for none.
     download: Option<u32>,
 }
@@ -237,6 +241,23 @@ impl Inner {
         nick
     }
 
+    /// Queues `out` for one user; one who has not logged in loses it.
+    fn queue(&self, user_id: u32, out: Outgoing) {
+        if let Some(entry) = self.entry(user_id).filter(|e| e.user.logged_in) {
+            entry.tx.send(out);
+        }
+    }
+
+    /// Queues a notification for one user, before the state can change again.
+    pub fn notify(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
+        self.queue(user_id, Outgoing::Message(kind, payload.into()));
+    }
+
+    /// Queues the reply to the request that `user_id` runs, before the state can change again.
+    pub fn reply(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
+        self.queue(user_id, Outgoing::Reply(kind, payload.into()));
+    }
+
     /// The chat with `chat_id`.
     pub fn room(&self, chat_id: u32) -> Option<&Room> {
         self.rooms.iter().find(|r| r.record.chat_id == chat_id)
@@ -256,13 +277,14 @@ impl Inner {
             .collect()
     }
 
-    /// Takes `user_id` out of every chat, and deletes the private chats left empty.
+    /// Takes `user_id` out of every chat, and deletes the private chats that this leaves empty.
     fn leave_all(&mut self, user_id: u32) {
-        for room in &mut self.rooms {
+        self.rooms.retain_mut(|room| {
+            let before = room.members.len();
             room.members.retain(|&m| m != user_id);
-        }
-        self.rooms
-            .retain(|r| !(r.is_private() && r.members.is_empty()));
+            let left = room.members.len() < before;
+            !(left && room.is_private() && room.members.is_empty())
+        });
     }
 
     fn in_use(&self, user_id: u32) -> bool {
@@ -280,6 +302,9 @@ impl Inner {
 pub struct SharedState {
     config: RwLock<ServerConfig>,
     providers: Providers,
+    /// Held from reading an account to writing it, so one change does not undo another.
+    pub(crate) changing_accounts: tokio::sync::Mutex<()>,
+    pub(crate) uploads: ActiveUploads,
     pub(crate) table: ChallengeTable,
     inner: Mutex<Inner>,
     events: broadcast::Sender<ServerEvent>,
@@ -329,6 +354,8 @@ impl SharedState {
         let state = Self {
             config: RwLock::new(config),
             providers,
+            changing_accounts: tokio::sync::Mutex::new(()),
+            uploads: ActiveUploads::default(),
             table,
             inner: Mutex::new(Inner {
                 rooms,
@@ -360,13 +387,14 @@ impl SharedState {
             .clone()
     }
 
-    /// Replaces the settings; new logins see them at once.
+    /// Replaces the settings; new logins and running downloads see them at once.
     ///
     /// Refuses settings whose name, description, or address is longer than
     /// its limit, so that every login still gets 105 Server Info.
     pub fn set_config(&self, config: ServerConfig) -> Result<(), ConfigError> {
         config.check()?;
         *self.config.write().unwrap_or_else(|e| e.into_inner()) = config;
+        self.apply_speed_limits(None);
         Ok(())
     }
 
@@ -403,13 +431,16 @@ impl SharedState {
     }
 
     /// Closes every connection and makes [`Server::run`](crate::Server::run) return.
+    ///
+    /// Clients get 5 seconds to read what is queued for them.
     pub fn shutdown(&self) {
+        // A connection that the list lacks here sees the shutdown when it joins the list.
+        self.closing.send_replace(true);
+        self.shutdown.send_replace(true);
         let ids: Vec<u32> = self.lock().users.iter().map(|e| e.user.user_id).collect();
         for id in ids {
             self.close(id);
         }
-        self.closing.send_replace(true);
-        self.shutdown.send_replace(true);
     }
 
     /// Stops taking new connections; the server goes on serving the users it has.
@@ -438,7 +469,7 @@ impl SharedState {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Adds a new connection to the user list, and returns its ID and queue.
+    /// Adds a new connection to the user list, and returns its ID, queue, and deadline.
     ///
     /// IDs count up from 1 as 16-bit numbers, and skip the ones in use.
     ///
@@ -447,7 +478,7 @@ impl SharedState {
     pub(crate) fn connect(
         &self,
         address: SocketAddr,
-    ) -> Result<(u32, queue::Receiver, queue::Full), Rejection> {
+    ) -> Result<(u32, queue::Receiver, queue::Full, Closing), Rejection> {
         let mut inner = self.lock();
         let ip = address.ip();
         let refused = if !inner.flood.admit(ip, self.seconds()) {
@@ -473,6 +504,7 @@ impl SharedState {
             return Err(reason);
         }
         let (tx, rx, full) = queue::channel();
+        let (closer, closing) = closing::channel();
         let user_id = loop {
             inner.next_user_id = inner.next_user_id.wrapping_add(1).max(1);
             let id = u32::from(inner.next_user_id);
@@ -482,14 +514,18 @@ impl SharedState {
         };
         let mut user = User::new(user_id, address);
         user.record.nick = inner.unique_nick(user_id, b"unnamed");
+        if self.is_shutting_down() {
+            closer.close_within(GRACE);
+        }
         inner.users.push(Entry {
             user,
             tx,
+            closer,
             transfers: Vec::new(),
             monitoring: false,
             login_failed: false,
         });
-        Ok((user_id, rx, full))
+        Ok((user_id, rx, full, closing))
     }
 
     /// Seconds since the server started, for the flood limits.
@@ -502,7 +538,7 @@ impl SharedState {
         let _saving = self.saving.lock().await;
         let config = self.update_config(|c| c.address_rules.push(rule));
         if let Err(err) = self.providers.settings.save(&config).await {
-            tracing::warn!("can't keep the new address rule: {err}");
+            tracing::warn!("can't keep the new address rule: {}", Causes(&err));
         }
     }
 
@@ -532,6 +568,7 @@ impl SharedState {
         parent.transfers.push(Transfer {
             user_id,
             tx: entry.tx,
+            closer: entry.closer,
             download: None,
         });
         true
@@ -579,8 +616,9 @@ impl SharedState {
     /// Sets the speed limit of the running downloads of `parent`, or of every user,
     /// and sends 419 Notify Speed Limit to each user whose limit changed.
     pub(crate) fn apply_speed_limits(&self, parent: Option<u32>) {
-        let total = self.config().speed_limit;
         let mut inner = self.lock();
+        // Read under the lock, so that a call with an older total cannot come last.
+        let total = self.config().speed_limit;
         let running = inner
             .users
             .iter()
@@ -606,12 +644,11 @@ impl SharedState {
                 changed.push((entry.user.user_id, limit));
             }
         }
-        drop(inner);
         for (user_id, limit) in changed {
             let notice = NotifySpeedLimit {
                 bytes_per_second: limit,
             };
-            self.send_to(
+            inner.notify(
                 user_id,
                 MessageType::NOTIFY_SPEED_LIMIT,
                 notice.encode().to_vec(),
@@ -641,6 +678,7 @@ impl SharedState {
             self.record_about(&entry.user, kind, &address);
             for transfer in entry.transfers {
                 transfer.tx.send(Outgoing::Close);
+                transfer.closer.close_within(GRACE);
             }
             let departed = UserDeparted {
                 user_id,
@@ -754,21 +792,17 @@ impl SharedState {
         Some(entry.user.clone())
     }
 
-    /// Sends a notification to one user.
+    /// Sends a notification to one user; one who has not logged in loses it.
     pub(crate) fn send_to(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
-        if let Some(entry) = self.lock().entry(user_id) {
-            entry.tx.send(Outgoing::Message(kind, payload.into()));
-        }
+        self.lock().notify(user_id, kind, payload);
     }
 
-    /// Sends a notification to each user in `user_ids`.
+    /// Sends a notification to each user in `user_ids`; one who has not logged in loses it.
     pub(crate) fn send_each(&self, user_ids: &[u32], kind: MessageType, payload: &[u8]) {
         let payload = Bytes::copy_from_slice(payload);
         let inner = self.lock();
         for &user_id in user_ids {
-            if let Some(entry) = inner.entry(user_id) {
-                entry.tx.send(Outgoing::Message(kind, payload.clone()));
-            }
+            inner.notify(user_id, kind, payload.clone());
         }
     }
 
@@ -793,21 +827,30 @@ impl SharedState {
         }
     }
 
-    /// Closes a connection after what is queued.
+    /// Closes a connection after what is queued, or after [`GRACE`] if its client doesn't read.
     pub(crate) fn close(&self, user_id: u32) {
-        let inner = self.lock();
-        if let Some(entry) = inner.entry(user_id) {
+        if let Some(entry) = self.lock().entry(user_id) {
             entry.tx.send(Outgoing::Close);
+            entry.closer.close_within(GRACE);
         }
     }
 
-    /// The records of the user list, in order.
-    pub(crate) fn user_records(&self) -> Vec<UserRecord> {
-        self.lock()
-            .users
-            .iter()
-            .map(|e| e.user.record.clone())
-            .collect()
+    /// Closes a connection at once, and loses what is queued.
+    pub(crate) fn drop_connection(&self, user_id: u32) {
+        if let Some(entry) = self.lock().entry(user_id) {
+            entry.closer.close_within(Duration::ZERO);
+        }
+    }
+
+    /// Sends 101 User List to one user.
+    ///
+    /// It is queued before the list can change again, so a later change reaches the user after it.
+    pub(crate) fn send_user_list(&self, user_id: u32) -> Result<(), EncodeError> {
+        let inner = self.lock();
+        let records: Vec<UserRecord> = inner.users.iter().map(|e| e.user.record.clone()).collect();
+        let list = UserRecord::encode_list(&records)?;
+        inner.notify(user_id, MessageType::USER_LIST, list);
+        Ok(())
     }
 }
 
@@ -824,12 +867,90 @@ mod tests {
             inner.users.push(Entry {
                 user,
                 tx: queue::channel().0,
+                closer: closing::channel().0,
                 transfers: Vec::new(),
                 monitoring: false,
                 login_failed: false,
             });
         }
         inner
+    }
+
+    #[test]
+    fn a_message_before_the_login_is_lost() {
+        let table = ChallengeTable::default();
+        let state = SharedState::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
+        let (user_id, mut rx, ..) = state
+            .connect(SocketAddr::from(([127, 0, 0, 1], 1)))
+            .unwrap();
+        state.send_to(user_id, MessageType::PING, Vec::new());
+        state.send_each(&[user_id], MessageType::PING, &[]);
+        assert!(rx.try_recv().is_err());
+        state.log_in(state.user(user_id).unwrap());
+        state.send_to(user_id, MessageType::PING, Vec::new());
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Outgoing::Message(MessageType::PING, _))
+        ));
+    }
+
+    #[test]
+    fn a_user_list_has_no_user_whose_departure_came_first() {
+        let table = ChallengeTable::default();
+        let state = SharedState::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
+        // Each connection comes from its own address, so that no limit refuses it.
+        let connect = |n: u16| {
+            let [high, low] = n.to_be_bytes();
+            let address = SocketAddr::from(([10, 0, high, low], 1));
+            state.connect(address).unwrap()
+        };
+        let (reader, mut rx, ..) = connect(0);
+        state.log_in(state.user(reader).unwrap());
+        let mut departed = Vec::new();
+        let mut read = || {
+            while let Ok(Outgoing::Message(kind, payload)) = rx.try_recv() {
+                if kind == MessageType::USER_DEPARTED {
+                    departed.push(UserDeparted::decode(&payload).unwrap().user_id);
+                } else {
+                    let users = UserRecord::decode_list(&payload).unwrap();
+                    assert!(users.iter().all(|u| !departed.contains(&u.user_id)));
+                }
+            }
+        };
+        std::thread::scope(|s| {
+            let leaving = s.spawn(|| {
+                for n in 1..=500 {
+                    let (user_id, ..) = connect(n);
+                    state.remove(user_id);
+                }
+            });
+            while !leaving.is_finished() {
+                state.send_user_list(reader).unwrap();
+                read();
+            }
+        });
+        read();
+        assert_eq!(departed.len(), 500);
+    }
+
+    #[test]
+    fn a_departure_deletes_only_the_private_chats_it_empties() {
+        let private = |chat_id, members: &[u32]| Room {
+            record: ChatRecord {
+                chat_id,
+                flags: Room::PRIVATE,
+                ..ChatRecord::default()
+            },
+            members: members.to_vec(),
+            ..Room::default()
+        };
+        let mut inner = Inner {
+            rooms: vec![private(2, &[1]), private(3, &[1, 5]), private(4, &[])],
+            ..Inner::default()
+        };
+        inner.leave_all(1);
+        let left: Vec<_> = inner.rooms.iter().map(|r| r.record.chat_id).collect();
+        assert_eq!(left, [3, 4]);
     }
 
     #[test]

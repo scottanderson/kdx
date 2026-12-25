@@ -105,9 +105,15 @@ The server works out the limit for the user when a download starts. If the limit
 of one of the user's downloads changes, it sends [419 Notify Speed
 Limit](messages/files.md#m419) with the new limit on the user's main
 connection. A download starts with no limit, so a user with no limit gets no
-[419 Notify Speed Limit](messages/files.md#m419). When the total limit is not
-0, the number of downloads changes each time one starts or ends, and the server
-then works out the limits again. Probably it does so for all users. <!-- [I] -->
+[419 Notify Speed Limit](messages/files.md#m419).
+
+The server works out the limits of all users again after a download starts or
+ends while the total limit is not 0, and after a [504 Set Account
+Class](messages/accounts.md#m504),
+[511 Set Account](messages/accounts.md#m511), or
+[172 Set Server Settings](messages/administration.md#m172). It does so at the
+next tick of a timer of 4000 ms, which runs only while a limited download runs.
+<!-- [S `FUN_08052554`, `FUN_080553c8`, `FUN_08055ff4`, `FUN_08060268`] -->
 
 A limited download gets a budget of 4 seconds at its limit, rounded up to a
 multiple of 0x1000 bytes, every 4000 ms. It sends data only within its budget,

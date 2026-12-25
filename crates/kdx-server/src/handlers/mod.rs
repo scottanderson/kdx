@@ -24,6 +24,8 @@ mod user;
 pub(crate) enum Reply {
     /// No reply.
     None,
+    /// The handler queued the reply itself, with [`Inner::reply`](crate::state::Inner::reply).
+    Queued,
     /// A reply of this type.
     Message(MessageType, Vec<u8>),
     /// 1 Status success with this value.
@@ -78,7 +80,8 @@ impl<'a> Ctx<'a> {
         self.push_record(user, kind, detail, FilePath::default());
     }
 
-    fn push_record(&self, user: User, kind: MessageType, detail: &[u8], path: FilePath) {
+    /// Adds a history record about `user` and the file path `path`, once the reply has gone out.
+    pub fn push_record(&self, user: User, kind: MessageType, detail: &[u8], path: FilePath) {
         self.records
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -172,7 +175,7 @@ const fn also_needs(kind: MessageType) -> &'static [Privilege] {
     }
 }
 
-/// Refuses a request that the user has no privilege for, before its handler runs.
+/// Refuses a request that the user has no privilege for.
 fn check_privilege(ctx: &Ctx<'_>, kind: MessageType) -> Result<(), Refusal> {
     let (allowed, needed) = (allowed_by(kind), also_needs(kind));
     if allowed.is_empty() && needed.is_empty() {

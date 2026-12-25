@@ -5,9 +5,11 @@
 //! must resolve, through any links, to a place inside the base folder. An
 //! alias is a symbolic link to the absolute path of its original.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use kdx_proto::msg::file::{
@@ -102,6 +104,7 @@ impl FileStore {
     pub(crate) fn trash_item(&self, item: &Path) -> Result<(), Refusal> {
         let name = item.file_name().ok_or(Refusal(code::ITEM_MISSING))?;
         create_private_dir_all(&self.trash).map_err(refusal)?;
+        let _names = changing_names();
         let mut place = self.trash.join(name);
         let mut copy = 2;
         while place.symlink_metadata().is_ok() {
@@ -186,12 +189,25 @@ impl Base {
 
     /// The items in `folder`, sorted by name.
     pub fn list(&self, folder: &Path) -> Result<Vec<Entry>, Refusal> {
+        fs::read_dir(folder)
+            .and_then(|items| self.entries(items))
+            .map_err(refusal)
+    }
+
+    /// The entries of `items`, sorted by name, without those that are gone by now.
+    fn entries(
+        &self,
+        items: impl IntoIterator<Item = io::Result<fs::DirEntry>>,
+    ) -> io::Result<Vec<Entry>> {
         let mut entries = Vec::new();
-        for dirent in fs::read_dir(folder).map_err(refusal)? {
-            let dirent = dirent.map_err(refusal)?;
-            let mut name = name_bytes(&dirent.file_name());
+        for item in items {
+            let item = item?;
+            let mut name = name_bytes(&item.file_name());
             name.truncate(MAX_NAME);
-            entries.push(self.entry(&dirent.path(), name)?);
+            match self.entry(&item.path(), name) {
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                entry => entries.push(entry?),
+            }
         }
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(entries)
@@ -200,7 +216,7 @@ impl Base {
     /// What 410 File/Folder Info says about `item`.
     pub fn info(&self, item: &Path) -> Result<Entry, Refusal> {
         let name = item.file_name().map(name_bytes).unwrap_or_default();
-        let mut entry = self.entry(item, name)?;
+        let mut entry = self.entry(item, name).map_err(refusal)?;
         if entry.attributes & (ATTR_FOLDER | ATTR_ALIAS_FOLDER) != 0 {
             let count = fs::read_dir(self.followed(item))
                 .map(|items| items.count())
@@ -217,42 +233,51 @@ impl Base {
         if !target.starts_with(&self.root) {
             return Err(missing);
         }
-        let file = fs::File::open(&target).map_err(refusal)?;
-        let meta = file.metadata().map_err(refusal)?;
-        if !meta.is_file() {
+        // Before it opens: to open a FIFO waits for a writer.
+        if !target.metadata().map_err(refusal)?.is_file() {
             return Err(Refusal(code::NOT_A_FILE));
         }
-        Ok((file, meta.len()))
+        let file = fs::File::open(&target).map_err(refusal)?;
+        let size = file.metadata().map_err(refusal)?.len();
+        Ok((file, size))
     }
 
     /// Opens or creates the partial file `<name>.prt` of an upload to `place`, and gives its size.
-    pub fn open_partial(&self, place: &Path) -> Result<(fs::File, PathBuf, u64), Refusal> {
+    ///
+    /// Fails if another upload in `uploads` writes it, or if `place` is taken.
+    pub fn open_partial(
+        &self,
+        place: &Path,
+        uploads: &ActiveUploads,
+    ) -> Result<(fs::File, ActivePartial, u64), Refusal> {
         let mut name = place.file_name().ok_or(Refusal(code::BAD_NAME))?.to_owned();
         name.push(PARTIAL_EXTENSION);
         if name_bytes(&name).len() > MAX_NAME {
             return Err(Refusal(code::BAD_NAME));
         }
         let partial = place.with_file_name(name);
+        // An upload that just ended has its file in place by now.
+        let active = uploads.claim(&partial)?;
+        if place.symlink_metadata().is_ok() {
+            return Err(Refusal(code::NAME_EXISTS));
+        }
         if partial.symlink_metadata().is_ok_and(|m| !m.is_file()) {
             return Err(Refusal(code::NAME_EXISTS));
         }
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&partial)
-            .map_err(refusal)?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        private_file(&mut options);
+        let file = options.open(&partial).map_err(refusal)?;
         let size = file.metadata().map_err(refusal)?.len();
-        Ok((file, partial, size))
+        Ok((file, active, size))
     }
 
     /// What the server says about `item`, which it calls `name`.
     ///
     /// An alias reports its original, unless the original is missing or
     /// outside the base folder.
-    fn entry(&self, item: &Path, name: Vec<u8>) -> Result<Entry, Refusal> {
-        let own = item.symlink_metadata().map_err(refusal)?;
+    fn entry(&self, item: &Path, name: Vec<u8>) -> io::Result<Entry> {
+        let own = item.symlink_metadata()?;
         let (attributes, meta) = if own.file_type().is_symlink() {
             match self.original(item) {
                 Some(meta) if meta.is_dir() => (ATTR_ALIAS | ATTR_ALIAS_FOLDER, meta),
@@ -296,6 +321,47 @@ impl Base {
     }
 }
 
+/// The partial files that uploads write now.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ActiveUploads(Arc<Mutex<HashSet<PathBuf>>>);
+
+impl ActiveUploads {
+    /// Marks the partial file at `path` as in use, unless it is already.
+    fn claim(&self, path: &Path) -> Result<ActivePartial, Refusal> {
+        if !self.lock().insert(path.to_path_buf()) {
+            return Err(Refusal(code::NAME_EXISTS));
+        }
+        Ok(ActivePartial {
+            uploads: self.clone(),
+            path: path.to_path_buf(),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// A partial file that no other upload may open until this is dropped.
+#[derive(Debug)]
+pub(crate) struct ActivePartial {
+    uploads: ActiveUploads,
+    path: PathBuf,
+}
+
+impl ActivePartial {
+    /// Renames the complete file to `place`, unless an item is there.
+    pub fn finish(self, place: &Path) -> Result<(), Refusal> {
+        rename_to(&self.path, place)
+    }
+}
+
+impl Drop for ActivePartial {
+    fn drop(&mut self) {
+        self.uploads.lock().remove(&self.path);
+    }
+}
+
 /// An item in a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Entry {
@@ -318,10 +384,19 @@ impl Entry {
     }
 }
 
+/// Holds off every other change of names, from the check that a name is free to its use.
+///
+/// It cannot hold off other programs.
+fn changing_names() -> MutexGuard<'static, ()> {
+    static CHANGING_NAMES: Mutex<()> = Mutex::new(());
+    CHANGING_NAMES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Creates the folder `folder`, which only the server's user may open.
 pub(crate) fn create_folder(folder: &Path) -> Result<(), Refusal> {
     let mut builder = fs::DirBuilder::new();
     private(&mut builder);
+    let _names = changing_names();
     builder.create(folder).map_err(refusal)
 }
 
@@ -333,6 +408,7 @@ pub(crate) fn move_item(item: &Path, folder: &Path) -> Result<(), Refusal> {
 
 /// Renames `item` to `place`, unless an item is there.
 pub(crate) fn rename_to(item: &Path, place: &Path) -> Result<(), Refusal> {
+    let _names = changing_names();
     if place.symlink_metadata().is_ok() {
         return Err(Refusal(code::NAME_EXISTS));
     }
@@ -341,6 +417,7 @@ pub(crate) fn rename_to(item: &Path, place: &Path) -> Result<(), Refusal> {
 
 /// Makes an alias at `place` to `original`.
 pub(crate) fn make_alias(original: &Path, place: &Path) -> Result<(), Refusal> {
+    let _names = changing_names();
     symlink(original, place).map_err(refusal)
 }
 
@@ -654,6 +731,16 @@ fn private(builder: &mut fs::DirBuilder) {
 #[cfg(not(unix))]
 const fn private(_: &mut fs::DirBuilder) {}
 
+/// Gives a new file to the server's user alone.
+#[cfg(unix)]
+fn private_file(options: &mut fs::OpenOptions) {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.mode(0o600);
+}
+
+#[cfg(not(unix))]
+const fn private_file(_: &mut fs::OpenOptions) {}
+
 fn create_private_dir_all(folder: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
@@ -664,6 +751,73 @@ fn create_private_dir_all(folder: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::TempDir;
+
+    #[test]
+    fn a_listing_leaves_out_an_item_that_is_gone() {
+        let root = TempDir::new("files-gone");
+        for name in ["a", "b"] {
+            fs::write(root.0.join(name), name).unwrap();
+        }
+        let base = Base {
+            root: root.0.clone(),
+        };
+        let items: Vec<_> = fs::read_dir(&root.0).unwrap().collect();
+        fs::remove_file(root.0.join("a")).unwrap();
+        let entries = base.entries(items).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, b"b");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_is_not_regular_is_refused_before_it_opens() {
+        let root = TempDir::new("files-socket");
+        let path = root.0.join("socket");
+        let _socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let base = Base {
+            root: root.0.clone(),
+        };
+        // To open a socket fails with another error.
+        let refused = base.open_file(&path).unwrap_err();
+        assert_eq!(refused.0, code::NOT_A_FILE);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_servers_user_may_open_an_upload() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = TempDir::new("files-mode");
+        let base = Base {
+            root: root.0.clone(),
+        };
+        let place = root.0.join("up");
+        let (file, ..) = base
+            .open_partial(&place, &ActiveUploads::default())
+            .unwrap();
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn of_two_renames_to_one_name_only_one_succeeds() {
+        let dir = TempDir::new("files-renames");
+        let place = dir.0.join("place");
+        let both = std::sync::Barrier::new(2);
+        for _ in 0..200 {
+            let rename = |name| {
+                let item = dir.0.join(name);
+                fs::write(&item, name).unwrap();
+                both.wait();
+                rename_to(&item, &place)
+            };
+            let (a, b) = std::thread::scope(|s| {
+                let a = s.spawn(|| rename("a"));
+                (rename("b"), a.join().unwrap())
+            });
+            assert_ne!(a.is_ok(), b.is_ok());
+            fs::remove_file(&place).unwrap();
+        }
+    }
 
     #[test]
     fn upload_names_are_cleaned_up_and_get_the_extension_of_their_kind() {

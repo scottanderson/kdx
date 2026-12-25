@@ -15,8 +15,9 @@ const MAX_MESSAGE_PAYLOAD: usize = 0x4000;
 /// 300 Send Private Message.
 pub(super) fn send_private(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let mut message = PrivateMessage::decode(payload).map_err(invalid)?;
-    if ctx.state.user(message.user_id).is_none() {
-        return Err(Refusal(code::NOT_FOUND));
+    let user = ctx.state.user(message.user_id);
+    if !user.ok_or(Refusal(code::NOT_FOUND))?.logged_in {
+        return Err(Refusal(code::PROTOCOL_BREACH));
     }
     let target = message.user_id;
     message.user_id = ctx.user_id;
@@ -44,4 +45,28 @@ pub(super) fn broadcast(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         .send_all(MessageType::RCV_BROADCAST_MESSAGE, &notice.encode(), None);
     ctx.record(MessageType::SEND_BROADCAST_MESSAGE, &[]);
     Ok(Reply::None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{self, TestClient};
+
+    #[tokio::test]
+    async fn a_private_message_to_a_user_who_has_not_logged_in_is_refused() {
+        let server = testing::server();
+        let admin = TestClient::login(&server, b"admin").await;
+        let state = server.state();
+        let peer = state.user(admin.user_id).unwrap().address;
+        let (user_id, mut rx, ..) = state.connect(peer).unwrap();
+        let ctx = Ctx::new(state, admin.user_id, peer);
+        let message = PrivateMessage {
+            user_id,
+            text: b"hi".to_vec(),
+            ..PrivateMessage::default()
+        };
+        let refused = send_private(&ctx, &message.encode()).unwrap_err();
+        assert_eq!(refused.0, code::PROTOCOL_BREACH);
+        assert!(rx.try_recv().is_err());
+    }
 }
