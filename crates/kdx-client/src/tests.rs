@@ -16,7 +16,7 @@ use tokio::io::{duplex, AsyncRead, AsyncWrite, DuplexStream};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::Framed;
 
-use crate::{Client, Login, ServerError, Tracker};
+use crate::{Client, Login, ServerError, TrackerClient};
 
 const SESSION_KEY: AccountKey = AccountKey::from_bytes([9; AccountKey::LEN]);
 const USER_ID: UserId = UserId(7);
@@ -509,7 +509,7 @@ async fn tracker() {
         serve_tracker(&mut session).await;
     });
 
-    let tracker = Tracker::login(addr, &Login::default(), ChallengeTable::default())
+    let tracker = TrackerClient::login(addr, &Login::default(), ChallengeTable::default())
         .await
         .unwrap();
     check_tracker(tracker).await;
@@ -525,7 +525,7 @@ async fn tracker_over_a_given_stream() {
 
     let client = tokio::spawn(async move {
         let near: Boxed = Box::new(near);
-        let tracker = Tracker::login_over(near, &Login::default(), ChallengeTable::default())
+        let tracker = TrackerClient::login_over(near, &Login::default(), ChallengeTable::default())
             .await
             .unwrap();
         check_tracker(tracker).await;
@@ -535,7 +535,7 @@ async fn tracker_over_a_given_stream() {
 }
 
 /// Checks each request that [`serve_tracker`] answers.
-async fn check_tracker<S>(mut tracker: Tracker<S>)
+async fn check_tracker<S>(mut tracker: TrackerClient<S>)
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {

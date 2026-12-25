@@ -1,6 +1,6 @@
 //! An async KDX client on tokio.
 //!
-//! [`Client::login`] logs in and offers typed requests, and [`Tracker::login`]
+//! [`Client::login`] logs in and offers typed requests, and [`TrackerClient::login`]
 //! does the same for a tracker. Underneath, [`Connection::connect`] runs the
 //! handshake and returns a connection that sends and receives raw session
 //! messages through `kdx-codec`.
@@ -28,7 +28,11 @@ mod tests;
 mod tracker;
 
 pub use client::{Client, Event, ServerError};
-pub use tracker::Tracker;
+pub use tracker::TrackerClient;
+
+/// The earlier name of [`TrackerClient`].
+#[deprecated(note = "use `TrackerClient`")]
+pub type Tracker<S = TcpStream> = TrackerClient<S>;
 
 /// Login details for [`Connection::connect`].
 #[derive(Debug, Clone, Default)]
