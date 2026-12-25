@@ -115,7 +115,7 @@ async fn replay(c2s: &[u8], s2c: &[u8], login: &[u8], password: &[u8], providers
     let answers = common::messages(s2c, &cipher);
 
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(ServerConfig::default(), providers, table.clone());
+    let server = Server::new(ServerConfig::default(), providers, table.clone()).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { server.run_on(listener).await });
@@ -207,7 +207,7 @@ async fn linux_accounts_news_guest() {
 #[tokio::test(flavor = "multi_thread")]
 async fn linux_accounts_folder_access() {
     let providers = Providers::kdx(common::PASSWORD);
-    let mut user = providers.accounts.class(1).await.unwrap();
+    let mut user = providers.accounts.class(1).await.unwrap().unwrap();
     user.editor = b"admin".to_vec();
     providers.accounts.set_class(user).await.unwrap();
     let peer = Account {

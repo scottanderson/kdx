@@ -1,15 +1,19 @@
 //! Runs the server on loopback and talks to it with `kdx-client`.
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use kdx_client::{Client, Connection, Login};
-use kdx_proto::msg::admin::{ExtraServerInfo, YourAddress};
+use kdx_proto::msg::admin::{Account, AccountClass, ExtraServerInfo, YourAddress};
 use kdx_proto::msg::server_info::ServerGreeting;
 use kdx_proto::msg::user::{MiniUserIcon, UserDeparted};
 use kdx_proto::msg::{Privilege, ServerInfo, UserRecord};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, Story};
+use kdx_server::account::{AccountProvider, InMemoryAccountProvider};
+use kdx_server::error::{StartError, StoreError};
 use kdx_server::{ConfigError, Providers, Server, ServerConfig, ServerEvent};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
@@ -22,7 +26,7 @@ async fn start() -> (Server, SocketAddr) {
 
 async fn start_with(config: ServerConfig, providers: Providers) -> (Server, SocketAddr) {
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(config, providers, table);
+    let server = Server::new(config, providers, table).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let running = server.clone();
@@ -125,7 +129,7 @@ async fn admin_gets_the_user_list_and_server_info() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_login_sequence_comes_in_order() {
     let providers = Providers::kdx(ADMIN_PASSWORD);
-    let mut class = providers.accounts.class(2).await.unwrap();
+    let mut class = providers.accounts.class(2).await.unwrap().unwrap();
     class.privileges.insert(Privilege::JoinChat);
     class.privileges.insert(Privilege::JoinChatOnConnect);
     providers.accounts.set_class(class).await.unwrap();
@@ -349,14 +353,20 @@ async fn settings_that_105_cannot_carry_are_refused() {
         name: vec![b'n'; 0x40],
         ..ServerConfig::default()
     };
+    let too_long = ConfigError::TooLong {
+        field: "name",
+        max: 0x3f,
+    };
     assert_eq!(
-        server.state().set_config(long_name),
-        Err(ConfigError::TooLong {
-            field: "name",
-            max: 0x3f
-        })
+        server.state().set_config(long_name.clone()),
+        Err(too_long.clone())
     );
     assert_eq!(server.state().config(), ServerConfig::default());
+    let table = kdx_test_tables::table(Story::Kdx);
+    assert_eq!(
+        Server::new(long_name, Providers::kdx(b""), table).err(),
+        Some(StartError::Config(too_long))
+    );
     let longest = ServerConfig {
         name: vec![b'n'; 0x3f],
         description: vec![b'd'; 0xff],
@@ -421,4 +431,59 @@ async fn a_transfer_connection_attaches_with_the_session_key() {
         .is_err());
     drop(boss);
     drop(transfer);
+}
+
+/// Accounts whose classes can't be read, and whether an account was written.
+#[derive(Default)]
+struct NoClasses {
+    inner: InMemoryAccountProvider,
+    written: AtomicBool,
+}
+
+#[kdx_server::async_trait]
+impl AccountProvider for NoClasses {
+    async fn account(&self, login: &[u8]) -> Result<Option<Account>, StoreError> {
+        self.inner.account(login).await
+    }
+    async fn accounts(&self) -> Result<Vec<Account>, StoreError> {
+        self.inner.accounts().await
+    }
+    async fn create(&self, account: Account) -> Result<(), StoreError> {
+        self.inner.create(account).await
+    }
+    async fn update(&self, _: &[u8], _: Account) -> Result<(), StoreError> {
+        self.written.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+    async fn delete(&self, login: &[u8]) -> Result<Account, StoreError> {
+        self.inner.delete(login).await
+    }
+    async fn classes(&self) -> Result<Vec<AccountClass>, StoreError> {
+        Err(StoreError::failed("disk gone"))
+    }
+    async fn set_class(&self, class: AccountClass) -> Result<(), StoreError> {
+        self.inner.set_class(class).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_account_read_refuses_the_login() {
+    let accounts = Arc::new(NoClasses::default());
+    let key = AccountKey::from_password(ADMIN_PASSWORD);
+    accounts
+        .create(kdx_server::defaults::admin(&key, 0))
+        .await
+        .unwrap();
+    let providers = Providers {
+        accounts: accounts.clone(),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    };
+    let (_server, addr) = start_with(ServerConfig::default(), providers).await;
+    assert!(
+        login(addr, b"admin", ADMIN_PASSWORD, &me(b"Boss"))
+            .await
+            .is_err(),
+        "an account without its class would keep every bit of its own"
+    );
+    assert!(!accounts.written.load(Ordering::Relaxed));
 }
