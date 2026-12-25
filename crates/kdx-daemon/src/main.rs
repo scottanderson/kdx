@@ -58,8 +58,7 @@ async fn main() -> Result<()> {
         args.admin_password.as_deref().map(str::as_bytes),
     )?;
     let server = Server::new(ServerConfig::default(), providers, table)?;
-    let kept = server.state().config();
-    let mut config = kept.clone();
+    let mut config = server.state().config();
     if let Some(name) = args.name {
         config.name = name.into_bytes();
     }
@@ -73,25 +72,7 @@ async fn main() -> Result<()> {
     if let Some(port) = args.port {
         config.port = port;
     }
-    if config != kept {
-        server.state().set_config(config.clone())?;
-        server.state().providers().settings.save(&config).await?;
-    }
-
-    let mut listeners = Vec::new();
-    let mut ports = vec![config.port];
-    match config.file_transfer_port {
-        0 => {}
-        port if port == config.port => {}
-        port => ports.push(port),
-    }
-    for port in ports {
-        let addr = SocketAddr::new(args.address, port);
-        let listener = TcpListener::bind(addr)
-            .await
-            .with_context(|| format!("binding {addr}"))?;
-        listeners.push(listener);
-    }
+    let listeners = listen(&server, config, args.address).await?;
     tokio::spawn(log_events(server.state().subscribe()));
     let state = server.state().clone();
     tokio::spawn(async move {
@@ -108,6 +89,36 @@ async fn main() -> Result<()> {
         result?;
     }
     Ok(())
+}
+
+/// Listens on the ports of `config` at `address`, and then keeps `config` as the settings.
+///
+/// Settings whose ports are in use are not kept, so the next start does not fail on them.
+async fn listen(
+    server: &Server,
+    config: ServerConfig,
+    address: IpAddr,
+) -> Result<Vec<TcpListener>> {
+    let changed = config != server.state().config();
+    server.state().set_config(config.clone())?;
+    let mut ports = vec![config.port];
+    match config.file_transfer_port {
+        0 => {}
+        port if port == config.port => {}
+        port => ports.push(port),
+    }
+    let mut listeners = Vec::new();
+    for port in ports {
+        let addr = SocketAddr::new(address, port);
+        let listener = TcpListener::bind(addr)
+            .await
+            .with_context(|| format!("binding {addr}"))?;
+        listeners.push(listener);
+    }
+    if changed {
+        server.state().providers().settings.save(&config).await?;
+    }
+    Ok(listeners)
 }
 
 async fn log_events(mut events: tokio::sync::broadcast::Receiver<ServerEvent>) {
@@ -146,5 +157,35 @@ async fn log_events(mut events: tokio::sync::broadcast::Receiver<ServerEvent>) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kdx_proto::ChallengeTable;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_port_is_kept_only_if_the_server_can_listen_on_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let localhost = IpAddr::from([127, 0, 0, 1]);
+        let busy = TcpListener::bind((localhost, 0)).await.unwrap();
+        let config = ServerConfig {
+            port: busy.local_addr().unwrap().port(),
+            ..ServerConfig::default()
+        };
+        let start = || {
+            let providers = kdx_daemon::open(dir.path(), Some(b"pw")).unwrap();
+            let table = ChallengeTable::default();
+            Server::new(ServerConfig::default(), providers, table).unwrap()
+        };
+        let refused = listen(&start(), config.clone(), localhost).await;
+        assert!(refused.is_err());
+        assert_eq!(start().state().config(), ServerConfig::default());
+
+        drop(busy);
+        listen(&start(), config.clone(), localhost).await.unwrap();
+        assert_eq!(start().state().config(), config);
     }
 }
