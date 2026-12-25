@@ -26,12 +26,9 @@ const LOGIN_FAILED: Status = Status::Other(1);
 /// Runs one connection to the end.
 pub(crate) async fn serve(tracker: &Tracker, stream: TcpStream, peer: SocketAddr) -> Result<()> {
     stream.set_nodelay(true)?;
-    let acceptor = Acceptor {
-        sub_protocol: SUB_PROTOCOL_KDX,
-        sub_version: TRACKER_SUB_VERSION,
-        table: &tracker.table,
-        reject: Some(LOGIN_FAILED),
-    };
+    let acceptor = Acceptor::new(&tracker.table)
+        .with_sub_version(TRACKER_SUB_VERSION)
+        .with_reject(LOGIN_FAILED);
     let mut admin = false;
     let key_for = |client: &Hello| {
         if let Some(status) = refuse(client) {

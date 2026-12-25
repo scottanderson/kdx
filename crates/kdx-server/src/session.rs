@@ -8,9 +8,7 @@ use std::time::SystemTime;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, SessionCodec};
-use kdx_proto::handshake::{
-    Hello, Status, CLIENT_SUB_VERSION, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX,
-};
+use kdx_proto::handshake::{Hello, Status, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX};
 use kdx_proto::msg::admin::{Account, AccountClass, RcvBroadcast};
 use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::{Privilege, UserRecord};
@@ -147,12 +145,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let (state, peer) = (ctx.state, ctx.peer);
-    let acceptor = Acceptor {
-        sub_protocol: SUB_PROTOCOL_KDX,
-        sub_version: SERVER_SUB_VERSION,
-        table: &state.table,
-        reject: Some(LOGIN_FAILED),
-    };
+    let acceptor = Acceptor::new(&state.table).with_reject(LOGIN_FAILED);
     let pending = match acceptor.begin(stream).await {
         Ok(pending) => pending,
         Err(err) => {

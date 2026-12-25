@@ -5,7 +5,6 @@ use std::io::Cursor;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, SessionCodec};
-use kdx_proto::handshake::{SERVER_SUB_VERSION, SUB_PROTOCOL_KDX};
 use kdx_proto::msg::tracker::{GetServerList, GroupListEntry};
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, UploadFile, UploadReply};
 use kdx_proto::msg::{FilePath, ServerInfo, Status, UserRecord};
@@ -26,13 +25,7 @@ type Session = Framed<TcpStream, SessionCodec>;
 async fn accept(listener: &TcpListener, key: &AccountKey) -> (Session, Vec<u8>) {
     let (stream, _) = listener.accept().await.unwrap();
     let table = ChallengeTable::default();
-    let acceptor = Acceptor {
-        sub_protocol: SUB_PROTOCOL_KDX,
-        sub_version: SERVER_SUB_VERSION,
-        table: &table,
-        reject: None,
-    };
-    let accepted = acceptor
+    let accepted = Acceptor::new(&table)
         .accept(stream, |_| Ok(Some(key.clone())))
         .await
         .unwrap();

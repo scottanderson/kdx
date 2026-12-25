@@ -3,7 +3,8 @@
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Handshake, HandshakeCodec};
 use kdx_proto::handshake::{
-    Hello, Proof, Status, CLIENT_SUB_VERSION, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX, VERSION,
+    Hello, Proof, Status, CLIENT_SUB_VERSION, GCONSOLE_SUB_VERSION, SERVER_SUB_VERSION,
+    SUB_PROTOCOL_GCONSOLE, SUB_PROTOCOL_KDX, VERSION,
 };
 use kdx_proto::{AccountKey, ChallengeTable};
 use kdx_server::{AcceptError, Acceptor};
@@ -13,11 +14,10 @@ use tokio_util::codec::Framed;
 const NONCE: [u8; 12] = [1; 12];
 
 const fn acceptor(table: &ChallengeTable, reject: Option<Status>) -> Acceptor<'_> {
-    Acceptor {
-        sub_protocol: SUB_PROTOCOL_KDX,
-        sub_version: SERVER_SUB_VERSION,
-        table,
-        reject,
+    let acceptor = Acceptor::new(table);
+    match reject {
+        Some(status) => acceptor.with_reject(status),
+        None => acceptor,
     }
 }
 
@@ -88,6 +88,23 @@ async fn accepts_the_right_key() {
     let (name, accepted_key) = server.await.unwrap();
     assert_eq!(name, b"admin");
     assert_eq!(accepted_key.0, key.0);
+}
+
+#[tokio::test]
+async fn the_hello_has_the_sub_protocol_and_sub_version_set() {
+    let table = ChallengeTable::default();
+    let (ours, theirs) = tokio::io::duplex(1024);
+    tokio::spawn(async move {
+        Acceptor::new(&table)
+            .with_sub_protocol(SUB_PROTOCOL_GCONSOLE)
+            .with_sub_version(GCONSOLE_SUB_VERSION)
+            .accept(theirs, |_| Ok(None))
+            .await
+    });
+    let mut client = Framed::new(ours, HandshakeCodec::new());
+    let server_hello = hello(&mut client, b"admin").await;
+    assert_eq!(server_hello.sub_protocol, SUB_PROTOCOL_GCONSOLE);
+    assert_eq!(server_hello.sub_version, GCONSOLE_SUB_VERSION);
 }
 
 #[tokio::test]
