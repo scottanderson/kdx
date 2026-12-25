@@ -84,6 +84,10 @@ ones it took fill the archive size, so the last one it takes can pass the
 size. The size of a message is its record, padded to a multiple of 4. The
 server checks after each [611 Post News Message](#m611). <!-- [S `FUN_0805ed88`] -->
 
+The server keeps all the groups and their messages in one file. It reads the
+file when it starts, and it writes the whole file again after each change to a
+group or its messages. <!-- [S `FUN_0805e324`, `FUN_0805e790`] -->
+
 A new server starts with one group: General News (1), with the read and post
 bitmaps `ffffffff`, `01 00 00 00` at 0x20, and an archive size of 50 KiB. It
 holds one message, ID 1, from the poster and login `KDX` with the subject

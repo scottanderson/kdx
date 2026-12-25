@@ -280,7 +280,7 @@ impl SharedState {
     ) -> Result<Self, StartError> {
         config.check()?;
         let started = SystemTime::now();
-        let newsgroups = providers.news.groups();
+        let newsgroups = providers.news.groups()?;
         let rooms = providers
             .chats
             .chats()?
