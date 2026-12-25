@@ -10,6 +10,7 @@ use kdx_proto::msg::{Color, EncodeError, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
 use tokio::sync::{broadcast, mpsc, watch};
 
+use crate::closing::{self, Closer, Closing, GRACE};
 use crate::config::{ConfigError, ServerConfig};
 use crate::error::StartError;
 use crate::event::ServerEvent;
@@ -110,6 +111,7 @@ pub(crate) enum Outgoing {
 struct Entry {
     user: User,
     tx: mpsc::UnboundedSender<Outgoing>,
+    closer: Closer,
     /// The transfer connections attached to this user.
     transfers: Vec<Transfer>,
 }
@@ -118,6 +120,7 @@ struct Entry {
 struct Transfer {
     user_id: u32,
     tx: mpsc::UnboundedSender<Outgoing>,
+    closer: Closer,
 }
 
 #[derive(Debug, Default)]
@@ -259,12 +262,15 @@ impl SharedState {
     }
 
     /// Closes every connection and makes [`Server::run`](crate::Server::run) return.
+    ///
+    /// Clients get 5 seconds to read what is queued for them.
     pub fn shutdown(&self) {
+        // A connection that the list lacks here sees the shutdown when it joins the list.
+        self.shutdown.send_replace(true);
         let ids: Vec<u32> = self.lock().users.iter().map(|e| e.user.user_id).collect();
         for id in ids {
             self.close(id);
         }
-        self.shutdown.send_replace(true);
     }
 
     /// Whether [`Self::shutdown`] ran.
@@ -284,11 +290,15 @@ impl SharedState {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Adds a new connection to the user list, and returns its ID and queue.
+    /// Adds a new connection to the user list, and returns its ID, queue, and deadline.
     ///
     /// IDs count up from 1 as 16-bit numbers, and skip the ones in use.
-    pub(crate) fn connect(&self, address: SocketAddr) -> (u32, mpsc::UnboundedReceiver<Outgoing>) {
+    pub(crate) fn connect(
+        &self,
+        address: SocketAddr,
+    ) -> (u32, mpsc::UnboundedReceiver<Outgoing>, Closing) {
         let (tx, rx) = mpsc::unbounded_channel();
+        let (closer, closing) = closing::channel();
         let mut inner = self.lock();
         let user_id = loop {
             inner.next_user_id = inner.next_user_id.wrapping_add(1).max(1);
@@ -299,12 +309,16 @@ impl SharedState {
         };
         let mut user = User::new(user_id, address);
         user.record.nick = inner.unique_nick(user_id, b"unnamed");
+        if self.is_shutting_down() {
+            closer.close_within(GRACE);
+        }
         inner.users.push(Entry {
             user,
             tx,
+            closer,
             transfers: Vec::new(),
         });
-        (user_id, rx)
+        (user_id, rx, closing)
     }
 
     /// Marks a connection as logged in, with the account's details in `user`.
@@ -333,6 +347,7 @@ impl SharedState {
         parent.transfers.push(Transfer {
             user_id,
             tx: entry.tx,
+            closer: entry.closer,
         });
         true
     }
@@ -348,6 +363,7 @@ impl SharedState {
             drop(inner);
             for transfer in entry.transfers {
                 let _ = transfer.tx.send(Outgoing::Close);
+                transfer.closer.close_within(GRACE);
             }
             let departed = UserDeparted {
                 user_id,
@@ -407,11 +423,11 @@ impl SharedState {
         }
     }
 
-    /// Closes a connection after what is queued.
+    /// Closes a connection after what is queued, or after [`GRACE`] if its client doesn't read.
     pub(crate) fn close(&self, user_id: u32) {
-        let inner = self.lock();
-        if let Some(entry) = inner.entry(user_id) {
+        if let Some(entry) = self.lock().entry(user_id) {
             let _ = entry.tx.send(Outgoing::Close);
+            entry.closer.close_within(GRACE);
         }
     }
 
@@ -444,6 +460,7 @@ mod tests {
             inner.users.push(Entry {
                 user,
                 tx: mpsc::unbounded_channel().0,
+                closer: closing::channel().0,
                 transfers: Vec::new(),
             });
         }
@@ -454,7 +471,7 @@ mod tests {
     fn a_message_before_the_login_is_lost() {
         let table = ChallengeTable::default();
         let state = SharedState::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
-        let (user_id, mut rx) = state.connect(SocketAddr::from(([127, 0, 0, 1], 1)));
+        let (user_id, mut rx, _) = state.connect(SocketAddr::from(([127, 0, 0, 1], 1)));
         state.send_to(user_id, MessageType::PING, Vec::new());
         assert!(rx.try_recv().is_err());
         state.log_in(state.user(user_id).unwrap());
@@ -470,12 +487,12 @@ mod tests {
         let table = ChallengeTable::default();
         let state = SharedState::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
         let address = SocketAddr::from(([127, 0, 0, 1], 1));
-        let (reader, mut rx) = state.connect(address);
+        let (reader, mut rx, _) = state.connect(address);
         state.log_in(state.user(reader).unwrap());
         std::thread::scope(|s| {
             let leaving = s.spawn(|| {
                 for _ in 0..500 {
-                    let (user_id, _rx) = state.connect(address);
+                    let (user_id, _rx, _) = state.connect(address);
                     state.remove(user_id);
                 }
             });
