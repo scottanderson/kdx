@@ -11,7 +11,8 @@ use kdx_proto::msg::news::{
 };
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, FileStrings, UploadFile, UploadReply};
 use kdx_proto::msg::user::UserId;
-use kdx_proto::msg::{FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord};
+use kdx_proto::msg::user_info::GetUserInfo;
+use kdx_proto::msg::{FilePath, Payload, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
 use tokio::io::{AsyncRead, AsyncSeek, AsyncSeekExt, AsyncWrite};
@@ -213,10 +214,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
 
     /// 152 Get User Info.
     pub async fn user_info(&mut self, user_id: UserId) -> Result<UserInfo> {
-        let reply = self
-            .request(MessageType::GET_USER_INFO, &user_id.0.to_be_bytes())
-            .await?;
-        Ok(UserInfo::decode(&reply)?)
+        let request = GetUserInfo { user_id };
+        let (_, info) = exchange(&mut self.conn, &request, &mut self.events).await?;
+        Ok(info)
     }
 
     /// 400 Get File List.
@@ -377,17 +377,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
             path: path.clone(),
             ..DownloadFile::default()
         };
-        let txid = conn
-            .send(MessageType::DOWNLOAD_FILE, &request.encode()?)
-            .await?;
-        let reply = wait_reply(
-            &mut conn,
-            MessageType::DOWNLOAD_FILE,
-            txid,
-            &mut VecDeque::new(),
-        )
-        .await?;
-        let info = DownloadInfo::decode(&reply)?;
+        let (txid, info): (_, DownloadInfo) =
+            exchange(&mut conn, &request, &mut VecDeque::new()).await?;
 
         let data = conn.recv_data_header().await?;
         if data.kind != MessageType::DOWNLOAD_FILE_DATA || data.txid != txid {
@@ -424,17 +415,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
             folder: folder.clone(),
             ..UploadFile::default()
         };
-        let txid = conn
-            .send(MessageType::UPLOAD_FILE, &request.encode()?)
-            .await?;
-        let reply = wait_reply(
-            &mut conn,
-            MessageType::UPLOAD_FILE,
-            txid,
-            &mut VecDeque::new(),
-        )
-        .await?;
-        let partial = UploadReply::decode(&reply)?.data_offset;
+        let (_, reply): (_, UploadReply) =
+            exchange(&mut conn, &request, &mut VecDeque::new()).await?;
+        let partial = reply.data_offset;
         let start = if partial < len {
             partial - partial % 0x1000
         } else {
@@ -497,6 +480,17 @@ pub(crate) async fn next_event<S: AsyncRead + AsyncWrite + Unpin>(
         let (header, payload) = conn.recv().await?;
         queue_event(events, header, payload);
     }
+}
+
+/// Sends `request` and decodes its reply, which it returns with the request's transaction ID.
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin, Q: Payload, R: Payload>(
+    conn: &mut Connection<S>,
+    request: &Q,
+    events: &mut VecDeque<Event>,
+) -> Result<(u32, R)> {
+    let txid = conn.send(Q::TYPE, &request.encode()?).await?;
+    let reply = wait_reply(conn, Q::TYPE, txid, events).await?;
+    Ok((txid, R::decode(&reply)?))
 }
 
 pub(crate) async fn wait_reply<S: AsyncRead + AsyncWrite + Unpin>(
