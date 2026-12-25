@@ -1,5 +1,7 @@
 //! Behavior that a server may change, with KDX Server 1.620's choices as defaults.
 
+use kdx_proto::msg::admin::ExtraServerInfo;
+
 /// Choices that are not storage.
 ///
 /// Every method has KDX Server 1.620's behavior as its default, so
@@ -25,12 +27,29 @@ pub trait ServerPolicy: Send + Sync {
         format!("Private {number}").into_bytes()
     }
 
-    /// The fields of 114 Extra Server Info that name the system: kind, version, and name.
+    /// The fields of 114 Extra Server Info that name the system.
     ///
-    /// The name is the system's name, release, and version, as `uname` gives them.
-    fn os(&self) -> (u32, u32, Vec<u8>) {
-        (0x1000, 1000, uname())
+    /// By default the kind is [`ExtraServerInfo::OS_UNIX`], the version
+    /// 1000, and the name the system's name, release, and version, as
+    /// `uname` gives them.
+    fn os(&self) -> OsInfo {
+        OsInfo {
+            kind: ExtraServerInfo::OS_UNIX,
+            version: 1000,
+            name: uname(),
+        }
     }
+}
+
+/// The system that 114 Extra Server Info names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OsInfo {
+    /// The family of system, such as [`ExtraServerInfo::OS_UNIX`].
+    pub kind: u32,
+    /// The system's version.
+    pub version: u32,
+    /// The system's name; the server sends at most 0x7f bytes.
+    pub name: Vec<u8>,
 }
 
 /// KDX Server 1.620's behavior.
