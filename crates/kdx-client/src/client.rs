@@ -1,7 +1,6 @@
 //! A logged-in session with typed requests.
 
 use std::collections::VecDeque;
-use std::net::SocketAddr;
 
 use anyhow::{bail, Context, Result};
 use kdx_proto::msg::admin::{Account, AccountClass, AccountListEntry};
@@ -16,7 +15,7 @@ use kdx_proto::msg::{FilePath, PrivateMessage, ServerInfo, Status, UserInfo, Use
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
 use tokio::io::{AsyncRead, AsyncSeek, AsyncSeekExt, AsyncWrite};
-use tokio::net::{lookup_host, ToSocketAddrs};
+use tokio::net::ToSocketAddrs;
 
 use crate::{Connection, Login, Responses};
 
@@ -50,7 +49,6 @@ pub type Event = (Header, Vec<u8>);
 #[derive(Debug)]
 pub struct Client {
     conn: Connection,
-    addr: SocketAddr,
     responses: Responses,
     events: VecDeque<Event>,
     /// The 105 Server Info received at login.
@@ -76,10 +74,6 @@ impl Client {
         me: &UserRecord,
         responses: Responses,
     ) -> Result<Self> {
-        let addr = lookup_host(addr)
-            .await?
-            .next()
-            .context("no address to connect to")?;
         let key = AccountKey::from_password(&login.password);
         let mut conn =
             Connection::connect_with_key(addr, login.name.clone(), key, &responses).await?;
@@ -98,7 +92,6 @@ impl Client {
         }
         Ok(Self {
             conn,
-            addr,
             responses,
             events,
             info: info.expect("set above"),
@@ -326,6 +319,8 @@ impl Client {
     /// The server resumes at `offset` rounded down to 0x1000, or so it
     /// should. The data is written at the start the server's length implies,
     /// which is also returned.
+    ///
+    /// The new connection goes to the address at the other end of this one.
     pub async fn download(
         &mut self,
         path: &FilePath,
@@ -371,6 +366,8 @@ impl Client {
     /// If an earlier upload of the same name was cut short, the server resumes
     /// it at the partial file's size rounded down to 0x1000; `source` is then
     /// read from the returned offset onward, so it must support skipping there.
+    ///
+    /// The new connection goes to the address at the other end of this one.
     pub async fn upload(
         &mut self,
         folder: &FilePath,
@@ -427,8 +424,9 @@ impl Client {
     }
 
     async fn attach(&self) -> Result<Connection> {
+        let addr = self.conn.framed.get_ref().peer_addr();
         Connection::attach_with(
-            self.addr,
+            addr.context("opening a transfer connection")?,
             self.info.user_id,
             &self.info.session_key,
             &self.responses,

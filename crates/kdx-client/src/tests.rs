@@ -114,8 +114,10 @@ where
         nick: b"me".to_vec(),
         ..UserRecord::default()
     };
+    // Nothing listens on port 1, so the client must go on to the second address.
+    let addrs = [([127, 0, 0, 1], 1).into(), addr];
     Client::login_with(
-        addr,
+        &addrs[..],
         &login,
         &me,
         Responses::Table(ChallengeTable::default()),
