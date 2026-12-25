@@ -279,7 +279,7 @@ impl SharedState {
         let started = SystemTime::now();
         let rooms = providers
             .chats
-            .chats()
+            .chats()?
             .into_iter()
             .map(|record| Room {
                 time: if record.chat_id == PUBLIC_CHAT {

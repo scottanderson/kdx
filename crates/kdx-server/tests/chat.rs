@@ -1,6 +1,8 @@
 //! Chats, private messages, and broadcasts, against a server on loopback.
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use kdx_client::{Client, Login, ServerError};
@@ -11,6 +13,8 @@ use kdx_proto::msg::chat::{
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, Story};
+use kdx_server::chat::ChatProvider;
+use kdx_server::error::{StartError, StoreError};
 use kdx_server::{Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
@@ -373,4 +377,34 @@ async fn only_members_talk_and_invite() {
     assert_eq!(text.user_id, member.info.user_id);
     let echo = ChatText::decode(&event(&mut member, MessageType::RECEIVE_CHAT_TEXT).await).unwrap();
     assert_eq!(echo.text, b"inside", "the sender gets its own text");
+}
+
+/// Chats that can't be read, and whether they were saved over.
+#[derive(Default)]
+struct NoChats {
+    saved: AtomicBool,
+}
+
+#[kdx_server::async_trait]
+impl ChatProvider for NoChats {
+    fn chats(&self) -> Result<Vec<ChatRecord>, StoreError> {
+        Err(StoreError::failed("disk gone"))
+    }
+    async fn save(&self, _: Vec<ChatRecord>) -> Result<(), StoreError> {
+        self.saved.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_server_does_not_start_without_its_chats() {
+    let chats = Arc::new(NoChats::default());
+    let providers = Providers {
+        chats: chats.clone(),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    };
+    let table = kdx_test_tables::table(Story::Kdx);
+    let err = Server::new(ServerConfig::default(), providers, table).unwrap_err();
+    assert!(matches!(err, StartError::Store(StoreError::Failed(_))));
+    assert!(!chats.saved.load(Ordering::Relaxed));
 }
