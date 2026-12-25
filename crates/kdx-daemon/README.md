@@ -25,11 +25,14 @@ for each account that has one, and `Default` for the rest. Deleted items go to
 server.
 
 The crate is also a library. `kdx_daemon::open` returns `Providers` that keep
-the records in a data folder, and the `ServerConfig` kept there, so another
-program, such as a GUI, can run the same server on the same data. Only one
-process at a time may use a data folder: each one keeps the records in memory
-and writes a whole file after each change, so two would lose each other's
-changes.
+the records in a data folder, so another program, such as a GUI, can run the
+same server on the same data. `Server::new` then reads the settings from the
+folder too. Only one process at a time may use a data folder: each one keeps the
+records in memory and writes a whole file after each change, so two would lose
+each other's changes.
+
+If a record file can't be read, the server does not start, and the file stays
+as it is.
 
 Each record file starts with `KDXD` and a format version. The records in it
 are mostly the wire encodings of `kdx-proto`. The format can change until

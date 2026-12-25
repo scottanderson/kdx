@@ -5,7 +5,8 @@ use std::time::Duration;
 use kdx_proto::msg::admin::{Account, AccountClass};
 use kdx_proto::msg::news::NewsMessage;
 use kdx_proto::msg::server_info::AddressRule;
-use kdx_server::ServerConfig;
+use kdx_server::error::{StartError, StoreError};
+use kdx_server::{Server, ServerConfig};
 
 #[tokio::test]
 async fn changes_survive_a_reopen() {
@@ -16,14 +17,14 @@ async fn changes_survive_a_reopen() {
     };
     assert!(
         matches!(
-            kdx_daemon::open(dir.path(), None, new.clone()),
+            kdx_daemon::open(dir.path(), None),
             Err(kdx_daemon::Error::AdminPasswordNeeded)
         ),
         "the first run needs a password"
     );
 
-    let (providers, config) = kdx_daemon::open(dir.path(), Some(b"pw"), new.clone()).unwrap();
-    assert_eq!(config, new);
+    let providers = kdx_daemon::open(dir.path(), Some(b"pw")).unwrap();
+    assert_eq!(providers.settings.load(new.clone()).unwrap(), new);
     assert!(dir.path().join("files/Default/Uploads [UL]").is_dir());
     let alice = Account {
         class_index: 1,
@@ -61,7 +62,8 @@ async fn changes_survive_a_reopen() {
     providers.settings.save(&changed).await.unwrap();
     drop(providers);
 
-    let (providers, config) = kdx_daemon::open(dir.path(), None, new).unwrap();
+    let providers = kdx_daemon::open(dir.path(), None).unwrap();
+    let config = providers.settings.load(new).unwrap();
     let logins: Vec<Vec<u8>> = providers
         .accounts
         .accounts()
@@ -85,11 +87,16 @@ async fn changes_survive_a_reopen() {
 }
 
 #[cfg(unix)]
-#[test]
-fn only_the_owner_may_read_the_records() {
+#[tokio::test]
+async fn only_the_owner_may_read_the_records() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    kdx_daemon::open(dir.path(), Some(b"pw"), ServerConfig::default()).unwrap();
+    let providers = kdx_daemon::open(dir.path(), Some(b"pw")).unwrap();
+    providers
+        .settings
+        .save(&ServerConfig::default())
+        .await
+        .unwrap();
     for name in [
         "accounts.kdxd",
         "chats.kdxd",
@@ -108,10 +115,10 @@ fn only_the_owner_may_read_the_records() {
 #[test]
 fn a_file_of_another_program_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    kdx_daemon::open(dir.path(), Some(b"pw"), ServerConfig::default()).unwrap();
+    kdx_daemon::open(dir.path(), Some(b"pw")).unwrap();
     let path = dir.path().join("chats.kdxd");
     std::fs::write(&path, b"not records").unwrap();
-    match kdx_daemon::open(dir.path(), None, ServerConfig::default()) {
+    match kdx_daemon::open(dir.path(), None) {
         Err(kdx_daemon::Error::NotKdxdFile(found)) => assert_eq!(found, path),
         other => panic!("{other:?}"),
     }
@@ -120,8 +127,7 @@ fn a_file_of_another_program_is_refused() {
 #[tokio::test]
 async fn a_failed_write_leaves_the_accounts_as_they_were() {
     let dir = tempfile::tempdir().unwrap();
-    let (providers, _) =
-        kdx_daemon::open(dir.path(), Some(b"pw"), ServerConfig::default()).unwrap();
+    let providers = kdx_daemon::open(dir.path(), Some(b"pw")).unwrap();
     let accounts = providers.accounts.accounts().await.unwrap();
     let classes = providers.accounts.classes().await.unwrap();
     let blocker = dir.path().join("accounts.kdxd.new");
@@ -149,7 +155,7 @@ async fn a_failed_write_leaves_the_accounts_as_they_were() {
     std::fs::remove_dir(&blocker).unwrap();
     providers.accounts.create(alice).await.unwrap();
     drop(providers);
-    let (providers, _) = kdx_daemon::open(dir.path(), None, ServerConfig::default()).unwrap();
+    let providers = kdx_daemon::open(dir.path(), None).unwrap();
     assert!(providers
         .accounts
         .account(b"alice")
@@ -158,19 +164,38 @@ async fn a_failed_write_leaves_the_accounts_as_they_were() {
         .is_some());
 }
 
-#[test]
-fn settings_outside_the_record_come_from_the_caller() {
+#[tokio::test]
+async fn settings_outside_the_record_come_from_the_caller() {
     let dir = tempfile::tempdir().unwrap();
+    let providers = kdx_daemon::open(dir.path(), Some(b"pw")).unwrap();
     let first = ServerConfig {
         name: b"Lab".to_vec(),
         ..ServerConfig::default()
     };
-    kdx_daemon::open(dir.path(), Some(b"pw"), first).unwrap();
+    providers.settings.save(&first).await.unwrap();
     let later = ServerConfig {
         handshake_timeout: Duration::from_secs(5),
         ..ServerConfig::default()
     };
-    let (_, config) = kdx_daemon::open(dir.path(), None, later).unwrap();
+    let config = providers.settings.load(later).unwrap();
     assert_eq!(config.name, b"Lab");
     assert_eq!(config.handshake_timeout, Duration::from_secs(5));
+}
+
+#[test]
+fn a_server_does_not_start_with_settings_it_cannot_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let providers = kdx_daemon::open(dir.path(), Some(b"pw")).unwrap();
+    let path = dir.path().join("settings.kdxd");
+    std::fs::write(&path, b"not records").unwrap();
+    let table = kdx_proto::ChallengeTable::default();
+    let err = Server::new(ServerConfig::default(), providers, table).unwrap_err();
+    let StartError::Store(StoreError::Failed(cause)) = err else {
+        panic!("{err:?}");
+    };
+    assert!(matches!(
+        cause.downcast_ref(),
+        Some(kdx_daemon::Error::NotKdxdFile(found)) if *found == path
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), b"not records");
 }

@@ -53,11 +53,12 @@ async fn main() -> Result<()> {
         Some(path) => table::load(Story::Kdx, path)?,
         None => table::cached(Story::Kdx).context("no cached KDX story; pass --table")?,
     };
-    let (providers, kept) = kdx_daemon::open(
+    let providers = kdx_daemon::open(
         &args.data,
         args.admin_password.as_deref().map(str::as_bytes),
-        ServerConfig::default(),
     )?;
+    let server = Server::new(ServerConfig::default(), providers, table)?;
+    let kept = server.state().config();
     let mut config = kept.clone();
     if let Some(name) = args.name {
         config.name = name.into_bytes();
@@ -73,7 +74,8 @@ async fn main() -> Result<()> {
         config.port = port;
     }
     if config != kept {
-        providers.settings.save(&config).await?;
+        server.state().set_config(config.clone())?;
+        server.state().providers().settings.save(&config).await?;
     }
 
     let mut listeners = Vec::new();
@@ -90,7 +92,6 @@ async fn main() -> Result<()> {
             .with_context(|| format!("binding {addr}"))?;
         listeners.push(listener);
     }
-    let server = Server::new(config, providers, table)?;
     tokio::spawn(log_events(server.state().subscribe()));
     let state = server.state().clone();
     tokio::spawn(async move {

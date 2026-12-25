@@ -543,7 +543,8 @@ impl NewsProvider for FileNews {
 
 /// The settings in a file: tag `S` for the blob of 171 Server Settings Info.
 ///
-/// The blob holds the bans, as rules of its address list.
+/// The blob holds the bans, as rules of its address list. What it does not
+/// hold, such as the handshake timeout, stays as the application set it.
 #[derive(Debug)]
 pub struct FileSettings {
     path: PathBuf,
@@ -552,40 +553,15 @@ pub struct FileSettings {
 }
 
 impl FileSettings {
-    /// The settings in `path` over `config`, and a provider that keeps later changes there.
+    /// Keeps the settings in `path`, which is made when they are first saved.
     ///
-    /// If `path` does not exist, it is made with `config`.
-    pub fn open(path: &Path, config: ServerConfig) -> Result<(Self, ServerConfig), Error> {
-        let config = match read_settings(path)? {
-            Some(blobs) => apply_all(&blobs, config),
-            None => {
-                let records = settings_records(&config).map_err(Error::encode(path))?;
-                write_records(path, &records).map_err(Error::io(path))?;
-                config
-            }
-        };
-        let settings = Self {
+    /// It does not read the file; [`load`](SettingsProvider::load) does.
+    pub fn new(path: &Path) -> Self {
+        Self {
             path: path.to_path_buf(),
             writing: Arc::default(),
-        };
-        Ok((settings, config))
+        }
     }
-}
-
-/// The settings blobs in `path`, or `None` if it does not exist.
-fn read_settings(path: &Path) -> Result<Option<Vec<ServerSettings>>, Error> {
-    let Some(records) = read_records(path)? else {
-        return Ok(None);
-    };
-    each(path, records, b'S', ServerSettings::decode).map(Some)
-}
-
-/// `config` with `blobs` over it; what a blob does not hold, such as the handshake timeout, stays.
-fn apply_all(blobs: &[ServerSettings], mut config: ServerConfig) -> ServerConfig {
-    for blob in blobs {
-        config.apply(blob);
-    }
-    config
 }
 
 fn settings_records(config: &ServerConfig) -> Result<Vec<Record>, EncodeError> {
@@ -594,9 +570,19 @@ fn settings_records(config: &ServerConfig) -> Result<Vec<Record>, EncodeError> {
 
 #[async_trait]
 impl SettingsProvider for FileSettings {
-    fn load(&self, config: ServerConfig) -> Result<ServerConfig, StoreError> {
-        let blobs = read_settings(&self.path).map_err(StoreError::failed)?;
-        Ok(apply_all(&blobs.unwrap_or_default(), config))
+    fn load(&self, mut config: ServerConfig) -> Result<ServerConfig, StoreError> {
+        let records = read_records(&self.path).map_err(StoreError::failed)?;
+        let blobs = each(
+            &self.path,
+            records.unwrap_or_default(),
+            b'S',
+            ServerSettings::decode,
+        )
+        .map_err(StoreError::failed)?;
+        for blob in &blobs {
+            config.apply(blob);
+        }
+        Ok(config)
     }
 
     async fn save(&self, config: &ServerConfig) -> Result<(), StoreError> {
