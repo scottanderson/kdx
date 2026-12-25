@@ -1,6 +1,7 @@
 //! A client over an in-memory stream, for tests that control what it reads and the clock.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, Handshake, HandshakeCodec, SessionCodec};
@@ -115,5 +116,24 @@ impl TestClient {
     ) -> (MessageType, Vec<u8>) {
         self.send(kind, payload).await;
         self.recv().await.expect("an answer")
+    }
+}
+
+/// A folder that goes with the test.
+pub(crate) struct TempDir(pub PathBuf);
+
+impl TempDir {
+    /// An empty folder; `name` keeps it apart from those of other tests.
+    pub(crate) fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("kdx-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path.canonicalize().unwrap())
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }

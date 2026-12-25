@@ -183,12 +183,25 @@ impl Base {
 
     /// The items in `folder`, sorted by name.
     pub fn list(&self, folder: &Path) -> Result<Vec<Entry>, Refusal> {
+        fs::read_dir(folder)
+            .and_then(|items| self.entries(items))
+            .map_err(refusal)
+    }
+
+    /// The entries of `items`, sorted by name, without those that are gone by now.
+    fn entries(
+        &self,
+        items: impl IntoIterator<Item = io::Result<fs::DirEntry>>,
+    ) -> io::Result<Vec<Entry>> {
         let mut entries = Vec::new();
-        for dirent in fs::read_dir(folder).map_err(refusal)? {
-            let dirent = dirent.map_err(refusal)?;
-            let mut name = name_bytes(&dirent.file_name());
+        for item in items {
+            let item = item?;
+            let mut name = name_bytes(&item.file_name());
             name.truncate(MAX_NAME);
-            entries.push(self.entry(&dirent.path(), name)?);
+            match self.entry(&item.path(), name) {
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                entry => entries.push(entry?),
+            }
         }
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(entries)
@@ -197,7 +210,7 @@ impl Base {
     /// What 410 File/Folder Info says about `item`.
     pub fn info(&self, item: &Path) -> Result<Entry, Refusal> {
         let name = item.file_name().map(name_bytes).unwrap_or_default();
-        let mut entry = self.entry(item, name)?;
+        let mut entry = self.entry(item, name).map_err(refusal)?;
         if entry.attributes & (ATTR_FOLDER | ATTR_ALIAS_FOLDER) != 0 {
             let count = fs::read_dir(self.followed(item))
                 .map(|items| items.count())
@@ -211,8 +224,8 @@ impl Base {
     ///
     /// An alias reports its original, unless the original is missing or
     /// outside the base folder.
-    fn entry(&self, item: &Path, name: Vec<u8>) -> Result<Entry, Refusal> {
-        let own = item.symlink_metadata().map_err(refusal)?;
+    fn entry(&self, item: &Path, name: Vec<u8>) -> io::Result<Entry> {
+        let own = item.symlink_metadata()?;
         let (attributes, meta) = if own.file_type().is_symlink() {
             match self.original(item) {
                 Some(meta) if meta.is_dir() => (ATTR_ALIAS | ATTR_ALIAS_FOLDER, meta),
@@ -526,6 +539,23 @@ fn create_private_dir_all(folder: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::TempDir;
+
+    #[test]
+    fn a_listing_leaves_out_an_item_that_is_gone() {
+        let root = TempDir::new("files-gone");
+        for name in ["a", "b"] {
+            fs::write(root.0.join(name), name).unwrap();
+        }
+        let base = Base {
+            root: root.0.clone(),
+        };
+        let items: Vec<_> = fs::read_dir(&root.0).unwrap().collect();
+        fs::remove_file(root.0.join("a")).unwrap();
+        let entries = base.entries(items).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, b"b");
+    }
 
     #[test]
     fn kinds_come_from_up_to_3_bytes_of_extension() {
