@@ -178,6 +178,20 @@ async fn groups_can_be_made_changed_and_deleted() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_new_group_never_gets_the_id_of_the_first_one() {
+    let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
+    let mut boss = login(addr, b"admin", ADMIN_PASSWORD).await;
+    let general = NewsgroupId(GENERAL_NEWS).encode();
+    boss.request(MessageType::DELETE_NEWSGROUP, &general)
+        .await
+        .unwrap();
+    create(&mut boss, &group(b"new", u32::MAX, u32::MAX, 50))
+        .await
+        .unwrap();
+    assert_eq!(boss.newsgroups().await.unwrap()[0].group_id, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn classes_decide_who_reads_and_posts() {
     let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
     let (mut boss, mut member) = admin_and_member(addr).await;
@@ -287,6 +301,7 @@ async fn users_delete_only_their_own_last_message() {
 struct Archive {
     inner: InMemoryNewsProvider,
     taken: Mutex<Vec<NewsMessage>>,
+    broken: AtomicBool,
 }
 
 #[async_trait]
@@ -309,6 +324,9 @@ impl NewsProvider for Archive {
     }
 
     async fn archive(&self, _: &Newsgroup, messages: Vec<NewsMessage>) -> Result<(), StoreError> {
+        if self.broken.load(Ordering::Relaxed) {
+            return Err(StoreError::failed("disk full"));
+        }
         self.taken.lock().unwrap().extend(messages);
         Ok(())
     }
@@ -348,6 +366,36 @@ async fn a_full_group_archives_its_oldest_messages() {
     assert_eq!(
         left.iter().map(|m| m.message_id).collect::<Vec<_>>(),
         [5, 6]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_archive_keeps_the_messages() {
+    let archive = Arc::new(Archive::default());
+    archive.broken.store(true, Ordering::Relaxed);
+    let providers = Providers {
+        news: archive.clone(),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    };
+    let addr = start(providers).await;
+    let mut boss = login(addr, b"admin", ADMIN_PASSWORD).await;
+    for _ in 0..6 {
+        boss.post_news(GENERAL_NEWS, b"s", &[b'x'; 0x3f5])
+            .await
+            .unwrap();
+    }
+    let left = boss.news(GENERAL_NEWS).await.unwrap().messages;
+    let ids: Vec<u32> = left.iter().map(|m| m.message_id).collect();
+    assert_eq!(ids, [1, 2, 3, 4, 5, 6]);
+    let saved = archive.inner.groups().unwrap();
+    assert_eq!(saved[0].messages.len(), 6, "the post is saved too");
+
+    archive.broken.store(false, Ordering::Relaxed);
+    boss.post_news(GENERAL_NEWS, b"s", b"x").await.unwrap();
+    assert_eq!(
+        archive.taken.lock().unwrap().len(),
+        4,
+        "the next post archives them"
     );
 }
 

@@ -24,7 +24,19 @@ connection closes.
 kdx-server caps the notifications queued for each connection at 0x800000
 bytes of payload, the View Display limit. A notification that would go over
 the cap ends the connection at once, without waiting for what is queued.
-Replies to the client's own requests are not queued, so they do not count.
+Replies to the client's own requests do not count.
+
+### Closing a connection whose client does not read
+
+When Server 1.620 closes a connection that still has data to send, it waits
+until the client has read it all, with no time limit.
+<!-- [S `FUN_0804c42c`, `FUN_08097cd8`] -->
+Thus a client that does not read stays in the user list.
+<!-- [I] -->
+
+kdx-server waits for 5 seconds, and then closes the connection and drops what
+is left. This holds for a client that the server disconnects, for its transfer
+connections, and for a shutdown.
 
 ### News archive
 

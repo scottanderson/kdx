@@ -109,7 +109,7 @@ where
                 }
             }
             out = conn.rx.recv() => match out {
-                Some(Outgoing::Message(..)) => {}
+                Some(Outgoing::Message(..) | Outgoing::Reply(..)) => {}
                 Some(Outgoing::Close) | None => return Ok(()),
             },
         }
@@ -185,7 +185,7 @@ where
             _ => None,
         };
         let (kind, payload) = match handled {
-            None | Some(Ok(Reply::None)) => {
+            None | Some(Ok(Reply::None | Reply::Queued)) => {
                 self.ctx.flush_records();
                 return Ok(());
             }
@@ -452,7 +452,7 @@ where
             let frame = tokio::select! {
                 frame = self.stream.next() => frame,
                 out = self.rx.recv() => match out {
-                    Some(Outgoing::Message(..)) => continue,
+                    Some(Outgoing::Message(..) | Outgoing::Reply(..)) => continue,
                     Some(Outgoing::Close) | None => return Err(Stop::Closed),
                 },
             };
@@ -477,7 +477,7 @@ where
             let frame = tokio::select! {
                 frame = self.stream.next() => frame,
                 out = self.rx.recv() => match out {
-                    Some(Outgoing::Message(..)) => continue,
+                    Some(Outgoing::Message(..) | Outgoing::Reply(..)) => continue,
                     Some(Outgoing::Close) | None => return Err(Stop::Closed),
                 },
             };
