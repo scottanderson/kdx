@@ -2,6 +2,7 @@
 //!
 //! The dispatcher checks each request's privilege before these handlers run.
 
+use bytes::Bytes;
 use kdx_proto::msg::chat::{
     ChatDeleted, ChatId, ChatInvitation, ChatInvite, ChatListEntry, ChatRecord, ChatText,
     ChatTopicChanged, ChatUserChange, ChatWindowInfo, DccAddress, JoinChat, SetChatTopic,
@@ -109,19 +110,21 @@ pub(super) fn create_private(ctx: &Ctx<'_>) -> Handled {
         members: vec![ctx.user_id],
         ..Room::default()
     });
-    drop(inner);
-    ctx.record(MessageType::CREATE_PRIVATE_CHAT, &name);
     let info = ChatWindowInfo {
         chat_id,
         key,
         members: vec![ctx.user_id],
-        name,
+        name: name.clone(),
         ..ChatWindowInfo::default()
     };
-    Ok(Reply::Message(
+    inner.reply(
+        ctx.user_id,
         MessageType::CREATE_PRIVATE_CHAT_REPLY,
         info.encode()?,
-    ))
+    );
+    drop(inner);
+    ctx.record(MessageType::CREATE_PRIVATE_CHAT, &name);
+    Ok(Reply::Queued)
 }
 
 /// 201 Delete Chat.
@@ -154,35 +157,30 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 pub(super) fn join(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     let request = JoinChat::decode(payload).map_err(invalid)?;
-    let room = {
-        let mut inner = ctx.state.lock();
-        let room = inner
-            .room_mut(request.chat_id)
-            .ok_or(Refusal(code::NOT_FOUND))?;
-        let admitted = request.key == room.record.key && user.in_classes(room.record.join_classes);
-        if !user.can(Privilege::Override) && !admitted {
-            return Err(Refusal(code::ACCESS_DENIED));
-        }
-        if room.members.contains(&ctx.user_id) {
-            return Err(Refusal(code::EXISTS));
-        }
-        room.members.push(ctx.user_id);
-        room.clone()
-    };
-    let others: Vec<u32> = room
-        .members
-        .iter()
-        .copied()
-        .filter(|&m| m != ctx.user_id)
-        .collect();
+    let mut inner = ctx.state.lock();
+    let room = inner
+        .room_mut(request.chat_id)
+        .ok_or(Refusal(code::NOT_FOUND))?;
+    let admitted = request.key == room.record.key && user.in_classes(room.record.join_classes);
+    if !user.can(Privilege::Override) && !admitted {
+        return Err(Refusal(code::ACCESS_DENIED));
+    }
+    if room.members.contains(&ctx.user_id) {
+        return Err(Refusal(code::EXISTS));
+    }
+    let others = room.members.clone();
+    room.members.push(ctx.user_id);
+    let room = room.clone();
     let notice = ChatUserChange {
         chat_id: request.chat_id,
         user_id: ctx.user_id,
         ..ChatUserChange::default()
     };
-    ctx.state
-        .send_each(&others, MessageType::CHAT_USER_JOINED, &notice.encode());
-    ctx.record(MessageType::JOIN_CHAT, &room.record.name);
+    let notice = Bytes::copy_from_slice(&notice.encode());
+    for other in others {
+        inner.notify(other, MessageType::CHAT_USER_JOINED, notice.clone());
+    }
+    let name = room.record.name.clone();
     let info = ChatWindowInfo {
         time: room.time,
         chat_id: room.record.chat_id,
@@ -196,10 +194,10 @@ pub(super) fn join(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         irc_channel: room.record.irc_channel,
         ..ChatWindowInfo::default()
     };
-    Ok(Reply::Message(
-        MessageType::CHAT_WINDOW_INFO,
-        info.encode()?,
-    ))
+    inner.reply(ctx.user_id, MessageType::CHAT_WINDOW_INFO, info.encode()?);
+    drop(inner);
+    ctx.record(MessageType::JOIN_CHAT, &name);
+    Ok(Reply::Queued)
 }
 
 /// 204 Leave Chat; a request the server cannot act on gets no answer.
@@ -481,4 +479,66 @@ pub(super) fn dcc_addresses(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         MessageType::CHAT_DCC_ADDRESSES,
         DccAddress::encode_list(&addresses)?,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::SocketAddr;
+
+    use kdx_proto::msg::user::UserDeparted;
+
+    use super::*;
+    use crate::queue::Outgoing;
+    use crate::testing;
+
+    #[test]
+    fn a_member_list_has_no_user_whose_departure_came_first() {
+        let server = testing::server();
+        let state = server.state();
+        // Each user comes from their own address, so that no limit refuses them.
+        let address = |n: u16| {
+            let [high, low] = n.to_be_bytes();
+            SocketAddr::from(([10, 0, high, low], 5))
+        };
+        let log_in = |n| {
+            let (user_id, rx, ..) = state.connect(address(n)).unwrap();
+            let mut user = state.user(user_id).unwrap();
+            user.privileges.insert(Privilege::Override);
+            state.log_in(user);
+            (user_id, rx)
+        };
+        let join = JoinChat {
+            chat_id: PUBLIC_CHAT,
+            ..JoinChat::default()
+        };
+        let as_user = |user_id| Ctx::new(state, user_id, address(0));
+        let (reader, mut rx) = log_in(0);
+        std::thread::scope(|s| {
+            let leaving = s.spawn(|| {
+                for n in 1..=500 {
+                    let (user_id, _rx) = log_in(n);
+                    super::join(&as_user(user_id), &join.encode()).unwrap();
+                    state.remove(user_id);
+                }
+            });
+            while !leaving.is_finished() {
+                super::join(&as_user(reader), &join.encode()).unwrap();
+                leave(&as_user(reader), &ChatId(PUBLIC_CHAT).encode());
+            }
+        });
+        let mut departed = Vec::new();
+        while let Ok(out) = rx.try_recv() {
+            match out {
+                Outgoing::Message(MessageType::USER_DEPARTED, payload) => {
+                    departed.push(UserDeparted::decode(&payload).unwrap().user_id);
+                }
+                Outgoing::Reply(_, payload) => {
+                    let room = ChatWindowInfo::decode(&payload).unwrap();
+                    assert!(room.members.iter().all(|m| !departed.contains(m)));
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(departed.len(), 500);
+    }
 }

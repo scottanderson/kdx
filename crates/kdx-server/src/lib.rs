@@ -14,6 +14,7 @@
 mod accept;
 pub mod account;
 pub mod chat;
+mod closing;
 mod config;
 pub mod defaults;
 pub mod error;
@@ -31,6 +32,8 @@ mod server;
 mod session;
 pub mod settings;
 mod state;
+#[cfg(test)]
+mod testing;
 mod text;
 pub mod time;
 

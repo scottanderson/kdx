@@ -1,6 +1,7 @@
 //! Error codes of 1 Status, and the errors of providers and of a server that cannot start.
 
 use std::error::Error;
+use std::fmt;
 use std::sync::Arc;
 
 use crate::config::ConfigError;
@@ -112,6 +113,21 @@ pub enum StartError {
     Store(#[from] StoreError),
 }
 
+/// Prints an error with every error below it, for the log.
+pub(crate) struct Causes<'a>(pub &'a dyn Error);
+
+impl fmt::Display for Causes<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)?;
+        let mut source = self.0.source();
+        while let Some(err) = source {
+            write!(f, ": {err}")?;
+            source = err.source();
+        }
+        Ok(())
+    }
+}
+
 /// A request that the server refuses with 1 Status and this error code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Refusal(pub u32);
@@ -119,7 +135,7 @@ pub(crate) struct Refusal(pub u32);
 impl From<StoreError> for Refusal {
     fn from(err: StoreError) -> Self {
         if let StoreError::Failed(cause) = &err {
-            tracing::warn!("provider failed: {cause}");
+            tracing::warn!("provider failed: {}", Causes(cause));
         }
         Self(err.code())
     }
@@ -146,6 +162,7 @@ mod tests {
         let io = std::io::Error::other("disk full");
         let err = StoreError::failed(io);
         assert_eq!(err.source().unwrap().to_string(), "disk full");
+        assert_eq!(Causes(&err).to_string(), "storage failed: disk full");
         assert_eq!(err.code(), code::UNKNOWN);
         assert_eq!(err, err.clone());
         assert_ne!(err, StoreError::failed("disk full"));

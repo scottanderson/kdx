@@ -23,6 +23,8 @@ The server forwards it to the target as [301 Incoming Private
 Message](#m301), and cuts the payload to 0x4000 bytes. The sender gets no
 reply. A payload shorter than 0x11 bytes gets [1 Status](status.md#m1)
 0x10002, and an unknown user ID gets 0x1000c. <!-- [S `FUN_0804d2d0`] -->
+The ID of a connection that has not finished its handshake gets 0x10003.
+<!-- [S `FUN_080863b4`] -->
 
 ## <a id="m301"></a>301 Incoming Private Message
 Initiator: Server. Forwarded from [300 Send Private Message](#m300).
