@@ -85,7 +85,7 @@ where
         sink,
         stream,
         rx,
-        txids: session::random_txids(),
+        txids: session::random_txids()?,
         waiting: VecDeque::new(),
     };
     loop {

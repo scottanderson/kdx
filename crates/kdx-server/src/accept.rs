@@ -7,6 +7,8 @@ use kdx_proto::{AccountKey, ChallengeTable};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::codec::Framed;
 
+use crate::random::random;
+
 /// How a server answers a connecting client.
 ///
 /// ```no_run
@@ -56,6 +58,9 @@ pub enum AcceptError {
     /// The stream or the codec failed.
     #[error(transparent)]
     Codec(#[from] kdx_codec::Error),
+    /// The system gave no random bytes for the server's hello.
+    #[error("no random bytes for the hello")]
+    Random(#[source] std::io::Error),
     /// The client closed the connection.
     #[error("closed during the handshake")]
     Closed,
@@ -115,11 +120,12 @@ impl<'a> Acceptor<'a> {
             sub_protocol: self.sub_protocol,
             version: VERSION,
             sub_version: self.sub_version,
-            challenge: u16::from_be_bytes(random()) % self.table.offsets(),
-            nonce: random(),
+            challenge: u16::from_be_bytes(random().map_err(AcceptError::Random)?)
+                % self.table.offsets(),
+            nonce: random().map_err(AcceptError::Random)?,
             name: Vec::new(),
         };
-        let key = u32::from_be_bytes(random());
+        let key = u32::from_be_bytes(random().map_err(AcceptError::Random)?);
         framed
             .send(Handshake::Hello {
                 hello: ours.clone(),
@@ -210,10 +216,4 @@ where
         None | Some(Err(kdx_codec::Error::Truncated)) => Err(AcceptError::Closed),
         Some(Err(err)) => Err(err.into()),
     }
-}
-
-fn random<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).expect("system random source");
-    bytes
 }
