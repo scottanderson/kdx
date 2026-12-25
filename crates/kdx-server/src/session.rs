@@ -20,7 +20,7 @@ use tokio::time::timeout;
 use tokio_util::codec::Framed;
 
 use crate::account::{account_color, account_with_class, effective_privileges};
-use crate::error::StoreError;
+use crate::error::{Causes, StoreError};
 use crate::event::ServerEvent;
 use crate::handlers::{self, Ctx, Reply};
 use crate::state::{Outgoing, SharedState, User};
@@ -104,7 +104,7 @@ where
     let target = match refuse(&client) {
         Some(status) => Err(status),
         None => Ok(target(ctx, &name).await.unwrap_or_else(|err| {
-            tracing::warn!("{peer}: can't read the account: {err}");
+            tracing::warn!("{peer}: can't read the account: {}", Causes(&err));
             None
         })),
     };
@@ -194,7 +194,11 @@ async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
         .update(&account.login, stamped)
         .await
     {
-        tracing::warn!("{}: can't record the login time: {err}", ctx.peer);
+        tracing::warn!(
+            "{}: can't record the login time: {}",
+            ctx.peer,
+            Causes(&err)
+        );
     }
     let Some(before) = ctx.state.user(ctx.user_id) else {
         return;
