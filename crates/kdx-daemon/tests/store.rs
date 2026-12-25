@@ -199,3 +199,27 @@ fn a_server_does_not_start_with_settings_it_cannot_read() {
     ));
     assert_eq!(std::fs::read(&path).unwrap(), b"not records");
 }
+
+#[test]
+fn a_file_that_lost_its_records_is_refused() {
+    let header = b"KDXD\0\0\0\x01";
+    let dir = tempfile::tempdir().unwrap();
+    let providers = kdx_daemon::open(dir.path(), Some(b"pw")).unwrap();
+    let path = dir.path().join("settings.kdxd");
+    std::fs::write(&path, header).unwrap();
+    let Err(StoreError::Failed(cause)) = providers.settings.load(ServerConfig::default()) else {
+        panic!("the settings load");
+    };
+    assert!(matches!(
+        cause.downcast_ref(),
+        Some(kdx_daemon::Error::Truncated(found)) if *found == path
+    ));
+
+    let path = dir.path().join("accounts.kdxd");
+    std::fs::write(&path, header).unwrap();
+    match kdx_daemon::open(dir.path(), Some(b"pw")) {
+        Err(kdx_daemon::Error::Truncated(found)) => assert_eq!(found, path),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), header);
+}

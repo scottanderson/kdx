@@ -185,6 +185,9 @@ impl FileAccounts {
                 }
             }
         }
+        if accounts.is_empty() && classes.is_empty() {
+            return Err(Error::Truncated(path.to_path_buf()));
+        }
         Ok(Some(Self::new(path, accounts, classes)))
     }
 
@@ -571,14 +574,14 @@ fn settings_records(config: &ServerConfig) -> Result<Vec<Record>, EncodeError> {
 #[async_trait]
 impl SettingsProvider for FileSettings {
     fn load(&self, mut config: ServerConfig) -> Result<ServerConfig, StoreError> {
-        let records = read_records(&self.path).map_err(StoreError::failed)?;
-        let blobs = each(
-            &self.path,
-            records.unwrap_or_default(),
-            b'S',
-            ServerSettings::decode,
-        )
-        .map_err(StoreError::failed)?;
+        let Some(records) = read_records(&self.path).map_err(StoreError::failed)? else {
+            return Ok(config);
+        };
+        let blobs =
+            each(&self.path, records, b'S', ServerSettings::decode).map_err(StoreError::failed)?;
+        if blobs.is_empty() {
+            return Err(StoreError::failed(Error::Truncated(self.path.clone())));
+        }
         for blob in &blobs {
             config.apply(blob);
         }

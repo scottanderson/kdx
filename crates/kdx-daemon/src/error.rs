@@ -31,8 +31,8 @@ pub enum Error {
         /// Its format version.
         found: u32,
     },
-    /// The file ends inside its header or a record.
-    #[error("{}: truncated record", .0.display())]
+    /// The file ends inside its header or a record, or before a record that it must hold.
+    #[error("{} ends too early", .0.display())]
     Truncated(PathBuf),
     /// The file holds a record with a tag that does not belong there.
     #[error("{}: unexpected record {tag:#x}", path.display())]
