@@ -1,6 +1,6 @@
 //! The challenge tables for the workspace's tests.
 //!
-//! The stories are Haxial's text, so they are not in the repository. [`table`]
+//! The stories are Haxial's text, so they are not in the repository. [`table()`]
 //! reads one from an environment variable (base64, which CI sets from a secret
 //! of the same name), the lab binaries in `vendor/haxial/`, or the `kdx table
 //! fetch` cache, and panics without all three.
