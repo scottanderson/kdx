@@ -265,8 +265,9 @@ impl TrackerStats {
 /// The `%KDXTSTG` settings of 711 TrackerServ Settings Info and 712 Set TrackerServ Settings.
 ///
 /// Sections are kept as raw bytes, so a decoded blob encodes to the same bytes. The typed
-/// accessors read a section only where the tracker would.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// accessors read a section only where the tracker would. `Debug` shows only the size of each
+/// section, since the trackers and admin sections hold keys.
+#[derive(Clone, PartialEq, Eq)]
 pub struct TrackerSettings {
     /// Version; 1 from Tracker 1.110 and Client 1.620 beta 5.
     pub version: u16,
@@ -276,6 +277,18 @@ pub struct TrackerSettings {
     pub present: [u8; Self::SECTIONS],
     /// Each section's bytes, or `None` for offset and size 0.
     pub sections: [Option<Vec<u8>>; Self::SECTIONS],
+}
+
+impl std::fmt::Debug for TrackerSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let sizes = self.sections.each_ref().map(|s| s.as_ref().map(Vec::len));
+        f.debug_struct("TrackerSettings")
+            .field("version", &self.version)
+            .field("ignored", &self.ignored)
+            .field("present", &self.present)
+            .field("section_sizes", &sizes)
+            .finish()
+    }
 }
 
 impl Default for TrackerSettings {
@@ -707,6 +720,11 @@ mod tests {
             ..AdminSettings::default()
         };
         settings.set_section(TrackerSettings::ADMIN, admin.encode().unwrap());
+
+        let section = settings.section(TrackerSettings::ADMIN).unwrap();
+        let key = format!("{:?}", &section[0x08..0x28]);
+        let shown = format!("{settings:?}");
+        assert!(!shown.contains(key.trim_matches(['[', ']'])), "{shown}");
 
         let wire = settings.encode();
         assert_eq!(wire.len(), 0x78 + 0x50 + 0x9c);
