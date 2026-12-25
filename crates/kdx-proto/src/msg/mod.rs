@@ -4,6 +4,10 @@
 //! session [`Header`](crate::session::Header). Layouts are documented in
 //! `docs/protocol/messages/README.md`.
 //!
+//! `decode` reads a whole payload and gives the value. Where the type also occurs
+//! inside other data, `decode_prefix` reads it from the start of the bytes and
+//! also gives its length. `decode_list` reads a payload that is a list.
+//!
 //! Set the fields you need and fill the rest from the default:
 //!
 //! ```

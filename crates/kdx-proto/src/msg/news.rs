@@ -211,8 +211,13 @@ impl NewsMessage {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x20;
 
-    /// Decodes one message with its padding to 4 and returns it with its length.
-    pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
+    /// Decodes the payload of 610 News Message.
+    pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
+        Ok(Self::decode_prefix(buf)?.0)
+    }
+
+    /// Decodes the message at the start of `buf` and returns it with its padded length.
+    pub fn decode_prefix(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         let time = r.u64()?;
@@ -315,7 +320,7 @@ impl NewsMessages {
         let mut rest = r.at(Self::HEADER_LEN).rest();
         let mut messages = Vec::with_capacity(count.min(buf.len()));
         for _ in 0..count {
-            let (message, len) = NewsMessage::decode(rest)?;
+            let (message, len) = NewsMessage::decode_prefix(rest)?;
             messages.push(message);
             rest = rest.get(len..).unwrap_or_default();
         }

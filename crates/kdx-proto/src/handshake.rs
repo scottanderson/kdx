@@ -99,8 +99,8 @@ impl Hello {
         Ok(len)
     }
 
-    /// Decodes a hello, returning it and the number of bytes used.
-    pub fn decode(buf: &[u8]) -> Result<(Self, usize), HandshakeError> {
+    /// Decodes the hello at the start of `buf` and returns it with its length.
+    pub fn decode_prefix(buf: &[u8]) -> Result<(Self, usize), HandshakeError> {
         let len = Self::peek_len(buf)?;
         let mut wire = buf
             .get(..len)
@@ -110,6 +110,12 @@ impl Hello {
         let hello =
             Self::read(&mut Reader::new(&wire)).map_err(|_| HandshakeError::Incomplete(len))?;
         Ok((hello, len))
+    }
+
+    /// The earlier name of [`Self::decode_prefix`].
+    #[deprecated(note = "use `decode_prefix`")]
+    pub fn decode(buf: &[u8]) -> Result<(Self, usize), HandshakeError> {
+        Self::decode_prefix(buf)
     }
 
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
@@ -370,9 +376,9 @@ mod tests {
     fn hello_round_trip() {
         let wire = hello().encode(0xdead_beef).unwrap();
         assert_eq!(wire.len(), 44);
-        assert_eq!(Hello::decode(&wire), Ok((hello(), 44)));
+        assert_eq!(Hello::decode_prefix(&wire), Ok((hello(), 44)));
         assert_eq!(
-            Hello::decode(&wire[..40]),
+            Hello::decode_prefix(&wire[..40]),
             Err(HandshakeError::Incomplete(44))
         );
     }
@@ -382,7 +388,7 @@ mod tests {
         let mut bad = hello();
         bad.version = 2;
         let wire = bad.encode(7).unwrap();
-        assert_eq!(Hello::decode(&wire), Err(HandshakeError::TooNew(2)));
+        assert_eq!(Hello::decode_prefix(&wire), Err(HandshakeError::TooNew(2)));
     }
 
     #[test]

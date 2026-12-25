@@ -22,7 +22,7 @@ const MARKER_LEN: usize = 0x17;
 ///
 /// A payload that does not decode, or whose icon is too long, is ignored.
 pub(super) fn set_identity(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
-    let Ok((sent, _)) = UserRecord::decode(payload) else {
+    let Ok(sent) = UserRecord::decode(payload) else {
         return Ok(Reply::None);
     };
     if sent.icon.len() > UserRecord::MAX_ICON_LEN {

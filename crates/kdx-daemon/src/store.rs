@@ -467,7 +467,7 @@ fn decode_news(path: &Path, records: Vec<Record>) -> Result<Vec<Newsgroup>, Erro
         match (tag, groups.last_mut()) {
             (b'G', _) => groups.push(decode_group(&bytes).map_err(Error::decode(path))?),
             (b'M', Some(group)) => {
-                let (mut message, _) = NewsMessage::decode(&bytes).map_err(Error::decode(path))?;
+                let mut message = NewsMessage::decode(&bytes).map_err(Error::decode(path))?;
                 message.padding.clear();
                 group.messages.push(message);
             }

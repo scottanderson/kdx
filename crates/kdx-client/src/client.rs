@@ -255,7 +255,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         let reply = self
             .request(MessageType::GET_NEWS_MESSAGE, &request)
             .await?;
-        Ok(NewsMessage::decode(&reply)?.0)
+        Ok(NewsMessage::decode(&reply)?)
     }
 
     /// 611 Post News Message.

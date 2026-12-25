@@ -81,7 +81,7 @@ where
 {
     let (header, payload) = recv(session).await;
     assert_eq!(header.kind, MessageType::SET_IDENTITY);
-    let (me, _) = UserRecord::decode(&payload).unwrap();
+    let me = UserRecord::decode(&payload).unwrap();
     // An event before the replies must wait in the queue.
     send(session, 1, MessageType::RECEIVE_CHAT_TEXT, false, vec![1]).await;
     let users = UserRecord::encode_list(&[UserRecord {

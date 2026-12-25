@@ -348,11 +348,11 @@ impl ServerSettings {
             }
         };
         let main = MainSettings::decode(sections[Self::MAIN])?;
-        let trackers = records(sections[Self::TRACKERS], TrackerEntry::decode)?;
+        let trackers = records(sections[Self::TRACKERS], TrackerEntry::decode_prefix)?;
         if usize::from(tracker_count) != trackers.len().min(255) {
             layout.tracker_count_raw = Some(tracker_count);
         }
-        let allow_deny = records(sections[Self::ALLOW_DENY], AddressRule::decode)?;
+        let allow_deny = records(sections[Self::ALLOW_DENY], AddressRule::decode_prefix)?;
         let greeting = match sections[Self::GREETING] {
             [] => None,
             bytes => Some(ServerGreeting::decode(bytes)?),
@@ -361,7 +361,7 @@ impl ServerSettings {
             [] => None,
             bytes => Some(bytes.to_vec()),
         };
-        let chats = records(sections[Self::CHATS], ChatRecord::decode_with_len)?;
+        let chats = records(sections[Self::CHATS], ChatRecord::decode_prefix)?;
         let mut other: [Vec<u8>; Self::SECTIONS] = Default::default();
         for (i, (slot, section)) in other.iter_mut().zip(sections).enumerate() {
             if Self::OTHER.contains(&i) {
@@ -900,8 +900,8 @@ impl TrackerEntry {
         Some(AccountKey::from_bytes(bytes))
     }
 
-    /// Decodes one record at the start of `buf`, returning it and its padded length.
-    pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
+    /// Decodes the record at the start of `buf` and returns it with its padded length.
+    pub fn decode_prefix(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         let ignored_00 = r.array()?;
@@ -925,6 +925,12 @@ impl TrackerEntry {
             padding: record_padding(&mut r),
         };
         Ok((entry, r.pos()))
+    }
+
+    /// The earlier name of [`Self::decode_prefix`].
+    #[deprecated(note = "use `decode_prefix`")]
+    pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
+        Self::decode_prefix(buf)
     }
 
     /// Encodes the record, padded to 4.
@@ -997,8 +1003,8 @@ impl AddressRule {
         self.flags & Self::ALLOW != 0
     }
 
-    /// Decodes one record at the start of `buf`, returning it and its padded length.
-    pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
+    /// Decodes the record at the start of `buf` and returns it with its padded length.
+    pub fn decode_prefix(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         let expires = r.u64()?;
@@ -1019,6 +1025,12 @@ impl AddressRule {
             padding: record_padding(&mut r),
         };
         Ok((rule, r.pos()))
+    }
+
+    /// The earlier name of [`Self::decode_prefix`].
+    #[deprecated(note = "use `decode_prefix`")]
+    pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
+        Self::decode_prefix(buf)
     }
 
     /// Encodes the record, padded to 4.

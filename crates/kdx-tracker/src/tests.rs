@@ -21,7 +21,7 @@ fn fixture(name: &str) -> Vec<u8> {
 fn messages(name: &str, key: &AccountKey) -> Vec<(Header, Vec<u8>)> {
     let stream = fixture(name);
     let cipher = SessionCipher::new(key);
-    let (_, hello_len) = Hello::decode(&stream).unwrap();
+    let (_, hello_len) = Hello::decode_prefix(&stream).unwrap();
     let mut at = hello_len + Proof::LEN;
     let mut out = Vec::new();
     while at < stream.len() {

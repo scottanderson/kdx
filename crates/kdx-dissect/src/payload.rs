@@ -156,12 +156,7 @@ pub fn describe(kind: MessageType, p: &[u8], indent: &str) -> Report {
     type M = MessageType;
     match kind {
         M::STATUS => one!(Status),
-        M::SET_IDENTITY | M::USER_CHANGED | M::USER_JOINED => check(
-            p,
-            indent,
-            UserRecord::decode(p).map(|(record, _)| record),
-            UserRecord::encode,
-        ),
+        M::SET_IDENTITY | M::USER_CHANGED | M::USER_JOINED => one!(UserRecord),
         M::USER_LIST => list!(UserRecord),
         M::USER_DEPARTED => one!(UserDeparted),
         M::SERVER_INFO => one!(ServerInfo),
@@ -220,12 +215,7 @@ pub fn describe(kind: MessageType, p: &[u8], indent: &str) -> Report {
         M::DELETE_NEWSGROUP | M::GET_NEWSGROUP | M::GET_NEWS_MESSAGES => one!(NewsgroupId),
         M::GET_NEWS_MESSAGE | M::DELETE_NEWS_MESSAGE => one!(NewsMessageId),
         M::NEWSGROUP_LIST => list!(NewsgroupEntry),
-        M::NEWS_MESSAGE => check(
-            p,
-            indent,
-            NewsMessage::decode(p).map(|(message, _)| message),
-            NewsMessage::encode,
-        ),
+        M::NEWS_MESSAGE => one!(NewsMessage),
         M::POST_NEWS_MESSAGE => one!(PostNewsMessage),
         M::NEWS_MESSAGE_POSTED | M::NEWS_MESSAGE_DELETED => one!(NewsMessageChange),
         M::NEWS_MESSAGES => one!(NewsMessages),

@@ -618,7 +618,7 @@ fn print_event(kind: MessageType, payload: &[u8]) -> Result<()> {
             println!("private from {}: {}", message.user_id, text(&message.text));
         }
         MessageType::USER_JOINED | MessageType::USER_CHANGED => {
-            let (user, _) = UserRecord::decode(payload)?;
+            let user = UserRecord::decode(payload)?;
             let what = if kind == MessageType::USER_JOINED {
                 "joined"
             } else {

@@ -717,11 +717,11 @@ impl ChatRecord {
 
     /// Decodes the record.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
-        Ok(Self::decode_with_len(buf)?.0)
+        Ok(Self::decode_prefix(buf)?.0)
     }
 
-    /// Decodes the record at the start of `buf`, returning it and its length.
-    pub fn decode_with_len(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
+    /// Decodes the record at the start of `buf` and returns it with its length.
+    pub fn decode_prefix(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         let chat_id = ChatId(r.u32()?);
@@ -752,6 +752,12 @@ impl ChatRecord {
             irc_channel: r.vec(irc_channel)?,
         };
         Ok((record, r.pos()))
+    }
+
+    /// The earlier name of [`Self::decode_prefix`].
+    #[deprecated(note = "use `decode_prefix`")]
+    pub fn decode_with_len(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
+        Self::decode_prefix(buf)
     }
 
     /// Encodes the record.
