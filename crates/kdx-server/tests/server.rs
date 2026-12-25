@@ -205,18 +205,19 @@ async fn a_taken_nick_gets_a_number() {
 async fn a_wrong_password_fails() {
     let (server, addr) = start().await;
     let mut events = server.state().subscribe();
-    assert!(login(addr, b"admin", b"wrong", &me(b"x")).await.is_err());
-    assert!(login(addr, b"nobody", b"", &me(b"x")).await.is_err());
-    let failed = timeout(Duration::from_secs(5), async {
-        loop {
-            if let ServerEvent::LoginFailed { login, .. } = events.recv().await.unwrap() {
-                return login;
+    for (name, password) in [(&b"admin"[..], &b"wrong"[..]), (b"nobody", b"")] {
+        assert!(login(addr, name, password, &me(b"x")).await.is_err());
+        let failed = timeout(Duration::from_secs(5), async {
+            loop {
+                if let ServerEvent::LoginFailed { login, .. } = events.recv().await.unwrap() {
+                    return login;
+                }
             }
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(failed, b"admin");
+        })
+        .await
+        .unwrap();
+        assert_eq!(failed, name);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
