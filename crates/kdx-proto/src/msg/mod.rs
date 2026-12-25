@@ -46,6 +46,9 @@ pub enum DecodeError {
     /// A field holds a value the layout doesn't allow.
     #[error("invalid {0}")]
     Invalid(&'static str),
+    /// [`Decoded::decode`] could not encode the decoded value again.
+    #[error("the decoded value does not encode again")]
+    Unencodable(#[source] EncodeError),
 }
 
 /// Errors from encoding a payload.
@@ -55,6 +58,9 @@ pub enum EncodeError {
     /// A string or list is longer than its length field can hold.
     #[error("{0} too long")]
     TooLong(&'static str),
+    /// A field holds a value the layout doesn't allow.
+    #[error("invalid {0}")]
+    Invalid(&'static str),
 }
 
 /// A decoded value with the bytes that followed it on the wire.
@@ -73,14 +79,15 @@ impl<T> Decoded<T> {
     /// Decodes `wire`, then keeps what `encode` does not reproduce as `rest`.
     ///
     /// Fails if `wire` does not start with the value's encoding, which means
-    /// the codec is not lossless for it.
+    /// the codec is not lossless for it, or with [`DecodeError::Unencodable`]
+    /// if the value has no encoding.
     pub fn decode(
         wire: &[u8],
         decode: impl FnOnce(&[u8]) -> Result<T, DecodeError>,
         encode: impl FnOnce(&T) -> Result<Vec<u8>, EncodeError>,
     ) -> Result<Self, DecodeError> {
         let value = decode(wire)?;
-        let own = encode(&value).map_err(|_| DecodeError::Invalid("value"))?;
+        let own = encode(&value).map_err(DecodeError::Unencodable)?;
         let rest = wire
             .strip_prefix(own.as_slice())
             .ok_or(DecodeError::Invalid(
@@ -100,5 +107,17 @@ impl<T> Decoded<T> {
         let mut out = encode(&self.value)?;
         out.extend_from_slice(&self.rest);
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decoded_keeps_the_encode_error() {
+        let err = EncodeError::TooLong("nick");
+        let decoded = Decoded::decode(&[1], |_| Ok(()), |()| Err(err.clone()));
+        assert_eq!(decoded, Err(DecodeError::Unencodable(err)));
     }
 }
