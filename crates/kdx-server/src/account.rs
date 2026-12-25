@@ -53,7 +53,9 @@ const BIT_2: Privileges = Privileges::decode((1u128 << 127 >> 2).to_be_bytes());
 ///
 /// The class gives the bits outside the account's mask, and the account
 /// gives the bits inside it; with no class, the account gives them all.
-/// Override then grants every bit except bit 2 and [`OVERRIDE_KEEPS`].
+/// Override then grants every bit except bit 2 and the ones a user keeps:
+/// Color Overrides Class, See All Volumes, Has Custom Base Folder, See All
+/// Bases, Ignore Speed Limits, Join Chat On Connect, and Don't Show Greeting.
 pub fn effective_privileges(class: Option<&AccountClass>, account: &Account) -> Privileges {
     let bits = match class {
         Some(class) => {
