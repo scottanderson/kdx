@@ -6,9 +6,9 @@ use crate::wire::{pad4, widen, Reader, Writer};
 
 /// A color: a transparency byte (0 opaque, 0xff invisible), then red, green, and blue.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Color(pub u32);
+pub struct GConsoleColor(pub u32);
 
-impl Color {
+impl GConsoleColor {
     /// Red, green, and blue.
     pub const fn rgb(self) -> [u8; 3] {
         let [_, r, g, b] = self.0.to_be_bytes();
@@ -21,7 +21,7 @@ impl Color {
     }
 }
 
-impl std::fmt::Display for Color {
+impl std::fmt::Display for GConsoleColor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let [r, g, b] = self.rgb();
         write!(f, "#{r:02x}{g:02x}{b:02x}")?;
@@ -30,6 +30,17 @@ impl std::fmt::Display for Color {
             t => write!(f, "/{t:02x}"),
         }
     }
+}
+
+/// The earlier name of [`GConsoleColor`].
+#[deprecated(note = "use `GConsoleColor`")]
+pub type Color = GConsoleColor;
+
+/// The constructor of [`GConsoleColor`] under its earlier name, which a type alias does not carry.
+#[deprecated(note = "use `GConsoleColor`")]
+#[allow(non_snake_case)]
+pub const fn Color(color: u32) -> GConsoleColor {
+    GConsoleColor(color)
 }
 
 /// A point in an object.
@@ -70,8 +81,8 @@ fn read_rect(r: &mut Reader<'_>) -> Result<Rect, DecodeError> {
     })
 }
 
-fn read_color(r: &mut Reader<'_>) -> Result<Color, DecodeError> {
-    r.u32().map(Color)
+fn read_color(r: &mut Reader<'_>) -> Result<GConsoleColor, DecodeError> {
+    r.u32().map(GConsoleColor)
 }
 
 fn put_point(w: &mut Writer, p: Point) -> &mut Writer {
@@ -91,7 +102,7 @@ pub struct OpenWindow {
     /// Height, 0x10..=0x1000.
     pub height: u16,
     /// The window's color.
-    pub color: Color,
+    pub color: GConsoleColor,
     /// Bytes 0x08..0x18, which the client doesn't read.
     pub rest: [u8; 0x10],
 }
@@ -107,7 +118,7 @@ impl OpenWindow {
         Ok(Self {
             width: r.u16()?,
             height: r.u16()?,
-            color: Color(r.u32()?),
+            color: GConsoleColor(r.u32()?),
             rest: r.array()?,
         })
     }
@@ -168,7 +179,7 @@ pub enum DrawRecord {
         /// Rectangle.
         rect: Rect,
         /// Color.
-        color: Color,
+        color: GConsoleColor,
     },
     /// Kind 101: fills a rectangle with a gradient from `from` on the left to `to` on the right.
     Gradient {
@@ -179,9 +190,9 @@ pub enum DrawRecord {
         /// Rectangle.
         rect: Rect,
         /// Color at the left.
-        from: Color,
+        from: GConsoleColor,
         /// Color at the right.
-        to: Color,
+        to: GConsoleColor,
     },
     /// Kind 102: draws a rectangle's outline.
     Frame {
@@ -192,7 +203,7 @@ pub enum DrawRecord {
         /// Rectangle.
         rect: Rect,
         /// Color.
-        color: Color,
+        color: GConsoleColor,
     },
     /// Kind 103: sets one pixel.
     Pixel {
@@ -203,7 +214,7 @@ pub enum DrawRecord {
         /// The pixel.
         at: Point,
         /// Color.
-        color: Color,
+        color: GConsoleColor,
     },
     /// Kind 104: draws a line.
     Line {
@@ -218,7 +229,7 @@ pub enum DrawRecord {
         /// End.
         to: Point,
         /// Color.
-        color: Color,
+        color: GConsoleColor,
     },
     /// Kinds 105 and 106: draws text.
     Text {
@@ -242,7 +253,7 @@ pub enum DrawRecord {
         /// Bytes 0x02..0x04.
         value_02: u16,
         /// Color.
-        color: Color,
+        color: GConsoleColor,
         /// Point at 0x08; (0, 0) in the only capture.
         origin: Point,
         /// Corners; at least three.
@@ -257,7 +268,7 @@ pub enum DrawRecord {
         /// Where the fill starts.
         at: Point,
         /// Color.
-        color: Color,
+        color: GConsoleColor,
     },
     /// Kind 109: copies part of an object within itself.
     Copy {
@@ -715,7 +726,7 @@ mod tests {
 
     #[test]
     fn color_display() {
-        assert_eq!(Color(0x0033_6699).to_string(), "#336699");
-        assert_eq!(Color(0xff00_0000).to_string(), "#000000/ff");
+        assert_eq!(GConsoleColor(0x0033_6699).to_string(), "#336699");
+        assert_eq!(GConsoleColor(0xff00_0000).to_string(), "#000000/ff");
     }
 }
