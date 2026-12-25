@@ -19,7 +19,10 @@ const PEER: &str = "192.0.2.1:5";
 
 /// A server with an `admin` without a password.
 pub(crate) fn server() -> Server {
-    let providers = Providers::kdx(b"");
+    server_with(Providers::kdx(b""))
+}
+
+pub(crate) fn server_with(providers: Providers) -> Server {
     Server::new(
         ServerConfig::default(),
         providers,

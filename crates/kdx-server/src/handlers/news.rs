@@ -10,7 +10,7 @@ use kdx_proto::msg::Privilege;
 use kdx_proto::MessageType;
 
 use super::{invalid, Ctx, Handled, Reply};
-use crate::error::{code, Refusal};
+use crate::error::{code, Causes, Refusal};
 use crate::news::Newsgroup;
 use crate::state::User;
 use crate::time;
@@ -259,21 +259,56 @@ fn stored_len(message: &NewsMessage) -> usize {
     message.encode().map_or(0, |m| m.len())
 }
 
-/// Takes the oldest messages out of `group` once its messages reach one and a
-/// half times its archive size: as many as it takes to reach the archive size.
-fn take_archive(group: &mut Newsgroup) -> Vec<NewsMessage> {
+/// How many of the oldest messages of `group` go to the archive.
+///
+/// Once its messages reach one and a half times its archive size, that is as
+/// many as it takes to reach the archive size.
+fn archive_count(group: &Newsgroup) -> usize {
     let limit = usize::from(group.size_limit_kib) * 1024;
     let total: usize = group.messages.iter().map(stored_len).sum();
     if total < limit + limit / 2 {
-        return Vec::new();
+        return 0;
     }
-    let mut taken = 0;
+    let mut count = 0;
     let mut size = 0;
-    while taken < group.messages.len() && size < limit {
-        size += stored_len(&group.messages[taken]);
-        taken += 1;
+    while count < group.messages.len() && size < limit {
+        size += stored_len(&group.messages[count]);
+        count += 1;
     }
-    group.messages.drain(..taken).collect()
+    count
+}
+
+/// Gives the oldest messages of a full group to the provider, and then removes them.
+///
+/// They stay in the group until the provider has them, so none is lost if
+/// the provider fails or the session ends. The lock keeps another post from
+/// archiving them again.
+async fn archive(ctx: &Ctx<'_>, group_id: u32) {
+    let _saving = ctx.state.saving.lock().await;
+    let (rest, oldest) = {
+        let inner = ctx.state.lock();
+        let Some(at) = find(&inner.newsgroups, group_id) else {
+            return;
+        };
+        let count = archive_count(&inner.newsgroups[at]);
+        if count == 0 {
+            return;
+        }
+        let mut rest = inner.newsgroups[at].clone();
+        let oldest: Vec<_> = rest.messages.drain(..count).collect();
+        (rest, oldest)
+    };
+    let news = &ctx.state.providers().news;
+    if let Err(err) = news.archive(&rest, oldest.clone()).await {
+        tracing::warn!("{}: can't archive old news: {}", ctx.peer, Causes(&err));
+        return;
+    }
+    let mut inner = ctx.state.lock();
+    if let Some(at) = find(&inner.newsgroups, group_id) {
+        // A new group may have the ID by now, so the message IDs alone don't say enough.
+        let messages = &mut inner.newsgroups[at].messages;
+        messages.retain(|m| !oldest.contains(m));
+    }
 }
 
 /// 611 Post News Message.
@@ -281,7 +316,7 @@ pub(super) async fn post(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     let sent = PostNewsMessage::decode(payload).map_err(invalid)?;
     let now = time::now();
-    let (change, read_classes, archived) = {
+    let (change, read_classes) = {
         let mut inner = ctx.state.lock();
         let at = find(&inner.newsgroups, sent.group_id).ok_or(Refusal(code::NOT_FOUND))?;
         let group = &mut inner.newsgroups[at];
@@ -305,17 +340,13 @@ pub(super) async fn post(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             message_id: group.last_message_id,
             message_count: count_u32(group.messages.len()),
         };
-        let archived = take_archive(group);
-        let archived = (!archived.is_empty()).then(|| (group.clone(), archived));
-        (change, group.read_classes, archived)
+        (change, group.read_classes)
     };
     ctx.state
         .send_where(MessageType::NEWS_MESSAGE_POSTED, &change.encode(), |u| {
             u.allowed_by_classes(read_classes)
         });
-    if let Some((group, messages)) = archived {
-        ctx.state.providers().news.archive(&group, messages).await?;
-    }
+    archive(ctx, sent.group_id).await;
     save(ctx).await?;
     Ok(Reply::None)
 }
@@ -363,4 +394,150 @@ pub(super) async fn delete_message(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     }
     save(ctx).await?;
     Ok(Reply::None)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use tokio::sync::Notify;
+
+    use super::super::dispatch;
+    use super::*;
+    use crate::error::StoreError;
+    use crate::news::{InMemoryNewsProvider, NewsProvider};
+    use crate::testing::{self, TestClient};
+    use crate::{Providers, Server};
+
+    const GROUP: u32 = 1;
+
+    /// News whose archive waits until the test lets it go on.
+    #[derive(Default)]
+    struct SlowArchive {
+        inner: InMemoryNewsProvider,
+        started: Notify,
+        go: Notify,
+        taken: Mutex<Vec<u32>>,
+    }
+
+    #[async_trait::async_trait]
+    impl NewsProvider for SlowArchive {
+        fn groups(&self) -> Result<Vec<Newsgroup>, StoreError> {
+            self.inner.groups()
+        }
+        async fn save(&self, groups: Vec<Newsgroup>) -> Result<(), StoreError> {
+            self.inner.save(groups).await
+        }
+        async fn archive(
+            &self,
+            _: &Newsgroup,
+            messages: Vec<NewsMessage>,
+        ) -> Result<(), StoreError> {
+            self.started.notify_one();
+            self.go.notified().await;
+            let ids = messages.iter().map(|m| m.message_id);
+            self.taken.lock().unwrap().extend(ids);
+            Ok(())
+        }
+    }
+
+    /// A group with messages 1 to 5 of 1 KiB each, so that one more fills it.
+    fn nearly_full() -> Newsgroup {
+        let message = |message_id| NewsMessage {
+            group_id: GROUP,
+            message_id,
+            body: vec![b'x'; 0x400],
+            ..NewsMessage::default()
+        };
+        Newsgroup {
+            group_id: GROUP,
+            size_limit_kib: 4,
+            messages: (1..=5).map(message).collect(),
+            last_message_id: 5,
+            ..Newsgroup::default()
+        }
+    }
+
+    async fn start() -> (Server, Arc<SlowArchive>, TestClient) {
+        let news = Arc::new(SlowArchive {
+            inner: InMemoryNewsProvider::new(vec![nearly_full()]),
+            ..SlowArchive::default()
+        });
+        let server = testing::server_with(Providers {
+            news: news.clone(),
+            ..Providers::kdx(b"")
+        });
+        let admin = TestClient::login(&server, b"admin").await;
+        (server, news, admin)
+    }
+
+    /// Posts a message with a body of `len` bytes.
+    async fn post(server: &Server, admin: &TestClient, len: usize) {
+        let state = server.state();
+        let ctx = Ctx {
+            state,
+            user_id: admin.user_id,
+            peer: "192.0.2.1:5".parse().unwrap(),
+        };
+        let message = PostNewsMessage {
+            group_id: GROUP,
+            body: vec![b'x'; len],
+            ..PostNewsMessage::default()
+        };
+        let payload = message.encode().unwrap();
+        let posted = dispatch(&ctx, MessageType::POST_NEWS_MESSAGE, &payload).await;
+        assert!(matches!(posted, Some(Ok(Reply::None))));
+    }
+
+    fn ids(server: &Server) -> Vec<u32> {
+        let inner = server.state().lock();
+        let messages = &inner.newsgroups[0].messages;
+        messages.iter().map(|m| m.message_id).collect()
+    }
+
+    #[tokio::test]
+    async fn a_session_that_ends_during_the_archive_loses_no_message() {
+        let (server, news, admin) = start().await;
+        tokio::select! {
+            () = post(&server, &admin, 0x400) => panic!("the archive waits"),
+            () = news.started.notified() => {}
+        }
+        assert_eq!(ids(&server), [1, 2, 3, 4, 5, 6]);
+        news.go.notify_one();
+        post(&server, &admin, 1).await;
+        assert_eq!(ids(&server), [5, 6, 7]);
+        assert_eq!(*news.taken.lock().unwrap(), [1, 2, 3, 4]);
+        assert_eq!(news.groups().unwrap()[0].messages.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_post_during_the_archive_does_not_archive_the_messages_again() {
+        let (server, news, admin) = start().await;
+        tokio::join!(
+            post(&server, &admin, 0x400),
+            post(&server, &admin, 1),
+            async {
+                news.started.notified().await;
+                assert_eq!(ids(&server), [1, 2, 3, 4, 5, 6, 7]);
+                news.go.notify_one();
+            }
+        );
+        assert_eq!(ids(&server), [5, 6, 7]);
+        assert_eq!(*news.taken.lock().unwrap(), [1, 2, 3, 4]);
+    }
+
+    #[tokio::test]
+    async fn a_group_made_again_during_the_archive_keeps_its_messages() {
+        let (server, news, admin) = start().await;
+        tokio::join!(post(&server, &admin, 0x400), async {
+            news.started.notified().await;
+            let mut again = nearly_full();
+            for message in &mut again.messages {
+                message.time = 1;
+            }
+            server.state().lock().newsgroups = vec![again];
+            news.go.notify_one();
+        });
+        assert_eq!(ids(&server), [1, 2, 3, 4, 5]);
+    }
 }
