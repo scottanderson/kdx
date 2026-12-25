@@ -8,7 +8,7 @@ use kdx_proto::MessageType;
 
 use super::{Ctx, Handled, Reply};
 use crate::event::ServerEvent;
-use crate::state::User;
+use crate::state::{Registration, User};
 use crate::text;
 use crate::time;
 
@@ -192,17 +192,17 @@ pub(super) fn resend_greeting(ctx: &Ctx<'_>) -> Handled {
 
 /// 113 Get Extra Server Info.
 pub(super) fn extra_server_info(ctx: &Ctx<'_>) -> Handled {
-    let (os_kind, os_version, mut os) = ctx.state.providers().policy.os();
-    os.truncate(0x7f);
+    let mut os = ctx.state.providers().policy.os();
+    os.name.truncate(0x7f);
     let started = ctx.state.started();
     let uptime = started.elapsed().unwrap_or_default().as_secs();
     let info = ExtraServerInfo {
         start_time: time::kdx_time(started),
         now: time::now(),
         uptime: u32::try_from(uptime).unwrap_or(u32::MAX),
-        os_kind,
-        os_version,
-        os,
+        os_kind: os.kind,
+        os_version: os.version,
+        os: os.name,
         ..ExtraServerInfo::default()
     };
     Ok(Reply::Message(
@@ -222,7 +222,11 @@ pub(super) fn my_address(ctx: &Ctx<'_>) -> Handled {
 pub(super) fn registration(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     if let Ok(notice) = RegistrationNotice::decode(payload) {
         ctx.state.update_user(ctx.user_id, |u| {
-            u.registration = if notice.value == 0 { 2 } else { 1 };
+            u.registration = if notice.value == 0 {
+                Registration::Unregistered
+            } else {
+                Registration::Registered
+            };
         });
     }
     Ok(Reply::None)
