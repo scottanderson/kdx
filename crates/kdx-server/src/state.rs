@@ -287,6 +287,7 @@ impl SharedState {
         providers: Providers,
         table: ChallengeTable,
     ) -> Result<Self, StartError> {
+        let config = providers.settings.load(config)?;
         config.check()?;
         let started = SystemTime::now();
         let newsgroups = providers.news.groups()?;

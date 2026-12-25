@@ -24,14 +24,13 @@ pub mod policy;
 mod providers;
 mod server;
 mod session;
+pub mod settings;
 mod state;
 mod text;
 pub mod time;
 
 pub use accept::{AcceptError, Accepted, Acceptor, Pending};
-pub use config::{
-    ConfigError, InMemorySettingsProvider, ServerConfig, SettingsProvider, DEFAULT_PORT,
-};
+pub use config::{ConfigError, ServerConfig, DEFAULT_PORT};
 pub use event::ServerEvent;
 pub use policy::{KdxPolicy, OsInfo, ServerPolicy};
 pub use providers::Providers;
