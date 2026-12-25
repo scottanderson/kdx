@@ -1,6 +1,6 @@
 //! The data folder keeps every change across a restart.
 
-use kdx_proto::msg::admin::Account;
+use kdx_proto::msg::admin::{Account, AccountClass};
 use kdx_proto::msg::news::NewsMessage;
 use kdx_proto::msg::server_info::AddressRule;
 use kdx_server::ServerConfig;
@@ -112,4 +112,40 @@ fn a_file_of_another_program_is_refused() {
         Err(kdx_daemon::Error::NotKdxdFile(found)) => assert_eq!(found, path),
         other => panic!("{other:?}"),
     }
+}
+
+#[tokio::test]
+async fn a_failed_write_leaves_the_accounts_as_they_were() {
+    let dir = tempfile::tempdir().unwrap();
+    let (providers, _) =
+        kdx_daemon::open(dir.path(), Some(b"pw"), ServerConfig::default()).unwrap();
+    let accounts = providers.accounts.accounts().await;
+    let classes = providers.accounts.classes().await;
+    let blocker = dir.path().join("accounts.kdxd.new");
+    std::fs::create_dir(&blocker).unwrap();
+
+    let alice = Account {
+        login: b"alice".to_vec(),
+        ..Account::default()
+    };
+    assert!(providers.accounts.create(alice.clone()).await.is_err());
+    let renamed = Account {
+        name: b"Visitor".to_vec(),
+        ..accounts[1].clone()
+    };
+    assert!(providers.accounts.update(b"guest", renamed).await.is_err());
+    assert!(providers.accounts.delete(b"guest").await.is_err());
+    let class = AccountClass {
+        name: b"Renamed".to_vec(),
+        ..classes[0].clone()
+    };
+    assert!(providers.accounts.set_class(class).await.is_err());
+    assert_eq!(providers.accounts.accounts().await, accounts);
+    assert_eq!(providers.accounts.classes().await, classes);
+
+    std::fs::remove_dir(&blocker).unwrap();
+    providers.accounts.create(alice).await.unwrap();
+    drop(providers);
+    let (providers, _) = kdx_daemon::open(dir.path(), None, ServerConfig::default()).unwrap();
+    assert!(providers.accounts.account(b"alice").await.is_some());
 }

@@ -153,8 +153,9 @@ async fn save(
 #[derive(Debug)]
 pub struct FileAccounts {
     path: PathBuf,
-    memory: InMemoryAccountProvider,
-    /// Held from reading the accounts to writing them, so the file gets the latest.
+    /// The accounts and classes as last written, replaced as a whole after each write.
+    memory: Arc<Mutex<Arc<InMemoryAccountProvider>>>,
+    /// Held from copying the accounts to writing them, so one change does not lose another.
     writing: Arc<AsyncMutex<()>>,
 }
 
@@ -179,11 +180,7 @@ impl FileAccounts {
                 }
             }
         }
-        Ok(Some(Self {
-            path: path.to_path_buf(),
-            memory: InMemoryAccountProvider::new(accounts, classes),
-            writing: Arc::default(),
-        }))
+        Ok(Some(Self::new(path, accounts, classes)))
     }
 
     /// Makes `path` with `accounts` and `classes`.
@@ -194,17 +191,43 @@ impl FileAccounts {
     ) -> Result<Self, Error> {
         let records = account_records(&accounts, &classes).map_err(Error::encode(path))?;
         write_records(path, &records).map_err(Error::io(path))?;
-        Ok(Self {
-            path: path.to_path_buf(),
-            memory: InMemoryAccountProvider::new(accounts, classes),
-            writing: Arc::default(),
-        })
+        Ok(Self::new(path, accounts, classes))
     }
 
-    async fn save(&self) -> Result<(), StoreError> {
+    fn new(path: &Path, accounts: Vec<Account>, classes: Vec<AccountClass>) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            memory: Arc::new(Mutex::new(Arc::new(InMemoryAccountProvider::new(
+                accounts, classes,
+            )))),
+            writing: Arc::default(),
+        }
+    }
+
+    fn current(&self) -> Arc<InMemoryAccountProvider> {
+        Arc::clone(&self.memory.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Waits for earlier changes, then copies the accounts and classes for the next one.
+    async fn next(&self) -> (OwnedMutexGuard<()>, InMemoryAccountProvider) {
         let writing = Arc::clone(&self.writing).lock_owned().await;
-        let records = account_records(&self.memory.accounts().await, &self.memory.classes().await);
-        save(&self.path, writing, records, || {}).await
+        let current = self.current();
+        let next = InMemoryAccountProvider::new(current.accounts().await, current.classes().await);
+        (writing, next)
+    }
+
+    /// Writes `next`, and then puts it in memory.
+    async fn save(
+        &self,
+        writing: OwnedMutexGuard<()>,
+        next: InMemoryAccountProvider,
+    ) -> Result<(), StoreError> {
+        let records = account_records(&next.accounts().await, &next.classes().await);
+        let memory = Arc::clone(&self.memory);
+        save(&self.path, writing, records, move || {
+            *memory.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(next);
+        })
+        .await
     }
 }
 
@@ -225,36 +248,40 @@ fn account_records(
 #[async_trait]
 impl AccountProvider for FileAccounts {
     async fn account(&self, login: &[u8]) -> Option<Account> {
-        self.memory.account(login).await
+        self.current().account(login).await
     }
 
     async fn accounts(&self) -> Vec<Account> {
-        self.memory.accounts().await
+        self.current().accounts().await
     }
 
     async fn create(&self, account: Account) -> Result<(), StoreError> {
-        self.memory.create(account).await?;
-        self.save().await
+        let (writing, next) = self.next().await;
+        next.create(account).await?;
+        self.save(writing, next).await
     }
 
     async fn update(&self, login: &[u8], account: Account) -> Result<(), StoreError> {
-        self.memory.update(login, account).await?;
-        self.save().await
+        let (writing, next) = self.next().await;
+        next.update(login, account).await?;
+        self.save(writing, next).await
     }
 
     async fn delete(&self, login: &[u8]) -> Result<Account, StoreError> {
-        let account = self.memory.delete(login).await?;
-        self.save().await?;
+        let (writing, next) = self.next().await;
+        let account = next.delete(login).await?;
+        self.save(writing, next).await?;
         Ok(account)
     }
 
     async fn classes(&self) -> Vec<AccountClass> {
-        self.memory.classes().await
+        self.current().classes().await
     }
 
     async fn set_class(&self, class: AccountClass) -> Result<(), StoreError> {
-        self.memory.set_class(class).await?;
-        self.save().await
+        let (writing, next) = self.next().await;
+        next.set_class(class).await?;
+        self.save(writing, next).await
     }
 }
 
