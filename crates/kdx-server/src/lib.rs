@@ -44,11 +44,11 @@ pub use state::{Registration, SharedState, User};
 ///
 /// #[kdx_server::async_trait]
 /// impl AccountProvider for NoAccounts {
-///     async fn account(&self, _login: &[u8]) -> Option<Account> {
-///         None
+///     async fn account(&self, _login: &[u8]) -> Result<Option<Account>, StoreError> {
+///         Ok(None)
 ///     }
-///     async fn accounts(&self) -> Vec<Account> {
-///         Vec::new()
+///     async fn accounts(&self) -> Result<Vec<Account>, StoreError> {
+///         Ok(Vec::new())
 ///     }
 ///     async fn create(&self, _account: Account) -> Result<(), StoreError> {
 ///         Err(StoreError::Invalid("account"))
@@ -59,8 +59,8 @@ pub use state::{Registration, SharedState, User};
 ///     async fn delete(&self, _login: &[u8]) -> Result<Account, StoreError> {
 ///         Err(StoreError::NotFound)
 ///     }
-///     async fn classes(&self) -> Vec<AccountClass> {
-///         Vec::new()
+///     async fn classes(&self) -> Result<Vec<AccountClass>, StoreError> {
+///         Ok(Vec::new())
 ///     }
 ///     async fn set_class(&self, _class: AccountClass) -> Result<(), StoreError> {
 ///         Err(StoreError::NotFound)

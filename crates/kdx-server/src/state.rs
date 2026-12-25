@@ -11,6 +11,7 @@ use kdx_proto::{AccountKey, ChallengeTable, MessageType};
 use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::config::{ConfigError, ServerConfig};
+use crate::error::StartError;
 use crate::event::ServerEvent;
 use crate::providers::Providers;
 
@@ -197,8 +198,13 @@ impl std::fmt::Debug for SharedState {
 }
 
 impl SharedState {
-    pub(crate) fn new(config: ServerConfig, providers: Providers, table: ChallengeTable) -> Self {
-        Self {
+    pub(crate) fn new(
+        config: ServerConfig,
+        providers: Providers,
+        table: ChallengeTable,
+    ) -> Result<Self, StartError> {
+        config.check()?;
+        Ok(Self {
             config: RwLock::new(config),
             providers,
             table,
@@ -206,7 +212,7 @@ impl SharedState {
             events: broadcast::channel(256).0,
             started: SystemTime::now(),
             shutdown: watch::channel(false).0,
-        }
+        })
     }
 
     /// The current settings.

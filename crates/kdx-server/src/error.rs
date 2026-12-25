@@ -1,7 +1,9 @@
-//! Error codes of 1 Status, and the errors of providers.
+//! Error codes of 1 Status, and the errors of providers and of a server that cannot start.
 
 use std::error::Error;
 use std::sync::Arc;
+
+use crate::config::ConfigError;
 
 /// Error codes that the server sends in 1 Status.
 pub mod code {
@@ -72,6 +74,15 @@ impl StoreError {
             Self::Failed(_) => code::UNKNOWN,
         }
     }
+}
+
+/// Why [`Server::new`](crate::Server::new) failed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum StartError {
+    /// The settings are not valid.
+    #[error("the settings are not valid")]
+    Config(#[from] ConfigError),
 }
 
 /// A request that the server refuses with 1 Status and this error code.
