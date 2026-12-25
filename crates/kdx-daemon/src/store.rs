@@ -546,22 +546,23 @@ pub struct FileSettings {
 }
 
 impl FileSettings {
-    /// The settings in `path`, and a provider that keeps later changes there.
+    /// The settings in `path` over `config`, and a provider that keeps later changes there.
     ///
-    /// If `path` does not exist, it is made with `new`.
-    pub fn open(path: &Path, new: ServerConfig) -> Result<(Self, ServerConfig), Error> {
+    /// The fields that the blob does not hold, such as the handshake timeout,
+    /// stay as in `config`. If `path` does not exist, it is made with `config`.
+    pub fn open(path: &Path, config: ServerConfig) -> Result<(Self, ServerConfig), Error> {
         let config = match read_records(path)? {
             Some(records) => {
-                let mut config = ServerConfig::default();
+                let mut config = config;
                 for blob in each(path, records, b'S', ServerSettings::decode)? {
                     config.apply(&blob);
                 }
                 config
             }
             None => {
-                let records = settings_records(&new).map_err(Error::encode(path))?;
+                let records = settings_records(&config).map_err(Error::encode(path))?;
                 write_records(path, &records).map_err(Error::io(path))?;
-                new
+                config
             }
         };
         Ok((

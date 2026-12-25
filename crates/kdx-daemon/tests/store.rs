@@ -1,5 +1,7 @@
 //! The data folder keeps every change across a restart.
 
+use std::time::Duration;
+
 use kdx_proto::msg::admin::{Account, AccountClass};
 use kdx_proto::msg::news::NewsMessage;
 use kdx_proto::msg::server_info::AddressRule;
@@ -148,4 +150,21 @@ async fn a_failed_write_leaves_the_accounts_as_they_were() {
     drop(providers);
     let (providers, _) = kdx_daemon::open(dir.path(), None, ServerConfig::default()).unwrap();
     assert!(providers.accounts.account(b"alice").await.is_some());
+}
+
+#[test]
+fn settings_outside_the_record_come_from_the_caller() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = ServerConfig {
+        name: b"Lab".to_vec(),
+        ..ServerConfig::default()
+    };
+    kdx_daemon::open(dir.path(), Some(b"pw"), first).unwrap();
+    let later = ServerConfig {
+        handshake_timeout: Duration::from_secs(5),
+        ..ServerConfig::default()
+    };
+    let (_, config) = kdx_daemon::open(dir.path(), None, later).unwrap();
+    assert_eq!(config.name, b"Lab");
+    assert_eq!(config.handshake_timeout, Duration::from_secs(5));
 }

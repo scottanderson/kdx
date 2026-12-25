@@ -22,7 +22,9 @@ pub use store::{FileAccounts, FileChats, FileFolderAccess, FileNews, FileSetting
 /// New records start as a new KDX Server 1.620 does, with the settings in
 /// `config`. They need `admin_password` for the `admin` account; it is an
 /// error to leave it out when there are no accounts yet. It returns the
-/// settings kept in `dir`, which are `config` on the first run.
+/// settings kept in `dir` over `config`, so the fields that the record of 171
+/// Server Settings Info does not hold, such as the handshake timeout, come from
+/// `config`. On the first run they are all `config`.
 pub fn open(
     dir: &Path,
     admin_password: Option<&[u8]>,
