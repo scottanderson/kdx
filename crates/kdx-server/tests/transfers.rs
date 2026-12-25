@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use kdx_client::{Client, Connection, Login, ServerError};
-use kdx_proto::msg::admin::{Account, HistoryList};
+use kdx_proto::msg::admin::{Account, HistoryList, HistoryRecord};
 use kdx_proto::msg::status::Status;
 use kdx_proto::msg::transfer::{
     DownloadFile, DownloadInfo, FileStrings, NotifySpeedLimit, UploadFile, UploadReply,
@@ -347,7 +347,27 @@ async fn the_history_records_each_transfer() {
     let addr = start(&dir.0, ServerConfig::default(), 0).await;
     std::fs::write(dir.base().join("a.txt"), b"a").unwrap();
     let mut admin = login(addr, "admin").await;
+    admin
+        .request(MessageType::SERVER_HISTORY_JOIN, &[])
+        .await
+        .unwrap();
     download(&mut admin, &["a.txt"], 0).await.unwrap();
+    // The client has the whole file before the server records the end.
+    let recorded = async {
+        loop {
+            let (header, payload) = admin.next_event().await.unwrap();
+            if header.kind == MessageType::SERVER_HISTORY_ADDED
+                && HistoryRecord::decode_added(&payload).unwrap().kind.0 == 188
+            {
+                return;
+            }
+        }
+    };
+    timeout(Duration::from_secs(5), recorded).await.unwrap();
+    admin
+        .send(MessageType::SERVER_HISTORY_LEAVE, &[])
+        .await
+        .unwrap();
     upload(&mut admin, &["Uploads [UL]"], "b.txt", b"b")
         .await
         .unwrap();
