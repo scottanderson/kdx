@@ -51,7 +51,10 @@ for step in "${steps[@]}"; do
             cargo_pinned clippy -p kdx-daemon --all-targets --no-default-features -- -D warnings
             ;;
         test) cargo_pinned test --workspace ;;
-        docs) python3 -I ci/check-docs.py ;;
+        docs)
+            python3 -I ci/check-docs.py
+            RUSTDOCFLAGS='-D warnings' cargo_pinned doc --workspace --no-deps
+            ;;
         spelling) tool codespell codespell ;;
         commits)
             range=${RANGE:-origin/main..HEAD}
