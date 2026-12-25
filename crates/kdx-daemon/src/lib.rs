@@ -7,13 +7,14 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
 use kdx_proto::AccountKey;
 use kdx_server::files::FileStore;
 use kdx_server::{defaults, time, KdxPolicy, Providers, ServerConfig};
 
+mod error;
 mod store;
 
+pub use error::Error;
 pub use store::{FileAccounts, FileChats, FileFolderAccess, FileNews, FileSettings};
 
 /// Opens the records in `dir`, and makes the folder and new records if there are none.
@@ -26,14 +27,13 @@ pub fn open(
     dir: &Path,
     admin_password: Option<&[u8]>,
     config: ServerConfig,
-) -> Result<(Providers, ServerConfig)> {
-    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+) -> Result<(Providers, ServerConfig), Error> {
+    std::fs::create_dir_all(dir).map_err(Error::io(dir))?;
     let now = time::now();
     let accounts = match FileAccounts::load(&dir.join(store::ACCOUNTS))? {
         Some(accounts) => accounts,
         None => {
-            let password = admin_password
-                .context("there are no accounts yet; give a password for the admin account")?;
+            let password = admin_password.ok_or(Error::AdminPasswordNeeded)?;
             let admin = defaults::admin(&AccountKey::from_password(password), now);
             FileAccounts::create(
                 &dir.join(store::ACCOUNTS),
@@ -47,8 +47,8 @@ pub fn open(
     let folder_access =
         FileFolderAccess::open(&dir.join(store::FOLDER_ACCESS), defaults::folder_access)?;
     let (settings, config) = FileSettings::open(&dir.join(store::SETTINGS), config)?;
-    let files = FileStore::open(dir.join(store::FILES), dir.join(store::TRASH))
-        .with_context(|| format!("making the files folder in {}", dir.display()))?;
+    let files =
+        FileStore::open(dir.join(store::FILES), dir.join(store::TRASH)).map_err(Error::io(dir))?;
     let providers = Providers {
         accounts: Arc::new(accounts),
         chats: Arc::new(chats),

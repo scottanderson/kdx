@@ -13,7 +13,10 @@ async fn changes_survive_a_reopen() {
         ..ServerConfig::default()
     };
     assert!(
-        kdx_daemon::open(dir.path(), None, new.clone()).is_err(),
+        matches!(
+            kdx_daemon::open(dir.path(), None, new.clone()),
+            Err(kdx_daemon::Error::AdminPasswordNeeded)
+        ),
         "the first run needs a password"
     );
 
@@ -96,5 +99,17 @@ fn only_the_owner_may_read_the_records() {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o600, "{name}");
+    }
+}
+
+#[test]
+fn a_file_of_another_program_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    kdx_daemon::open(dir.path(), Some(b"pw"), ServerConfig::default()).unwrap();
+    let path = dir.path().join("chats.kdxd");
+    std::fs::write(&path, b"not records").unwrap();
+    match kdx_daemon::open(dir.path(), None, ServerConfig::default()) {
+        Err(kdx_daemon::Error::NotKdxdFile(found)) => assert_eq!(found, path),
+        other => panic!("{other:?}"),
     }
 }

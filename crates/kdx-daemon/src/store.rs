@@ -10,12 +10,12 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
 use kdx_proto::msg::admin::{Account, AccountClass, FolderAccess};
 use kdx_proto::msg::chat::ChatRecord;
 use kdx_proto::msg::news::NewsMessage;
 use kdx_proto::msg::server_info::ServerSettings;
+use kdx_proto::msg::{DecodeError, EncodeError};
 use kdx_server::account::{AccountProvider, InMemoryAccountProvider};
 use kdx_server::chat::ChatProvider;
 use kdx_server::error::StoreError;
@@ -23,6 +23,8 @@ use kdx_server::folder_access::FolderAccessProvider;
 use kdx_server::news::{NewsProvider, Newsgroup};
 use kdx_server::{ServerConfig, SettingsProvider};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
+
+use crate::Error;
 
 /// The accounts file in the data folder.
 pub(crate) const ACCOUNTS: &str = "accounts.kdxd";
@@ -43,31 +45,32 @@ pub(crate) const TRASH: &str = "trash";
 type Record = (u8, Vec<u8>);
 
 const MAGIC: &[u8; 4] = b"KDXD";
-const VERSION: u32 = 1;
+pub(crate) const VERSION: u32 = 1;
 
 /// Reads the records of `path`, or `None` if it does not exist.
-fn read_records(path: &Path) -> Result<Option<Vec<Record>>> {
+fn read_records(path: &Path) -> Result<Option<Vec<Record>>, Error> {
     let data = match std::fs::read(path) {
         Ok(data) => data,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
+        Err(err) => return Err(Error::io(path)(err)),
     };
+    let truncated = || Error::Truncated(path.to_path_buf());
     let Some(rest) = data.strip_prefix(MAGIC.as_slice()) else {
-        bail!("{} is not a kdx-daemon file", path.display());
+        return Err(Error::NotKdxdFile(path.to_path_buf()));
     };
-    let (version, mut rest) = take_u32(rest).context("truncated header")?;
+    let (version, mut rest) = take_u32(rest).ok_or_else(truncated)?;
     if version != VERSION {
-        bail!(
-            "{} has format version {version}, not {VERSION}",
-            path.display()
-        );
+        return Err(Error::Version {
+            path: path.to_path_buf(),
+            found: version,
+        });
     }
     let mut records = Vec::new();
     while let Some((&tag, after)) = rest.split_first() {
-        let (len, after) = take_u32(after).context("truncated record")?;
-        let len = usize::try_from(len)?;
+        let (len, after) = take_u32(after).ok_or_else(truncated)?;
+        let len = usize::try_from(len).map_err(|_| truncated())?;
         if after.len() < len {
-            bail!("{}: truncated record", path.display());
+            return Err(truncated());
         }
         records.push((tag, after[..len].to_vec()));
         rest = &after[len..];
@@ -129,10 +132,10 @@ fn take_u32(buf: &[u8]) -> Option<(u32, &[u8])> {
 async fn save(
     path: &Path,
     writing: OwnedMutexGuard<()>,
-    records: Result<Vec<Record>, StoreError>,
+    records: Result<Vec<Record>, EncodeError>,
     then: impl FnOnce() + Send + 'static,
 ) -> Result<(), StoreError> {
-    let records = records?;
+    let records = records.map_err(StoreError::failed)?;
     let owned = path.to_path_buf();
     tokio::task::spawn_blocking(move || {
         let _writing = writing;
@@ -142,11 +145,7 @@ async fn save(
     })
     .await
     .unwrap_or_else(|err| Err(std::io::Error::other(err)))
-    .map_err(|err| StoreError::failed(format!("writing {}: {err}", path.display())))
-}
-
-fn encoded(err: kdx_proto::msg::EncodeError) -> StoreError {
-    StoreError::failed(format!("encoding a record: {err}"))
+    .map_err(|err| StoreError::failed(Error::io(path)(err)))
 }
 
 /// Accounts and classes in a file: tag `C` for a class as in 503 Account
@@ -161,16 +160,23 @@ pub struct FileAccounts {
 
 impl FileAccounts {
     /// Loads `path`, or `None` if it does not exist.
-    pub fn load(path: &Path) -> Result<Option<Self>> {
+    pub fn load(path: &Path) -> Result<Option<Self>, Error> {
         let Some(records) = read_records(path)? else {
             return Ok(None);
         };
         let (mut accounts, mut classes) = (Vec::new(), Vec::new());
         for (tag, bytes) in records {
             match tag {
-                b'A' => accounts.push(Account::decode(&bytes)?),
-                b'C' => classes.push(AccountClass::decode_info(&bytes)?),
-                _ => bail!("{}: unknown record {tag:#x}", path.display()),
+                b'A' => accounts.push(Account::decode(&bytes).map_err(Error::decode(path))?),
+                b'C' => {
+                    classes.push(AccountClass::decode_info(&bytes).map_err(Error::decode(path))?)
+                }
+                _ => {
+                    return Err(Error::BadRecord {
+                        path: path.to_path_buf(),
+                        tag,
+                    })
+                }
             }
         }
         Ok(Some(Self {
@@ -181,24 +187,28 @@ impl FileAccounts {
     }
 
     /// Makes `path` with `accounts` and `classes`.
-    pub fn create(path: &Path, accounts: Vec<Account>, classes: Vec<AccountClass>) -> Result<Self> {
+    pub fn create(
+        path: &Path,
+        accounts: Vec<Account>,
+        classes: Vec<AccountClass>,
+    ) -> Result<Self, Error> {
         let made = Self {
             path: path.to_path_buf(),
             memory: InMemoryAccountProvider::new(accounts, classes),
             writing: Arc::default(),
         };
-        let records = futures_lite(made.records())?;
-        write_records(path, &records).with_context(|| format!("writing {}", path.display()))?;
+        let records = futures_lite(made.records()).map_err(Error::encode(path))?;
+        write_records(path, &records).map_err(Error::io(path))?;
         Ok(made)
     }
 
-    async fn records(&self) -> Result<Vec<Record>, StoreError> {
+    async fn records(&self) -> Result<Vec<Record>, EncodeError> {
         let mut records = Vec::new();
         for class in self.memory.classes().await {
-            records.push((b'C', class.encode_info().map_err(encoded)?));
+            records.push((b'C', class.encode_info()?));
         }
         for account in self.memory.accounts().await {
-            records.push((b'A', account.encode().map_err(encoded)?));
+            records.push((b'A', account.encode()?));
         }
         Ok(records)
     }
@@ -258,16 +268,16 @@ impl<T: Clone + Send + 'static> Kept<T> {
     /// Loads `path` with `decode`, or makes it with the list from `new`.
     fn open(
         path: &Path,
-        decode: impl Fn(&Path, Vec<Record>) -> Result<Vec<T>>,
-        encode: impl Fn(&[T]) -> Result<Vec<Record>, StoreError>,
+        decode: impl Fn(&Path, Vec<Record>) -> Result<Vec<T>, Error>,
+        encode: impl Fn(&[T]) -> Result<Vec<Record>, EncodeError>,
         new: impl FnOnce() -> Vec<T>,
-    ) -> Result<Self> {
+    ) -> Result<Self, Error> {
         let list = match read_records(path)? {
             Some(records) => decode(path, records)?,
             None => {
                 let list = new();
-                write_records(path, &encode(&list)?)
-                    .with_context(|| format!("writing {}", path.display()))?;
+                let records = encode(&list).map_err(Error::encode(path))?;
+                write_records(path, &records).map_err(Error::io(path))?;
                 list
             }
         };
@@ -285,7 +295,7 @@ impl<T: Clone + Send + 'static> Kept<T> {
     async fn save(
         &self,
         list: Vec<T>,
-        records: Result<Vec<Record>, StoreError>,
+        records: Result<Vec<Record>, EncodeError>,
     ) -> Result<(), StoreError> {
         let writing = Arc::clone(&self.writing).lock_owned().await;
         let kept = Arc::clone(&self.list);
@@ -301,15 +311,18 @@ fn each<T>(
     path: &Path,
     records: Vec<Record>,
     tag: u8,
-    decode: impl Fn(&[u8]) -> Result<T>,
-) -> Result<Vec<T>> {
+    decode: impl Fn(&[u8]) -> Result<T, DecodeError>,
+) -> Result<Vec<T>, Error> {
     records
         .into_iter()
         .map(|(t, bytes)| {
             if t != tag {
-                bail!("{}: unknown record {t:#x}", path.display());
+                return Err(Error::BadRecord {
+                    path: path.to_path_buf(),
+                    tag: t,
+                });
             }
-            decode(&bytes).with_context(|| format!("{}: bad record", path.display()))
+            decode(&bytes).map_err(Error::decode(path))
         })
         .collect()
 }
@@ -320,18 +333,14 @@ pub struct FileChats(Kept<ChatRecord>);
 
 impl FileChats {
     /// Loads `path`, or makes it with the chats from `new`.
-    pub fn open(path: &Path, new: impl FnOnce() -> Vec<ChatRecord>) -> Result<Self> {
-        let decode =
-            |path: &Path, records| each(path, records, b'C', |b| Ok(ChatRecord::decode(b)?));
+    pub fn open(path: &Path, new: impl FnOnce() -> Vec<ChatRecord>) -> Result<Self, Error> {
+        let decode = |path: &Path, records| each(path, records, b'C', ChatRecord::decode);
         Kept::open(path, decode, chat_records, new).map(Self)
     }
 }
 
-fn chat_records(chats: &[ChatRecord]) -> Result<Vec<Record>, StoreError> {
-    chats
-        .iter()
-        .map(|c| Ok((b'C', c.encode().map_err(encoded)?)))
-        .collect()
+fn chat_records(chats: &[ChatRecord]) -> Result<Vec<Record>, EncodeError> {
+    chats.iter().map(|c| Ok((b'C', c.encode()?))).collect()
 }
 
 #[async_trait]
@@ -352,23 +361,20 @@ pub struct FileFolderAccess(Kept<FolderAccess>);
 
 impl FileFolderAccess {
     /// Loads `path`, or makes it with the items from `new`.
-    pub fn open(path: &Path, new: impl FnOnce() -> Vec<FolderAccess>) -> Result<Self> {
+    pub fn open(path: &Path, new: impl FnOnce() -> Vec<FolderAccess>) -> Result<Self, Error> {
         let decode = |path: &Path, records| each(path, records, b'F', decode_folder_access);
         Kept::open(path, decode, folder_access_records, new).map(Self)
     }
 }
 
-fn decode_folder_access(bytes: &[u8]) -> Result<FolderAccess> {
+fn decode_folder_access(bytes: &[u8]) -> Result<FolderAccess, DecodeError> {
     let mut item = FolderAccess::decode(bytes)?;
     item.padding.clear();
     Ok(item)
 }
 
-fn folder_access_records(items: &[FolderAccess]) -> Result<Vec<Record>, StoreError> {
-    items
-        .iter()
-        .map(|i| Ok((b'F', i.encode().map_err(encoded)?)))
-        .collect()
+fn folder_access_records(items: &[FolderAccess]) -> Result<Vec<Record>, EncodeError> {
+    items.iter().map(|i| Ok((b'F', i.encode()?))).collect()
 }
 
 #[async_trait]
@@ -395,41 +401,44 @@ pub struct FileNews(Kept<Newsgroup>);
 
 impl FileNews {
     /// Loads `path`, or makes it with the groups from `new`.
-    pub fn open(path: &Path, new: impl FnOnce() -> Vec<Newsgroup>) -> Result<Self> {
+    pub fn open(path: &Path, new: impl FnOnce() -> Vec<Newsgroup>) -> Result<Self, Error> {
         Kept::open(path, decode_news, news_records, new).map(Self)
     }
 }
 
-fn decode_news(path: &Path, records: Vec<Record>) -> Result<Vec<Newsgroup>> {
+fn decode_news(path: &Path, records: Vec<Record>) -> Result<Vec<Newsgroup>, Error> {
     let mut groups: Vec<Newsgroup> = Vec::new();
     for (tag, bytes) in records {
         match (tag, groups.last_mut()) {
-            (b'G', _) => groups.push(
-                decode_group(&bytes).with_context(|| format!("{}: bad group", path.display()))?,
-            ),
+            (b'G', _) => groups.push(decode_group(&bytes).map_err(Error::decode(path))?),
             (b'M', Some(group)) => {
-                let (mut message, _) = NewsMessage::decode(&bytes)?;
+                let (mut message, _) = NewsMessage::decode(&bytes).map_err(Error::decode(path))?;
                 message.padding.clear();
                 group.messages.push(message);
             }
-            _ => bail!("{}: unexpected record {tag:#x}", path.display()),
+            _ => {
+                return Err(Error::BadRecord {
+                    path: path.to_path_buf(),
+                    tag,
+                })
+            }
         }
     }
     Ok(groups)
 }
 
-fn news_records(groups: &[Newsgroup]) -> Result<Vec<Record>, StoreError> {
+fn news_records(groups: &[Newsgroup]) -> Result<Vec<Record>, EncodeError> {
     let mut records = Vec::new();
     for group in groups {
         records.push((b'G', encode_group(group)?));
         for message in &group.messages {
-            records.push((b'M', message.encode().map_err(encoded)?));
+            records.push((b'M', message.encode()?));
         }
     }
     Ok(records)
 }
 
-fn encode_group(group: &Newsgroup) -> Result<Vec<u8>, StoreError> {
+fn encode_group(group: &Newsgroup) -> Result<Vec<u8>, EncodeError> {
     let mut out = group.group_id.to_be_bytes().to_vec();
     out.extend_from_slice(&group.time.to_be_bytes());
     out.extend_from_slice(&group.read_classes.to_be_bytes());
@@ -437,19 +446,24 @@ fn encode_group(group: &Newsgroup) -> Result<Vec<u8>, StoreError> {
     out.extend_from_slice(&group.classes_20);
     out.extend_from_slice(&group.size_limit_kib.to_be_bytes());
     out.extend_from_slice(&group.last_message_id.to_be_bytes());
-    for text in [&group.name, &group.description] {
-        let len = u8::try_from(text.len())
-            .map_err(|_| StoreError::failed("a newsgroup string is too long"))?;
+    for (field, text) in [
+        ("newsgroup name", &group.name),
+        ("newsgroup description", &group.description),
+    ] {
+        let len = u8::try_from(text.len()).map_err(|_| EncodeError::TooLong(field))?;
         out.push(len);
         out.extend_from_slice(text);
     }
     Ok(out)
 }
 
-fn decode_group(bytes: &[u8]) -> Result<Newsgroup> {
+fn decode_group(bytes: &[u8]) -> Result<Newsgroup, DecodeError> {
     let mut rest = bytes;
-    let mut take = |n: usize| -> Result<&[u8]> {
-        let (head, tail) = rest.split_at_checked(n).context("short")?;
+    let mut take = |n: usize| -> Result<&[u8], DecodeError> {
+        let (head, tail) = rest.split_at_checked(n).ok_or(DecodeError::TooShort {
+            need: n,
+            have: rest.len(),
+        })?;
         rest = tail;
         Ok(head)
     };
@@ -505,18 +519,18 @@ impl FileSettings {
     /// The settings in `path`, and a provider that keeps later changes there.
     ///
     /// If `path` does not exist, it is made with `new`.
-    pub fn open(path: &Path, new: ServerConfig) -> Result<(Self, ServerConfig)> {
+    pub fn open(path: &Path, new: ServerConfig) -> Result<(Self, ServerConfig), Error> {
         let config = match read_records(path)? {
             Some(records) => {
                 let mut config = ServerConfig::default();
-                for blob in each(path, records, b'S', |b| Ok(ServerSettings::decode(b)?))? {
+                for blob in each(path, records, b'S', ServerSettings::decode)? {
                     config.apply(&blob);
                 }
                 config
             }
             None => {
-                write_records(path, &settings_records(&new)?)
-                    .with_context(|| format!("writing {}", path.display()))?;
+                let records = settings_records(&new).map_err(Error::encode(path))?;
+                write_records(path, &records).map_err(Error::io(path))?;
                 new
             }
         };
@@ -530,11 +544,8 @@ impl FileSettings {
     }
 }
 
-fn settings_records(config: &ServerConfig) -> Result<Vec<Record>, StoreError> {
-    Ok(vec![(
-        b'S',
-        config.to_settings().encode().map_err(encoded)?,
-    )])
+fn settings_records(config: &ServerConfig) -> Result<Vec<Record>, EncodeError> {
+    Ok(vec![(b'S', config.to_settings().encode()?)])
 }
 
 #[async_trait]
