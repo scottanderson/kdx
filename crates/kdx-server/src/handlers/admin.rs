@@ -13,7 +13,7 @@ use kdx_proto::msg::Privilege;
 use kdx_proto::MessageType;
 
 use super::{invalid, Ctx, Handled, Reply};
-use crate::error::{code, Refusal};
+use crate::error::{code, Causes, Refusal};
 use crate::event::ServerEvent;
 use crate::state::User;
 use crate::time;
@@ -162,7 +162,7 @@ async fn ban(ctx: &Ctx<'_>, requester: &User, target: &User, seconds: u32) {
     };
     let config = ctx.state.update_config(|c| c.address_rules.push(rule));
     if let Err(err) = ctx.state.providers().settings.save(&config).await {
-        tracing::warn!("{}: can't keep the ban: {err}", ctx.peer);
+        tracing::warn!("{}: can't keep the ban: {}", ctx.peer, Causes(&err));
     }
 }
 
@@ -237,7 +237,7 @@ pub(super) async fn set_settings(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         }
     });
     if let Err(err) = ctx.state.providers().settings.save(&config).await {
-        tracing::warn!("{}: can't keep the settings: {err}", ctx.peer);
+        tracing::warn!("{}: can't keep the settings: {}", ctx.peer, Causes(&err));
     }
     drop(saving);
     ctx.record(MessageType::SET_SERVER_SETTINGS, &[]);
