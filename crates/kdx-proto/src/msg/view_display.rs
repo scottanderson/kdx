@@ -4,32 +4,6 @@
 use super::DecodeError;
 use crate::wire::{Reader, Writer};
 
-/// Modifier bits of [`ViewDisplayMouse`] and [`ViewDisplayKeyboard`], the same from both clients.
-///
-/// [`CONTROL`](modifiers::CONTROL) and [`WINDOWS`](modifiers::WINDOWS) share bit 0x20, so test a
-/// modifier with [`has`](modifiers::has).
-pub mod modifiers {
-    /// Whether `modifiers` holds every bit of `flag`.
-    pub const fn has(modifiers: u32, flag: u32) -> bool {
-        modifiers & flag == flag
-    }
-
-    /// Control; it sets two bits.
-    pub const CONTROL: u32 = 0x21;
-    /// Alt.
-    pub const ALT: u32 = 0x02;
-    /// Caps Lock.
-    pub const CAPS_LOCK: u32 = 0x04;
-    /// Shift.
-    pub const SHIFT: u32 = 0x08;
-    /// The Windows or Super key; it sets two bits. Server 1.600 for Windows makes any click a right click with 0x10.
-    pub const WINDOWS: u32 = 0x30;
-    /// A button press that is the second click of a double click (Client 1.620 beta 5).
-    pub const DOUBLE_CLICK: u32 = 0x1_0000;
-    /// A button press that is the third click (Client 1.620 beta 5).
-    pub const TRIPLE_CLICK: u32 = 0x2_0000;
-}
-
 /// 902 View Display Params: what the viewer may do, the reply to 900 Open View Display.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ViewDisplayParams {
@@ -124,7 +98,7 @@ impl ViewDisplayUpdate {
 /// 904 View Display Mouse: a click, a move, or a wheel turn in the view.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ViewDisplayMouse {
-    /// Modifier bits; see [`modifiers`].
+    /// The `MODIFIER_` bits; test one with [`Self::has_modifier`], since two of them share a bit.
     pub modifiers: u32,
     /// X in screen pixels.
     pub x: u16,
@@ -159,6 +133,27 @@ impl ViewDisplayMouse {
     pub const KIND_MOVE: u8 = 3;
     /// The wheel turned.
     pub const KIND_WHEEL: u8 = 4;
+    /// In `modifiers`: Control; it sets two bits.
+    pub const MODIFIER_CONTROL: u32 = 0x21;
+    /// In `modifiers`: Alt.
+    pub const MODIFIER_ALT: u32 = 0x02;
+    /// In `modifiers`: Caps Lock.
+    pub const MODIFIER_CAPS_LOCK: u32 = 0x04;
+    /// In `modifiers`: Shift.
+    pub const MODIFIER_SHIFT: u32 = 0x08;
+    /// In `modifiers`: the Windows or Super key; it sets two bits.
+    ///
+    /// Server 1.600 for Windows makes any click a right click with 0x10.
+    pub const MODIFIER_WINDOWS: u32 = 0x30;
+    /// In `modifiers`: a button press that is the second click of a double click (Client 1.620 beta 5).
+    pub const MODIFIER_DOUBLE_CLICK: u32 = 0x1_0000;
+    /// In `modifiers`: a button press that is the third click (Client 1.620 beta 5).
+    pub const MODIFIER_TRIPLE_CLICK: u32 = 0x2_0000;
+
+    /// Whether every bit of the `MODIFIER_` value `flag` is set.
+    pub const fn has_modifier(&self, flag: u32) -> bool {
+        self.modifiers & flag == flag
+    }
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
@@ -190,7 +185,7 @@ impl ViewDisplayMouse {
 /// 905 View Display Keyboard: a key pressed, released, or repeated in the view.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ViewDisplayKeyboard {
-    /// Modifier bits; see [`modifiers`].
+    /// The `MODIFIER_` bits; test one with [`Self::has_modifier`], since two of them share a bit.
     pub modifiers: u32,
     /// The character typed, such as 0x61 for `a`; 0 on a release.
     pub character: u16,
@@ -211,6 +206,21 @@ impl ViewDisplayKeyboard {
     pub const KIND_UP: u8 = 2;
     /// A key repeated.
     pub const KIND_REPEAT: u8 = 3;
+    /// In `modifiers`: as in [`ViewDisplayMouse::MODIFIER_CONTROL`].
+    pub const MODIFIER_CONTROL: u32 = ViewDisplayMouse::MODIFIER_CONTROL;
+    /// In `modifiers`: as in [`ViewDisplayMouse::MODIFIER_ALT`].
+    pub const MODIFIER_ALT: u32 = ViewDisplayMouse::MODIFIER_ALT;
+    /// In `modifiers`: as in [`ViewDisplayMouse::MODIFIER_CAPS_LOCK`].
+    pub const MODIFIER_CAPS_LOCK: u32 = ViewDisplayMouse::MODIFIER_CAPS_LOCK;
+    /// In `modifiers`: as in [`ViewDisplayMouse::MODIFIER_SHIFT`].
+    pub const MODIFIER_SHIFT: u32 = ViewDisplayMouse::MODIFIER_SHIFT;
+    /// In `modifiers`: as in [`ViewDisplayMouse::MODIFIER_WINDOWS`].
+    pub const MODIFIER_WINDOWS: u32 = ViewDisplayMouse::MODIFIER_WINDOWS;
+
+    /// Whether every bit of the `MODIFIER_` value `flag` is set.
+    pub const fn has_modifier(&self, flag: u32) -> bool {
+        self.modifiers & flag == flag
+    }
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {

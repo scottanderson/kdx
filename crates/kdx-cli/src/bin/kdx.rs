@@ -7,7 +7,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Args as _, CommandFactory, FromArgMatches, Parser, Subcommand};
 use kdx_client::{Client, Login, Tracker};
 use kdx_proto::msg::admin::{Account, AccountClassIndex};
-use kdx_proto::msg::chat::{ChatId, ChatText, ChatTopicChanged};
+use kdx_proto::msg::chat::{ChatId, ChatRecord, ChatText, ChatTopicChanged};
 use kdx_proto::msg::news::{NewsMessage, NewsMessageChange, NewsgroupId};
 use kdx_proto::msg::tracker::TrackerStats;
 use kdx_proto::msg::user::UserId;
@@ -263,7 +263,11 @@ async fn main() -> Result<()> {
         }
         Command::Chats => {
             for chat in client.chat_list().await? {
-                let voice = if chat.flags & 2 != 0 { " (voice)" } else { "" };
+                let voice = if chat.flags & ChatRecord::VOICE != 0 {
+                    " (voice)"
+                } else {
+                    ""
+                };
                 println!(
                     "{:>5}  {}{voice}, {} members: {}",
                     chat.chat_id,

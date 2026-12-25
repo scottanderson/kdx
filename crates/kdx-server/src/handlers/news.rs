@@ -4,7 +4,7 @@
 
 use kdx_proto::msg::news::{
     NewsMessage, NewsMessageChange, NewsMessageId, NewsMessages, NewsgroupEntry, NewsgroupId,
-    NewsgroupInfo, PostNewsMessage, NEWS_DELETE, NEWS_POST, NEWS_READ,
+    NewsgroupInfo, PostNewsMessage,
 };
 use kdx_proto::msg::Privilege;
 use kdx_proto::{ErrorCode, MessageType};
@@ -213,14 +213,14 @@ pub(super) fn messages(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let group = &inner.newsgroups[at];
     let reply = if user.allowed_by_classes(group.read_classes) {
         let permissions = if user.can(Privilege::Override) {
-            NEWS_READ | NEWS_POST | NEWS_DELETE
+            NewsMessages::READ | NewsMessages::POST | NewsMessages::DELETE
         } else {
-            let mut permissions = NEWS_READ;
+            let mut permissions = NewsMessages::READ;
             if user.can(Privilege::PostNews) && user.in_classes(group.post_classes) {
-                permissions |= NEWS_POST;
+                permissions |= NewsMessages::POST;
             }
             if user.can(Privilege::DeleteNewsMessages) {
-                permissions |= NEWS_DELETE;
+                permissions |= NewsMessages::DELETE;
             }
             permissions
         };
@@ -233,7 +233,7 @@ pub(super) fn messages(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     } else if user.in_classes(group.post_classes) {
         let header = NewsMessages {
             group_id,
-            permissions: NEWS_POST,
+            permissions: NewsMessages::POST,
             ..NewsMessages::default()
         };
         return Ok(Reply::Message(MessageType::NEWS_MESSAGES, header.encode()?));

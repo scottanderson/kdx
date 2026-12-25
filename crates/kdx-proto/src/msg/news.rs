@@ -272,18 +272,21 @@ impl NewsMessage {
 }
 
 /// In [`NewsMessages::permissions`], the user may post.
-pub const NEWS_POST: u32 = 1;
+#[deprecated(note = "use `NewsMessages::POST`")]
+pub const NEWS_POST: u32 = NewsMessages::POST;
 /// In [`NewsMessages::permissions`], the user may delete any message.
-pub const NEWS_DELETE: u32 = 2;
-/// In [`NewsMessages::permissions`], the user may read; without it the list is empty.
-pub const NEWS_READ: u32 = 4;
+#[deprecated(note = "use `NewsMessages::DELETE`")]
+pub const NEWS_DELETE: u32 = NewsMessages::DELETE;
+/// In [`NewsMessages::permissions`], the user may read.
+#[deprecated(note = "use `NewsMessages::READ`")]
+pub const NEWS_READ: u32 = NewsMessages::READ;
 
 /// The payload of 608 News Messages.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewsMessages {
     /// Newsgroup ID.
     pub group_id: NewsgroupId,
-    /// What the user may do in the group: [`NEWS_POST`], [`NEWS_DELETE`], [`NEWS_READ`].
+    /// What the user may do in the group: [`Self::POST`], [`Self::DELETE`], [`Self::READ`].
     pub permissions: u32,
     /// Bytes 0x08 to 0x0b; unused, and 0 from the server.
     pub ignored: [u8; 4],
@@ -294,6 +297,12 @@ pub struct NewsMessages {
 impl NewsMessages {
     /// Size of the fixed part before the messages.
     pub const HEADER_LEN: usize = 0x10;
+    /// In `permissions`: the user may post.
+    pub const POST: u32 = 1;
+    /// In `permissions`: the user may delete any message.
+    pub const DELETE: u32 = 2;
+    /// In `permissions`: the user may read; without it the list is empty.
+    pub const READ: u32 = 4;
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {

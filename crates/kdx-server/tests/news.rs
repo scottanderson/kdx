@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use kdx_client::{Client, Login, ServerError};
 use kdx_proto::msg::admin::{Account, AccountClassIndex};
 use kdx_proto::msg::news::{
-    NewsMessage, NewsMessageChange, NewsgroupId, NewsgroupInfo, NEWS_POST, NEWS_READ,
+    NewsMessage, NewsMessageChange, NewsMessages, NewsgroupId, NewsgroupInfo,
 };
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
@@ -224,7 +224,11 @@ async fn classes_decide_who_reads_and_posts() {
     assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 
     let drop_box = member.news(NewsgroupId(3)).await.unwrap();
-    assert_eq!(drop_box.permissions, NEWS_POST, "post but not read");
+    assert_eq!(
+        drop_box.permissions,
+        NewsMessages::POST,
+        "post but not read"
+    );
     assert!(drop_box.messages.is_empty());
     member
         .post_news(NewsgroupId(3), b"for admins", b"hi")
@@ -244,7 +248,7 @@ async fn classes_decide_who_reads_and_posts() {
     );
 
     let general = member.news(GENERAL_NEWS).await.unwrap();
-    assert_eq!(general.permissions, NEWS_READ | NEWS_POST);
+    assert_eq!(general.permissions, NewsMessages::READ | NewsMessages::POST);
     assert!(
         general.messages[0].login.is_empty(),
         "no See Logins In News"

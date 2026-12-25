@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use kdx_proto::msg::admin::{FolderAccess, FolderRight};
 use kdx_proto::msg::file::{
-    self, CreateFolder, FileInfo, FileListEntry, MoveItems, MoveToTrash, SetFileInfo, ATTR_HAS_ITEM,
+    self, CreateFolder, FileInfo, FileListEntry, MoveItems, MoveToTrash, SetFileInfo,
 };
 use kdx_proto::msg::{FilePath, Privilege};
 use kdx_proto::{ErrorCode, MessageType};
@@ -134,7 +134,7 @@ fn list_entry(items: &[FolderAccess], user: &User, entry: Entry) -> Option<FileL
                 return None;
             }
             icon = item.icon;
-            attributes |= ATTR_HAS_ITEM;
+            attributes |= FileListEntry::HAS_ITEM;
         }
     }
     let mut kind_code = file::code_for_kind(&entry.kind).unwrap_or(0);

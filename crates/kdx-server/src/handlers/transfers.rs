@@ -17,9 +17,6 @@ use crate::error::Refusal;
 use crate::files::{self, ActivePartial};
 use crate::state::{Progress, User};
 
-/// The bit of a request's options that asks for a plain transfer.
-const PLAIN: u8 = 1;
-
 /// Resume offsets are rounded down to a multiple of this.
 const RESUME_BLOCK: u64 = 0x1000;
 
@@ -62,8 +59,8 @@ pub(crate) struct Upload {
 }
 
 /// Refuses a plain transfer, which needs Disable Encryption and which this server does not support.
-const fn check_plain(user: &User, options: u8) -> Result<(), Refusal> {
-    if options & PLAIN == 0 {
+const fn check_plain(user: &User, plain: bool) -> Result<(), Refusal> {
+    if !plain {
         Ok(())
     } else if user.can(Privilege::DisableEncryption) {
         Err(Refusal(ErrorCode::UNSUPPORTED))
@@ -102,7 +99,7 @@ pub(crate) async fn download(
     }
     let request = DownloadFile::decode(payload).map_err(invalid)?;
     check(ctx, &user, parent(&request.path.0), FolderRight::Read)?;
-    check_plain(&user, request.options)?;
+    check_plain(&user, request.options & DownloadFile::PLAIN != 0)?;
     let store = store(ctx)?;
     let base = base(ctx, &store, &user).await?;
     let names = request.path.0.clone();
@@ -170,7 +167,7 @@ pub(crate) async fn upload(ctx: &Ctx<'_>, payload: &[u8], busy: bool) -> Result<
     let request = UploadFile::decode(payload).map_err(invalid)?;
     let name = files::upload_name(&request.strings.name, &request.strings.kind);
     check(ctx, &user, &request.folder.0, FolderRight::CreateFiles)?;
-    check_plain(&user, request.options)?;
+    check_plain(&user, request.options & UploadFile::PLAIN != 0)?;
     let store = store(ctx)?;
     let base = base(ctx, &store, &user).await?;
     let uploads = ctx.state.uploads.clone();

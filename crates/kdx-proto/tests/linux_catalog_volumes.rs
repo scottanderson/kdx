@@ -2,8 +2,8 @@
 
 use kdx_proto::msg::admin::{AccountClass, AccountClassIndex, MonitoredConnection};
 use kdx_proto::msg::file::{
-    CatalogStatus, FileSearch, FileSearchEntry, GenerateCatalog, LaunchFile, SetVolumeInfo,
-    VolumeInfo, ATTR_FILE,
+    CatalogStatus, FileListEntry, FileSearch, FileSearchEntry, GenerateCatalog, LaunchFile,
+    SetVolumeInfo, VolumeInfo,
 };
 use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{Color, FilePath, Privilege, Status};
@@ -194,7 +194,7 @@ fn file_search() {
     assert_eq!(hits.len(), 1);
     let hit = &hits[0];
     assert_eq!(hit.size, 6);
-    assert_eq!(hit.attributes, ATTR_FILE);
+    assert_eq!(hit.attributes, FileListEntry::FILE);
     assert_eq!(hit.created, hit.modified);
     assert_eq!(hit.kind_code, 0x10);
     assert!(hit.name.is_empty() && hit.kind.is_empty());

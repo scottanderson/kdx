@@ -335,7 +335,7 @@ async fn transfers_need_privileges_and_folder_access() {
     );
 
     let plain = DownloadFile {
-        options: 1,
+        options: DownloadFile::PLAIN,
         path: path(&["open.txt"]),
         ..DownloadFile::default()
     };

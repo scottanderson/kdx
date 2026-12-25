@@ -8,9 +8,7 @@ use kdx_proto::msg::chat::{
     ChatId, ChatListEntry, ChatRecord, ChatText, ChatTopicChanged, ChatWindowInfo, JoinChat,
     SetChatTopic,
 };
-use kdx_proto::msg::file::{
-    code_for_kind, kind_for_code, FileInfo, FileListEntry, ATTR_FOLDER, ATTR_HAS_ITEM,
-};
+use kdx_proto::msg::file::{code_for_kind, kind_for_code, FileInfo, FileListEntry};
 use kdx_proto::msg::news::{NewsgroupId, NewsgroupInfo};
 use kdx_proto::msg::server_info::{ServerGreeting, ServerSettings};
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, UploadFile, UploadReply};
@@ -108,9 +106,9 @@ fn files() {
             if let [first, second] = &list[..] {
                 assert_eq!(first.name, b"Admin Dropbox [DB]");
                 assert_eq!(second.name, b"Uploads [UL]");
-                assert!(list
-                    .iter()
-                    .all(|e| e.attributes == ATTR_FOLDER | ATTR_HAS_ITEM && e.is_folder()));
+                assert!(list.iter().all(|e| e.attributes
+                    == FileListEntry::FOLDER | FileListEntry::HAS_ITEM
+                    && e.is_folder()));
                 assert_eq!((first.access_item, second.access_item), (0x2c, 0x2b));
                 assert_eq!(kind_for_code(first.kind_code), Some(&b"folder/dropbox"[..]));
                 assert_eq!(

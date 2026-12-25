@@ -12,9 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
-use kdx_proto::msg::file::{
-    ATTR_ALIAS, ATTR_ALIAS_FOLDER, ATTR_DEVICE, ATTR_FILE, ATTR_FOLDER, ATTR_UNATTACHED,
-};
+use kdx_proto::msg::file::FileListEntry;
 use kdx_proto::msg::Privilege;
 use kdx_proto::ErrorCode;
 
@@ -218,7 +216,7 @@ impl Base {
     pub fn info(&self, item: &Path) -> Result<Entry, Refusal> {
         let name = item.file_name().map(name_bytes).unwrap_or_default();
         let mut entry = self.entry(item, name).map_err(refusal)?;
-        if entry.attributes & (ATTR_FOLDER | ATTR_ALIAS_FOLDER) != 0 {
+        if entry.attributes & (FileListEntry::FOLDER | FileListEntry::ALIAS_FOLDER) != 0 {
             let count = fs::read_dir(self.followed(item))
                 .map(|items| items.count())
                 .unwrap_or(0);
@@ -284,16 +282,18 @@ impl Base {
         let own = item.symlink_metadata()?;
         let (attributes, meta) = if own.file_type().is_symlink() {
             match self.original(item) {
-                Some(meta) if meta.is_dir() => (ATTR_ALIAS | ATTR_ALIAS_FOLDER, meta),
-                Some(meta) => (ATTR_ALIAS, meta),
-                None => (ATTR_ALIAS | ATTR_UNATTACHED, own),
+                Some(meta) if meta.is_dir() => {
+                    (FileListEntry::ALIAS | FileListEntry::ALIAS_FOLDER, meta)
+                }
+                Some(meta) => (FileListEntry::ALIAS, meta),
+                None => (FileListEntry::ALIAS | FileListEntry::UNATTACHED, own),
             }
         } else if own.is_dir() {
-            (ATTR_FOLDER, own)
+            (FileListEntry::FOLDER, own)
         } else if is_device(&own) {
-            (ATTR_DEVICE, own)
+            (FileListEntry::DEVICE, own)
         } else {
-            (ATTR_FILE, own)
+            (FileListEntry::FILE, own)
         };
         let (created, modified) = times(&meta);
         let kind = kind(&name, attributes);
@@ -384,7 +384,7 @@ pub(crate) struct Entry {
 impl Entry {
     /// Whether the entry is a folder, or an alias to one.
     pub const fn is_folder(&self) -> bool {
-        self.attributes & (ATTR_FOLDER | ATTR_ALIAS_FOLDER) != 0
+        self.attributes & (FileListEntry::FOLDER | FileListEntry::ALIAS_FOLDER) != 0
     }
 }
 
@@ -447,13 +447,13 @@ pub(crate) fn extension(name: &[u8]) -> Option<&[u8]> {
 
 /// The kind of an item named `name` with `attributes`, from what it is or its extension.
 pub(crate) fn kind(name: &[u8], attributes: u32) -> Vec<u8> {
-    if attributes & ATTR_UNATTACHED != 0 {
+    if attributes & FileListEntry::UNATTACHED != 0 {
         return b"alias/unattached".to_vec();
     }
-    if attributes & ATTR_ALIAS_FOLDER != 0 {
+    if attributes & FileListEntry::ALIAS_FOLDER != 0 {
         return b"alias/folder".to_vec();
     }
-    if attributes & ATTR_FOLDER != 0 {
+    if attributes & FileListEntry::FOLDER != 0 {
         return b"folder".to_vec();
     }
     let Some(ext) = short_extension(name) else {
@@ -842,21 +842,24 @@ mod tests {
 
     #[test]
     fn kinds_come_from_up_to_3_bytes_of_extension() {
-        assert_eq!(kind(b"upload.txt", ATTR_FILE), b"text/plain");
-        assert_eq!(kind(b"UPLOAD.TXT", ATTR_FILE), b"text/plain");
-        assert_eq!(kind(b"cli-big.bin", ATTR_FILE), b"exttype/bin");
-        assert_eq!(kind(b"a.xy", ATTR_FILE), b"exttype/xy ");
-        assert_eq!(kind(b"x.ab.", ATTR_FILE), b"exttype/ab.");
-        assert_eq!(kind(b"page.html", ATTR_FILE), b"data");
-        assert_eq!(kind(b"README", ATTR_FILE), b"data");
-        assert_eq!(kind(b"x.c", ATTR_FILE), b"text/source");
-        assert_eq!(kind(b"a.txt", ATTR_ALIAS), b"text/plain");
+        assert_eq!(kind(b"upload.txt", FileListEntry::FILE), b"text/plain");
+        assert_eq!(kind(b"UPLOAD.TXT", FileListEntry::FILE), b"text/plain");
+        assert_eq!(kind(b"cli-big.bin", FileListEntry::FILE), b"exttype/bin");
+        assert_eq!(kind(b"a.xy", FileListEntry::FILE), b"exttype/xy ");
+        assert_eq!(kind(b"x.ab.", FileListEntry::FILE), b"exttype/ab.");
+        assert_eq!(kind(b"page.html", FileListEntry::FILE), b"data");
+        assert_eq!(kind(b"README", FileListEntry::FILE), b"data");
+        assert_eq!(kind(b"x.c", FileListEntry::FILE), b"text/source");
+        assert_eq!(kind(b"a.txt", FileListEntry::ALIAS), b"text/plain");
         assert_eq!(
-            kind(b"a.txt", ATTR_ALIAS | ATTR_UNATTACHED),
+            kind(b"a.txt", FileListEntry::ALIAS | FileListEntry::UNATTACHED),
             b"alias/unattached"
         );
-        assert_eq!(kind(b"x", ATTR_ALIAS | ATTR_ALIAS_FOLDER), b"alias/folder");
-        assert_eq!(kind(b"Uploads [UL]", ATTR_FOLDER), b"folder");
+        assert_eq!(
+            kind(b"x", FileListEntry::ALIAS | FileListEntry::ALIAS_FOLDER),
+            b"alias/folder"
+        );
+        assert_eq!(kind(b"Uploads [UL]", FileListEntry::FOLDER), b"folder");
     }
 
     #[test]
