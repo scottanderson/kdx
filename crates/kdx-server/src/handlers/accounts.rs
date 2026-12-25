@@ -12,7 +12,7 @@ use super::{invalid, Ctx, Handled, Reply};
 use crate::account::{account_color, effective_privileges, merged_privileges};
 use crate::error::{code, Refusal};
 use crate::state::User;
-use crate::{text, time};
+use crate::{limits, text, time};
 
 /// The longest login that 507 Create Account and 511 Set Account take.
 const MAX_LOGIN: usize = 0x3f;
@@ -25,6 +25,21 @@ const MAX_EDITOR: usize = 0x40;
 
 /// The smallest 504 Set Account Class: the class record up to its strings.
 const MIN_CLASS_LEN: usize = 0x38;
+
+/// Offset of the editor login length in 504 Set Account Class.
+const CLASS_EDITOR_LEN_AT: usize = 0x36;
+
+/// Offset of the editor login length in 507 Create Account.
+const ACCOUNT_EDITOR_LEN_AT: usize = 0x7d;
+
+/// The request with its editor login length set to 0, for handlers that ignore the editor.
+fn without_editor(payload: &[u8], len_at: usize) -> Vec<u8> {
+    let mut payload = payload.to_vec();
+    if let Some(len) = payload.get_mut(len_at) {
+        *len = 0;
+    }
+    payload
+}
 
 /// Refuses privileges that the requester lacks and would give away.
 ///
@@ -86,7 +101,7 @@ fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
     ctx.user().ok_or(Refusal(code::ACCESS_DENIED))
 }
 
-/// Gives a logged-in user their account's current class, privileges, color, and name.
+/// Gives a logged-in user their account's current class, privileges, flood limit, color, and name.
 ///
 /// If the color changes, and the others know the user, they all get 102 User Changed.
 async fn refresh(ctx: &Ctx<'_>, user_id: u32) {
@@ -106,6 +121,9 @@ async fn refresh(ctx: &Ctx<'_>, user_id: u32) {
     ctx.state.update_user(user_id, |u| {
         u.class_index = account.class_index;
         u.privileges = privileges;
+        u.flood_limit = class
+            .as_ref()
+            .map_or(limits::DEFAULT_FLOOD_LIMIT, |c| c.flood_protection);
         if class.is_some() {
             let color = account_color(class.as_ref(), &account);
             recolored = u.record.account_color != color;
@@ -154,7 +172,8 @@ pub(super) async fn set_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     if payload.len() < MIN_CLASS_LEN {
         return Err(Refusal(code::INVALID_VALUE));
     }
-    let sent = AccountClass::decode_set(payload).map_err(invalid)?;
+    let sent =
+        AccountClass::decode_set(&without_editor(payload, CLASS_EDITOR_LEN_AT)).map_err(invalid)?;
     check_grant(&user, sent.privileges)?;
     let accounts = &ctx.state.providers().accounts;
     accounts
@@ -229,7 +248,7 @@ fn stored(sent: Account, requester: &User) -> Account {
 /// 507 Create Account.
 pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
-    let sent = Account::decode(payload).map_err(invalid)?;
+    let sent = Account::decode(&without_editor(payload, ACCOUNT_EDITOR_LEN_AT)).map_err(invalid)?;
     let accounts = &ctx.state.providers().accounts;
     let class = accounts.class(sent.class_index).await;
     check_grant(&user, merged_privileges(class.as_ref(), &sent))?;
@@ -369,7 +388,7 @@ pub(super) async fn list(ctx: &Ctx<'_>) -> Handled {
             let turns_off = a.privilege_mask & !a.privileges != Privileges::NONE;
             let class = classes.iter().find(|c| c.index == a.class_index);
             AccountListEntry {
-                created: a.created,
+                created: a.modified,
                 last_login: a.last_login,
                 overrides: u32::from(turns_on) | u32::from(turns_off) << 1,
                 class_index: a.class_index,

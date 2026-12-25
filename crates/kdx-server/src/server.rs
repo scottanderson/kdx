@@ -35,6 +35,9 @@ pub struct Server {
 
 impl Server {
     /// A server with `config` and `providers` that proves itself with `table`.
+    ///
+    /// The strings in `config` must keep to their limits, which only
+    /// [`SharedState::set_config`] checks.
     pub fn new(config: ServerConfig, providers: Providers, table: ChallengeTable) -> Self {
         Self {
             state: Arc::new(SharedState::new(config, providers, table)),

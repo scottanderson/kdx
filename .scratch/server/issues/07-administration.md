@@ -70,3 +70,11 @@ kinds of file transfers, and so do the notice of the shutdown and the error of
 the upgrade. `crates/kdx-server/tests/admin.rs` checks the disconnects and
 bans, the user info, the connection monitor, the history, and the errors of
 shutdown.
+
+## Comments
+
+A [172 Set Server Settings](../../../docs/protocol/messages/administration.md#m172)
+blob that `ServerSettings` can't decode as a whole changes no setting, even if
+only one section is bad. Server 1.620 reads each section on its own, at its
+table offset and length, and takes the ones it can (`FUN_08060268`).
+[Issue 17](17-settings-sections.md) is to do the same.

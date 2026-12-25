@@ -61,7 +61,13 @@ pub enum ServerEvent {
     ShuttingDown {
         /// The user who sent it.
         user_id: u32,
-        /// Its mode: bit 0 exits the program, bit 1 restarts the computer, bit 2 shuts it down.
+        /// Its mode, the bits of [`ShutdownServer::EXIT`],
+        /// [`ShutdownServer::RESTART_COMPUTER`], and
+        /// [`ShutdownServer::SHUT_DOWN_COMPUTER`].
+        ///
+        /// [`ShutdownServer::EXIT`]: kdx_proto::msg::admin::ShutdownServer::EXIT
+        /// [`ShutdownServer::RESTART_COMPUTER`]: kdx_proto::msg::admin::ShutdownServer::RESTART_COMPUTER
+        /// [`ShutdownServer::SHUT_DOWN_COMPUTER`]: kdx_proto::msg::admin::ShutdownServer::SHUT_DOWN_COMPUTER
         mode: u8,
     },
 }
