@@ -46,7 +46,10 @@ for step in "${steps[@]}"; do
             fi
             ;;
         fmt) cargo_pinned fmt --all --check ;;
-        clippy) cargo_pinned clippy --workspace --all-targets -- -D warnings ;;
+        clippy)
+            cargo_pinned clippy --workspace --all-targets -- -D warnings
+            cargo_pinned clippy -p kdx-daemon --all-targets --no-default-features -- -D warnings
+            ;;
         test) cargo_pinned test --workspace ;;
         docs) python3 -I ci/check-docs.py ;;
         spelling) tool codespell codespell ;;

@@ -8,21 +8,42 @@ repository.workspace = true
 readme = "README.md"
 description = "A KDX server daemon"
 
+[features]
+default = ["cli"]
+# What only the program needs; an app that uses the library can turn it off.
+cli = [
+    "dep:anyhow",
+    "dep:clap",
+    "dep:futures-util",
+    "dep:kdx-client",
+    "dep:tracing",
+    "dep:tracing-subscriber",
+    "tokio/macros",
+    "tokio/net",
+    "tokio/rt-multi-thread",
+    "tokio/signal",
+]
+
+[[bin]]
+name = "kdx-daemon"
+required-features = ["cli"]
+
 [dependencies]
 kdx-proto.workspace = true
-kdx-client.workspace = true
+kdx-client = { workspace = true, optional = true }
 kdx-server.workspace = true
-anyhow = "1.0.104"
+anyhow = { version = "1.0.104", optional = true }
 async-trait = "0.1.89"
-clap = { version = "4.6.7", features = ["derive", "env"] }
-futures-util = "0.3.34"
+clap = { version = "4.6.7", features = ["derive", "env"], optional = true }
+futures-util = { version = "0.3.34", optional = true }
 thiserror = "2.0.21"
-tokio = { version = "1.53.2", features = ["macros", "net", "rt-multi-thread", "signal", "sync"] }
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tokio = { version = "1.53.2", features = ["rt", "sync"] }
+tracing = { version = "0.1.44", optional = true }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"], optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+tokio = { version = "1.53.2", features = ["macros"] }
 
 [lints]
 workspace = true

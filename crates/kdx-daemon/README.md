@@ -31,6 +31,13 @@ folder too. Only one process at a time may use a data folder: each one keeps the
 records in memory and writes a whole file after each change, so two would lose
 each other's changes.
 
+The program's own dependencies, such as `clap`, are behind the `cli` feature,
+which is on by default. A program that uses only the library can turn it off:
+
+```sh
+cargo add kdx-daemon --no-default-features
+```
+
 If a record file can't be read, the server does not start, and the file stays
 as it is.
 
