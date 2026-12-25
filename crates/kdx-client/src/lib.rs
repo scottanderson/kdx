@@ -28,12 +28,21 @@ pub use client::{Client, Event, ServerError};
 pub use tracker::Tracker;
 
 /// Login details for [`Connection::connect`].
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Login {
     /// Account login; empty for a guest login.
     pub name: Vec<u8>,
     /// Account password; empty for a guest login.
     pub password: Vec<u8>,
+}
+
+impl std::fmt::Debug for Login {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Login")
+            .field("name", &self.name)
+            .field("password", &"..")
+            .finish()
+    }
 }
 
 /// An authenticated connection to a KDX server.

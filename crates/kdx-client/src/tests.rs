@@ -398,3 +398,14 @@ async fn tracker() {
     let (greeting, _) = tracker.next_event().await.unwrap();
     assert_eq!(greeting.kind, MessageType::SERVER_GREETING);
 }
+
+#[test]
+fn login_debug_hides_the_password() {
+    let login = Login {
+        name: b"admin".to_vec(),
+        password: b"secret".to_vec(),
+    };
+    let shown = format!("{login:?}");
+    assert!(shown.contains(&format!("{:?}", login.name)), "{shown}");
+    assert!(!shown.contains(&format!("{:?}", login.password)), "{shown}");
+}
