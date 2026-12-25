@@ -5,6 +5,7 @@ use super::chat::ChatRecord;
 use super::{DecodeError, EncodeError};
 use crate::account::AccountKey;
 use crate::handshake::SUB_PROTOCOL_KDX;
+use crate::registration::ServerId;
 use crate::wire::{clamp_u32, len_u8, pad4, widen, Reader, Writer};
 
 /// What the server tells a client right after it logs in.
@@ -687,7 +688,7 @@ pub struct MainSettings {
     pub ignored_28: [u8; 4],
     /// The server ID of the tracker registration, which only the settings
     /// file holds; 0 on the wire.
-    pub server_id: [u8; 12],
+    pub server_id: ServerId,
     /// Bytes per second; 0 when off.
     pub total_outgoing_speed_limit: u32,
     /// Bytes 0x3c to 0x51; unused, and 0 as sent.
@@ -739,7 +740,7 @@ impl MainSettings {
         let flags = r.at(0x23).u8()?;
         let port = r.u32()?;
         let ignored_28 = r.array()?;
-        let server_id = r.at(0x2c).array()?;
+        let server_id = ServerId(r.at(0x2c).array()?);
         let total_outgoing_speed_limit = r.at(0x38).u32()?;
         let ignored_3c = r.array()?;
         let name_len = r.at(0x52).u8()?;
@@ -794,7 +795,7 @@ impl MainSettings {
             .u8(self.flags)
             .u32(self.port)
             .bytes(&self.ignored_28)
-            .bytes(&self.server_id)
+            .bytes(&self.server_id.0)
             .u32(self.total_outgoing_speed_limit)
             .bytes(&self.ignored_3c)
             .at(0x52)
@@ -825,7 +826,7 @@ impl Default for MainSettings {
             flags: 0,
             port: 10700,
             ignored_28: [0; 4],
-            server_id: [0; 12],
+            server_id: ServerId::default(),
             total_outgoing_speed_limit: 0,
             ignored_3c: [0; 22],
             ignored_54: 0,

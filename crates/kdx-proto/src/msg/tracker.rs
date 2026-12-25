@@ -9,6 +9,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use super::server_info::ServerGreeting;
 use super::{DecodeError, EncodeError};
 use crate::handshake::SUB_PROTOCOL_KDX;
+use crate::registration::ServerId;
 use crate::wire::{len_u8, Reader, Writer};
 use crate::AccountKey;
 
@@ -451,7 +452,7 @@ pub struct GeneralSettings {
     /// Bytes 0x28 to 0x2b; zero from the tracker and the client, and neither reads them.
     pub ignored_28: [u8; 4],
     /// Server ID for upstream registrations, taken from the settings file only.
-    pub server_id: [u8; 12],
+    pub server_id: ServerId,
     /// Bytes 0x38 to 0x45; zero from the tracker and the client, and neither reads them.
     pub ignored_38: [u8; 0x0e],
     /// Bytes 0x48 to 0x4b; zero from the tracker and the client, and neither reads them.
@@ -481,7 +482,7 @@ impl GeneralSettings {
         let flags = r.at(0x20).u32()?;
         let tracker_port = r.u32()?;
         let ignored_28 = r.array()?;
-        let server_id = r.at(0x2c).array()?;
+        let server_id = ServerId(r.at(0x2c).array()?);
         let ignored_38 = r.at(0x38).array()?;
         let name_len = r.at(0x46).u8()?;
         let description_len = r.u8()?;
@@ -512,7 +513,7 @@ impl GeneralSettings {
             .u32(self.flags)
             .u32(self.tracker_port)
             .bytes(&self.ignored_28)
-            .bytes(&self.server_id)
+            .bytes(&self.server_id.0)
             .bytes(&self.ignored_38)
             .at(0x46)
             .u8(len_u8(&self.name, "tracker name")?)

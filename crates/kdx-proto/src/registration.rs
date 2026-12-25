@@ -6,13 +6,24 @@ use crate::handshake::SUB_PROTOCOL_KDX;
 use crate::msg::{DecodeError, EncodeError};
 use crate::wire::{len_u8, Reader, Writer};
 
+/// The ID that a server or a tracker registers with: random words from its first run.
+///
+/// It stays in the settings file. No tracker reads it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ServerId(pub [u8; Self::LEN]);
+
+impl ServerId {
+    /// Length in bytes.
+    pub const LEN: usize = 12;
+}
+
 /// A registration datagram, decrypted.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Registration {
     /// Bit 0 is [`Self::FROM_TRACKER`].
     pub flags: u16,
-    /// Random words the sender picks on its first run; no tracker reads them.
-    pub server_id: [u8; 12],
+    /// The sender's ID, which no tracker reads.
+    pub server_id: ServerId,
     /// The sender's TCP port; part of the server's identity on the tracker.
     pub server_port: u32,
     /// Bytes 0x1c to 0x23; zero from every sender, and no tracker reads them.
@@ -70,7 +81,7 @@ impl Registration {
         }
         let flags = r.u16()?;
         let stored = r.u32()?;
-        let server_id = r.array()?;
+        let server_id = ServerId(r.array()?);
         let server_port = r.u32()?;
         let ignored_1c = r.at(0x1c).array()?;
         let users = r.u16()?;
@@ -135,7 +146,7 @@ impl Registration {
             .u16(Self::VERSION)
             .u16(self.flags)
             .bytes(&Self::CHECKSUM_PLACEHOLDER)
-            .bytes(&self.server_id)
+            .bytes(&self.server_id.0)
             .u32(self.server_port)
             .bytes(&self.ignored_1c)
             .u16(self.users)

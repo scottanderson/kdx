@@ -47,7 +47,7 @@ use kdx_proto::msg::view_display::{
 use kdx_proto::msg::{
     Color, FilePath, PrivateMessage, Privileges, ServerInfo, Status, UserInfo, UserRecord,
 };
-use kdx_proto::registration::Registration;
+use kdx_proto::registration::{Registration, ServerId};
 use kdx_proto::{AccountKey, ErrorCode, MessageType};
 
 use crate::{quoted, time_1900};
@@ -348,6 +348,12 @@ impl Value for handshake::Status {
             Self::Other(byte) => out.line(name, format_args!("{byte:#x}")),
             known => out.line(name, format_args!("{:#x} {known:?}", known.to_byte())),
         }
+    }
+}
+
+impl Value for ServerId {
+    fn value(&self, name: &str, out: &mut Out) {
+        self.0.value(name, out);
     }
 }
 

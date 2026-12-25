@@ -8,6 +8,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use kdx_proto::msg::tracker::{AdminSettings, GeneralSettings, TrackerSettings};
+use kdx_proto::registration::ServerId;
 use kdx_proto::AccountKey;
 
 /// The default tracker port, for both TCP and UDP.
@@ -78,7 +79,7 @@ pub struct Settings {
     /// The four limits of the general section, read from the file only.
     pub limits: [i16; 4],
     /// Server ID for upstream registrations, read from the file only.
-    pub server_id: [u8; 12],
+    pub server_id: ServerId,
     /// The upstream tracker entries, as their section bytes.
     pub upstream: Vec<u8>,
     /// Groups, sorted by name.
@@ -119,7 +120,7 @@ impl Settings {
             register: false,
             greeting_enabled: false,
             limits: [0; 4],
-            server_id: [0; 12],
+            server_id: ServerId::default(),
             upstream: Vec::new(),
             groups: FRESH_GROUPS
                 .iter()
@@ -166,7 +167,11 @@ impl Settings {
             flags: (u32::from(self.register) * GeneralSettings::REGISTER)
                 | (u32::from(self.greeting_enabled) * GeneralSettings::GREETING_ENABLED),
             tracker_port: u32::from(self.tracker_port),
-            server_id: if secrets { self.server_id } else { [0; 12] },
+            server_id: if secrets {
+                self.server_id
+            } else {
+                ServerId::default()
+            },
             name: self.name.clone(),
             description: self.description.clone(),
             ..GeneralSettings::default()
@@ -363,7 +368,7 @@ mod tests {
         let mut settings = Settings::new(b"admin", b"pw");
         settings.name = b"T".to_vec();
         settings.limits = [1, 2, 3, 4];
-        settings.server_id = [7; 12];
+        settings.server_id = ServerId([7; ServerId::LEN]);
         settings.greeting = b"\0\0\0\0hi".to_vec();
         settings.greeting_enabled = true;
         let blob = settings.to_blob(true);
