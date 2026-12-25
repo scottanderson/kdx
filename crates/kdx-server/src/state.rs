@@ -384,13 +384,14 @@ impl SharedState {
             .clone()
     }
 
-    /// Replaces the settings; new logins see them at once.
+    /// Replaces the settings; new logins and running downloads see them at once.
     ///
     /// Refuses settings whose name, description, or address is longer than
     /// its limit, so that every login still gets 105 Server Info.
     pub fn set_config(&self, config: ServerConfig) -> Result<(), ConfigError> {
         config.check()?;
         *self.config.write().unwrap_or_else(|e| e.into_inner()) = config;
+        self.apply_speed_limits(None);
         Ok(())
     }
 
@@ -612,8 +613,9 @@ impl SharedState {
     /// Sets the speed limit of the running downloads of `parent`, or of every user,
     /// and sends 419 Notify Speed Limit to each user whose limit changed.
     pub(crate) fn apply_speed_limits(&self, parent: Option<u32>) {
-        let total = self.config().speed_limit;
         let mut inner = self.lock();
+        // Read under the lock, so that a call with an older total cannot come last.
+        let total = self.config().speed_limit;
         let running = inner
             .users
             .iter()
@@ -639,12 +641,11 @@ impl SharedState {
                 changed.push((entry.user.user_id, limit));
             }
         }
-        drop(inner);
         for (user_id, limit) in changed {
             let notice = NotifySpeedLimit {
                 bytes_per_second: limit,
             };
-            self.send_to(
+            inner.notify(
                 user_id,
                 MessageType::NOTIFY_SPEED_LIMIT,
                 notice.encode().to_vec(),

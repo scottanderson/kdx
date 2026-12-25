@@ -110,7 +110,7 @@ async fn begin<'a>(
     Ok((changing, user))
 }
 
-/// Gives a logged-in user their account's current class, privileges, flood limit, color, and name.
+/// Gives a logged-in user their account's current class, privileges, limits, color, and name.
 ///
 /// If the color changes, and the others know the user, they all get 102 User Changed.
 async fn refresh(ctx: &Ctx<'_>, user_id: u32) {
@@ -140,12 +140,14 @@ async fn refresh(ctx: &Ctx<'_>, user_id: u32) {
         u.flood_limit = class
             .as_ref()
             .map_or(limits::DEFAULT_FLOOD_LIMIT, |c| c.flood_protection);
+        u.speed_limit = class.as_ref().map_or(0, |c| c.speed_limit);
         if class.is_some() {
             let color = account_color(class.as_ref(), &account);
             recolored = u.record.account_color != color;
             u.record.account_color = color;
         }
     });
+    ctx.state.apply_speed_limits(Some(user_id));
     if !privileges.contains(Privilege::UseAnyName) && !account.name.is_empty() {
         ctx.state.set_nick(user_id, &account.name);
     }
@@ -463,6 +465,36 @@ mod tests {
         assert_eq!(refused.0, code::ACCESS_DENIED);
         let accounts = &state.providers().accounts;
         assert!(accounts.account(b"guest").await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_running_download_gets_the_speed_limit_of_a_changed_class_or_account() {
+        let server = testing::server();
+        let admin = TestClient::login(&server, b"admin").await;
+        let guest = TestClient::login(&server, b"guest").await;
+        let state = server.state();
+        let accounts = &state.providers().accounts;
+        let user = state.user(guest.user_id).unwrap();
+        let (own, ..) = state.connect(user.address).unwrap();
+        assert!(state.attach(own, guest.user_id));
+        assert!(state.start_download(guest.user_id, own, false));
+        let ctx = Ctx::new(state, admin.user_id, user.address);
+
+        let mut class = accounts.class(user.class_index).await.unwrap().unwrap();
+        class.speed_limit = 8;
+        let changed = class.encode_set().unwrap();
+        let reply = dispatch(&ctx, MessageType::SET_ACCOUNT_CLASS, &changed).await;
+        assert!(matches!(reply, Some(Ok(Reply::Success(_)))));
+        assert_eq!(state.download_limit(own), 8 << 10);
+
+        let mut account = accounts.account(b"guest").await.unwrap().unwrap();
+        account.editor = b"guest".to_vec();
+        account.privileges.insert(Privilege::IgnoreSpeedLimits);
+        account.privilege_mask.insert(Privilege::IgnoreSpeedLimits);
+        let changed = account.encode().unwrap();
+        let reply = dispatch(&ctx, MessageType::SET_ACCOUNT, &changed).await;
+        assert!(matches!(reply, Some(Ok(Reply::Success(_)))));
+        assert_eq!(state.download_limit(own), 0);
     }
 
     #[test]

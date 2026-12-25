@@ -66,6 +66,11 @@ kdx-server gives each limited download its own timer, which starts with the
 download and its first budget. The rate stays the same, but a short download
 does not wait for a tick that another download set.
 
+Server 1.620 also works out new limits on that timer, so a change of a class,
+an account, or the settings does not reach the running downloads while none of
+them has a limit. <!-- [S `FUN_08052554`] --> kdx-server works out the limits
+at once.
+
 ### Protocol errors in a transfer
 
 When a client breaks the protocol on a transfer connection, for example with
