@@ -103,3 +103,44 @@ so that it gets each new record. Then, with Client 1.620 beta 5 in the view:
 The results of steps 6 to 10 are guesses from the code. <!-- [I] -->
 
 ## Comments
+
+### 2026-12-24: triage
+
+Done: issue 06 and `captures/win-view-display.pcapng` cover the run codes, the
+first
+[903 View Display Update](../../../docs/protocol/messages/view-display.md#m903),
+and the formats of all the view display messages. Everything that this issue
+lists is from the binary only.
+
+Left: all ten steps. `lab/kdx-lab server win` runs `KDXServer.exe` alone under
+`wine`, with no virtual desktop and no second program, so step 1 needs a change
+to `lab/kdx-lab` first.
+
+Open questions for the human:
+
+- How much does this capture matter? The Rust server does not serve the view
+  display (server 28), and gives
+  [900 Open View Display](../../../docs/protocol/messages/view-display.md#m900)
+  no reply. So the capture only checks the client's decoder and the Windows
+  server.
+- Can the server and Notepad share one Wine virtual desktop in the sandbox?
+  `wine_app` starts one program in its own sandbox, so the second program
+  must probably start in the same sandbox, with the same prefix and the same
+  wineserver.
+- If the grab is still black in a virtual desktop, does the issue stop there,
+  or is a Windows host in scope?
+- Who drives the clients? `AGENTS.md` lets an agent drive the GUI with
+  `xdotool`, but the click, the typing, and the resize must reach the server's
+  desktop, and a person can see at once whether they do.
+
+Suggested split:
+
+1. Add a virtual desktop option to `kdx-lab server win`, with a second program
+   on the same desktop (task, ready-for-agent: a small change to
+   `lab/kdx-lab` and `lab/README.md`, which an agent can test with
+   `kdx-lab status` and a screenshot).
+2. The capture itself, all its steps, with its note
+   in `captures/` under the scenario's name, blocked by 1.
+
+Recommend ready-for-human for the capture (2), since it needs the lab, a
+check by eye that the screen has real pixels, and possibly a fallback.

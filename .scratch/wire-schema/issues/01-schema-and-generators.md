@@ -73,3 +73,45 @@ stages, so the first one is useful on its own:
 
 Done when a change to a field is made in one place and the docs, the codec, and
 the checks follow.
+
+## Comments
+
+### 2026-12-24: triage
+
+Done:
+
+- `ci/check-docs.py` already compares each struct table with the `pub` fields
+  of the Rust type of the same name (`check_rust_fields`). It reads the Rust
+  source with regular expressions, so it sees field names only, not types or
+  sizes.
+- `ServerListEntry` is done, as the notes say.
+
+Left: all four gaps. The composite rows are all still there: the tracker
+settings `sections`, the folder-access `flags` and `rest`, and the gconsole
+`records`. Message-formats 16, the string-order audit by hand, is done.
+
+Open questions for the human:
+
+- Is this work for now? Stage 2 rewrites `kdx-proto` and the message docs, so
+  it is cheaper when no other branch changes them.
+- Does stage 1 alone meet your need? It stops a mismatch, but a change to a
+  field still goes in two places.
+- Which formats can the prototype try? A Markdown table kept as the source
+  keeps the docs as they are, but a generator must then parse Markdown.
+- Does the generator run in `ci/check` as a check that the generated files are
+  current, or does a person run it?
+
+Suggested split, under a new spec for wire-schema that `.scratch/README.md`
+links in place of the bare issue:
+
+1. A prototype on the three messages named in the notes, which compares two
+   schema formats and records the choice (Type: prototype).
+2. Decide the composite rows, one at a time, in the table and in the Rust,
+   before any generator (Type: task, small).
+3. Stage 1: generate the tables, and test the codecs against the schemas.
+4. Stage 2: generate the Rust, with a hook for handwritten fields.
+
+Recommend: keep this issue as the plan, and make the four issues above.
+Issue 1 is ready-for-agent once the user names the formats to compare. Issue
+2 is ready-for-agent now, but each row needs a choice of structure that the
+user may want to see first. Issues 3 and 4 stay needs-triage until 1 is done.
