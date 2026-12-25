@@ -1,6 +1,7 @@
 //! Error codes of 1 Status, and the errors of providers.
 
-use std::borrow::Cow;
+use std::error::Error;
+use std::sync::Arc;
 
 /// Error codes that the server sends in 1 Status.
 pub mod code {
@@ -49,7 +50,8 @@ pub mod code {
 }
 
 /// Why a provider refused a change.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
+#[non_exhaustive]
 pub enum StoreError {
     /// The item does not exist.
     #[error("item does not exist")]
@@ -60,12 +62,31 @@ pub enum StoreError {
     /// A value is not valid.
     #[error("invalid {0}")]
     Invalid(&'static str),
-    /// The storage failed, such as a disk write.
-    #[error("{0}")]
-    Failed(Cow<'static, str>),
+    /// The storage failed, such as a disk write; see [`StoreError::failed`].
+    #[error("storage failed")]
+    Failed(#[source] Arc<dyn Error + Send + Sync>),
 }
 
+/// Two [`StoreError::Failed`] are equal only if they share one cause.
+impl PartialEq for StoreError {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::NotFound, Self::NotFound) | (Self::Exists, Self::Exists) => true,
+            (Self::Invalid(a), Self::Invalid(b)) => a == b,
+            (Self::Failed(a), Self::Failed(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for StoreError {}
+
 impl StoreError {
+    /// A [`StoreError::Failed`] with `cause`, which may be an error or a message.
+    pub fn failed(cause: impl Into<Box<dyn Error + Send + Sync>>) -> Self {
+        Self::Failed(Arc::from(cause.into()))
+    }
+
     /// The 1 Status error code for this error.
     pub const fn code(&self) -> u32 {
         match self {
@@ -79,12 +100,12 @@ impl StoreError {
 
 /// A request that the server refuses with 1 Status and this error code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Refusal(pub u32);
+pub(crate) struct Refusal(pub u32);
 
 impl From<StoreError> for Refusal {
     fn from(err: StoreError) -> Self {
-        if let StoreError::Failed(why) = &err {
-            tracing::warn!("provider failed: {why}");
+        if let StoreError::Failed(cause) = &err {
+            tracing::warn!("provider failed: {cause}");
         }
         Self(err.code())
     }
@@ -99,5 +120,20 @@ impl From<kdx_proto::msg::DecodeError> for Refusal {
 impl From<kdx_proto::msg::EncodeError> for Refusal {
     fn from(_: kdx_proto::msg::EncodeError) -> Self {
         Self(code::INVALID_VALUE)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_keeps_its_cause() {
+        let io = std::io::Error::other("disk full");
+        let err = StoreError::failed(io);
+        assert_eq!(err.source().unwrap().to_string(), "disk full");
+        assert_eq!(err.code(), code::UNKNOWN);
+        assert_eq!(err, err.clone());
+        assert_ne!(err, StoreError::failed("disk full"));
     }
 }

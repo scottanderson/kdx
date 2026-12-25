@@ -42,6 +42,9 @@ can replace one at a time:
 - `ServerPolicy` sets the version and the default texts. `KdxPolicy` uses the
   original's values.
 
+The storage traits are async: each `impl` of one takes the
+`#[kdx_server::async_trait]` attribute.
+
 `Providers::kdx` puts these together, in memory, with the accounts, classes,
 chats, newsgroups, and folder access items of a new KDX Server.
 
@@ -49,17 +52,20 @@ An application, such as a GUI, watches and controls a running server through
 `Server::state`. It lists the users, follows `ServerEvent`s, changes the
 `ServerConfig`, and shuts the server down.
 
-```rust
+```rust,no_run
+use kdx_proto::ChallengeTable;
 use kdx_server::{Providers, Server, ServerConfig};
 
-let server = Server::new(ServerConfig::default(), Providers::kdx(b"secret"), table);
-let mut events = server.state().subscribe();
-tokio::spawn(async move {
-    while let Ok(event) = events.recv().await {
-        println!("{event:?}");
-    }
-});
-server.run("0.0.0.0:10700").await?;
+async fn run(table: ChallengeTable) -> std::io::Result<()> {
+    let server = Server::new(ServerConfig::default(), Providers::kdx(b"secret"), table);
+    let mut events = server.state().subscribe();
+    tokio::spawn(async move {
+        while let Ok(event) = events.recv().await {
+            println!("{event:?}");
+        }
+    });
+    server.run("0.0.0.0:10700").await
+}
 ```
 
 `Acceptor` runs the server's side of the handshake on any async stream. The
