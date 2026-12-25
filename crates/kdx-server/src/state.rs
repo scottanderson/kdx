@@ -499,12 +499,12 @@ impl SharedState {
         }
     }
 
-    /// Sends a notification to each user in `user_ids`.
+    /// Sends a notification to each user in `user_ids`; one who has not logged in loses it.
     pub(crate) fn send_each(&self, user_ids: &[u32], kind: MessageType, payload: &[u8]) {
         let payload = Bytes::copy_from_slice(payload);
         let inner = self.lock();
         for &user_id in user_ids {
-            if let Some(entry) = inner.entry(user_id) {
+            if let Some(entry) = inner.entry(user_id).filter(|e| e.user.logged_in) {
                 let _ = entry.tx.send(Outgoing::Message(kind, payload.clone()));
             }
         }
@@ -581,6 +581,7 @@ mod tests {
         let state = SharedState::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
         let (user_id, mut rx, _) = state.connect(SocketAddr::from(([127, 0, 0, 1], 1)));
         state.send_to(user_id, MessageType::PING, Vec::new());
+        state.send_each(&[user_id], MessageType::PING, &[]);
         assert!(rx.try_recv().is_err());
         state.log_in(state.user(user_id).unwrap());
         state.send_to(user_id, MessageType::PING, Vec::new());
