@@ -21,6 +21,8 @@ mod user;
 pub(crate) enum Reply {
     /// No reply.
     None,
+    /// The handler queued the reply itself, with [`Inner::reply`](crate::state::Inner::reply).
+    Queued,
     /// A reply of this type.
     Message(MessageType, Vec<u8>),
     /// 1 Status success with this value.
@@ -130,7 +132,7 @@ const fn also_needs(kind: MessageType) -> &'static [Privilege] {
     }
 }
 
-/// Refuses a request that the user has no privilege for, before its handler runs.
+/// Refuses a request that the user has no privilege for.
 fn check_privilege(ctx: &Ctx<'_>, kind: MessageType) -> Result<(), Refusal> {
     let (allowed, needed) = (allowed_by(kind), also_needs(kind));
     if allowed.is_empty() && needed.is_empty() {

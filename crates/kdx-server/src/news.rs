@@ -69,10 +69,12 @@ pub trait NewsProvider: Send + Sync {
     /// Keeps `groups`, which replace the groups kept before.
     async fn save(&self, groups: Vec<Newsgroup>) -> Result<(), StoreError>;
 
-    /// Takes the oldest messages of a group, which the server removed because
-    /// the group grew past one and a half times its archive size.
+    /// Takes the oldest messages of a group that grew to one and a half times its archive size.
     ///
-    /// The default drops them.
+    /// The server removes them from the group once this succeeds, and `group`
+    /// lacks them already. If this fails, or the session that posted ends
+    /// first, they stay, and the next post passes them again. The default
+    /// drops them.
     async fn archive(
         &self,
         group: &Newsgroup,

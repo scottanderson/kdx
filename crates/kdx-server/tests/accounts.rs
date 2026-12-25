@@ -431,3 +431,64 @@ async fn a_failed_read_refuses_the_request_and_changes_nothing() {
     );
     assert_eq!(before, after);
 }
+
+/// Accounts that take a while to read one.
+struct SlowReads(InMemoryAccountProvider);
+
+#[kdx_server::async_trait]
+impl AccountProvider for SlowReads {
+    async fn account(&self, login: &[u8]) -> Result<Option<Account>, StoreError> {
+        let found = self.0.account(login).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        found
+    }
+    async fn accounts(&self) -> Result<Vec<Account>, StoreError> {
+        self.0.accounts().await
+    }
+    async fn create(&self, account: Account) -> Result<(), StoreError> {
+        self.0.create(account).await
+    }
+    async fn update(&self, login: &[u8], account: Account) -> Result<(), StoreError> {
+        self.0.update(login, account).await
+    }
+    async fn delete(&self, login: &[u8]) -> Result<Account, StoreError> {
+        self.0.delete(login).await
+    }
+    async fn classes(&self) -> Result<Vec<AccountClass>, StoreError> {
+        self.0.classes().await
+    }
+    async fn set_class(&self, class: AccountClass) -> Result<(), StoreError> {
+        self.0.set_class(class).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_changes_to_one_account_at_once_both_stay() {
+    let alice = member(b"alice", b"pw", &[]);
+    let accounts = Arc::new(SlowReads(InMemoryAccountProvider::new(
+        vec![
+            defaults::admin(&AccountKey::from_password(ADMIN_PASSWORD), 0),
+            alice.clone(),
+        ],
+        defaults::classes(0),
+    )));
+    let addr = start_with(Providers {
+        accounts: accounts.clone(),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    })
+    .await;
+    let mut boss = admin(addr).await;
+    let mut user = login(addr, b"alice", b"pw").await.unwrap();
+    let renamed = Account {
+        key: [0; AccountKey::LEN],
+        name: b"Alice B".to_vec(),
+        editor: b"alice".to_vec(),
+        ..alice
+    };
+    let (set, password) = tokio::join!(boss.set_account(&renamed), user.change_password(b"new"));
+    set.unwrap();
+    password.unwrap();
+    let kept = accounts.0.account(b"alice").await.unwrap().unwrap();
+    assert_eq!(kept.name, b"Alice B");
+    assert_eq!(kept.key, AccountKey::from_password(b"new").0);
+}
