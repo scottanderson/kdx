@@ -100,7 +100,7 @@ impl User {
             address,
             connected: now,
             active: now,
-            session_key: AccountKey([0; AccountKey::LEN]),
+            session_key: AccountKey::from_bytes([0; AccountKey::LEN]),
             registration: Registration::Unknown,
             flood_limit: limits::DEFAULT_FLOOD_LIMIT,
             speed_limit: 0,

@@ -422,11 +422,10 @@ async fn a_transfer_connection_attaches_with_the_session_key() {
         1,
         "a transfer is not in the user list"
     );
-    assert!(
-        Connection::attach(addr, user_id, &AccountKey([0; AccountKey::LEN]), &table)
-            .await
-            .is_err()
-    );
+    let wrong = AccountKey::from_bytes([0; AccountKey::LEN]);
+    assert!(Connection::attach(addr, user_id, &wrong, &table)
+        .await
+        .is_err());
     assert!(
         Connection::attach(addr, user_id + 100, &session_key, &table)
             .await
@@ -639,7 +638,7 @@ async fn the_session_key_keeps_half_of_the_account_key() {
     let second = admin(addr).await.info.session_key;
     let half = AccountKey::LEN / 2;
     let account = AccountKey::from_password(ADMIN_PASSWORD);
-    assert_eq!(first.0[..half], account.0[..half]);
-    assert_eq!(second.0[..half], account.0[..half]);
-    assert_ne!(first.0[half..], second.0[half..]);
+    assert_eq!(first.as_bytes()[..half], account.as_bytes()[..half]);
+    assert_eq!(second.as_bytes()[..half], account.as_bytes()[..half]);
+    assert_ne!(first.as_bytes()[half..], second.as_bytes()[half..]);
 }

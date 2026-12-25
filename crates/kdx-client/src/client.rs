@@ -310,7 +310,7 @@ impl Client {
     /// 550 Change Own Password.
     pub async fn change_password(&mut self, password: &[u8]) -> Result<()> {
         let key = AccountKey::from_password(password);
-        self.request(MessageType::CHANGE_OWN_PASSWORD, &key.0)
+        self.request(MessageType::CHANGE_OWN_PASSWORD, key.as_bytes())
             .await?;
         Ok(())
     }

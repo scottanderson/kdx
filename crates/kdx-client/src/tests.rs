@@ -16,7 +16,7 @@ use tokio_util::codec::Framed;
 
 use crate::{Client, Login, Responses, ServerError, Tracker};
 
-const SESSION_KEY: AccountKey = AccountKey([9; AccountKey::LEN]);
+const SESSION_KEY: AccountKey = AccountKey::from_bytes([9; AccountKey::LEN]);
 const USER_ID: u32 = 7;
 
 type Session = Framed<TcpStream, SessionCodec>;

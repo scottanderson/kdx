@@ -658,7 +658,7 @@ impl AdminSettings {
         Ok(Self {
             ignored_00,
             flags_07: flags & !Self::KEY_PRESENT,
-            key: (flags & Self::KEY_PRESENT != 0).then_some(AccountKey(key)),
+            key: (flags & Self::KEY_PRESENT != 0).then_some(AccountKey::from_bytes(key)),
             ignored_28,
             ignored_91,
             login: r.vec(usize::from(login_len))?,
@@ -677,7 +677,7 @@ impl AdminSettings {
         w.bytes(&self.ignored_00)
             .u8(self.flags_07 & !Self::KEY_PRESENT | key_flag);
         match &self.key {
-            Some(key) => w.bytes(&key.0),
+            Some(key) => w.bytes(key.as_bytes()),
             None => w.zeros(0x20),
         };
         Ok(w.at(0x28)

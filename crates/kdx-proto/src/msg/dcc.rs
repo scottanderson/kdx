@@ -28,7 +28,7 @@ impl Skpk {
         let mut r = Reader::new(buf);
         r.need(Self::LEN)?;
         Ok(Self {
-            key: AccountKey(r.array()?),
+            key: AccountKey::from_bytes(r.array()?),
             dcc_port: r.at(0x20).u32()?,
             connection_id: r.at(0x24).u32()?,
             client_version: r.at(0x28).u16()?,
@@ -39,7 +39,7 @@ impl Skpk {
     /// Encodes the payload.
     pub fn encode(&self) -> Vec<u8> {
         Writer::with_capacity(Self::LEN)
-            .bytes(&self.key.0)
+            .bytes(self.key.as_bytes())
             .at(0x20)
             .u32(self.dcc_port)
             .at(0x24)
@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn round_trip() {
         let skpk = Skpk {
-            key: AccountKey([7; AccountKey::LEN]),
+            key: AccountKey::from_bytes([7; AccountKey::LEN]),
             dcc_port: 10600,
             connection_id: 2,
             client_version: 1620,
@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn debug_hides_key() {
         let skpk = Skpk {
-            key: AccountKey([7; AccountKey::LEN]),
+            key: AccountKey::from_bytes([7; AccountKey::LEN]),
             dcc_port: 0,
             connection_id: 0,
             client_version: 0,

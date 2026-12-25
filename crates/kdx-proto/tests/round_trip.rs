@@ -320,7 +320,7 @@ fn nonzero_gaps_round_trip() {
         PrivateMessage::decode(p).unwrap().encode()
     });
     let skpk = Skpk {
-        key: AccountKey([0; 32]),
+        key: AccountKey::from_bytes([0; 32]),
         dcc_port: 0,
         connection_id: 0,
         client_version: 0,

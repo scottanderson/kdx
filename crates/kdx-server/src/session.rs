@@ -258,9 +258,9 @@ async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
             return false;
         }
     };
-    let mut session_key = key.clone();
+    let mut session_key = *key.as_bytes();
     match random::<{ AccountKey::LEN / 2 }>() {
-        Ok(half) => session_key.0[AccountKey::LEN / 2..].copy_from_slice(&half),
+        Ok(half) => session_key[AccountKey::LEN / 2..].copy_from_slice(&half),
         Err(err) => {
             tracing::warn!("{}: can't make a session key: {err}", ctx.peer);
             return false;
@@ -295,7 +295,7 @@ async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
         login: login.clone(),
         class_index: account.class_index,
         privileges,
-        session_key,
+        session_key: AccountKey::from_bytes(session_key),
         flood_limit: class
             .as_ref()
             .map_or(limits::DEFAULT_FLOOD_LIMIT, |c| c.flood_protection),

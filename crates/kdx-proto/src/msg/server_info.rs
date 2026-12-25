@@ -39,7 +39,7 @@ pub struct ServerInfo {
 impl Default for ServerInfo {
     fn default() -> Self {
         Self {
-            session_key: AccountKey([0; AccountKey::LEN]),
+            session_key: AccountKey::from_bytes([0; AccountKey::LEN]),
             file_transfer_port: 0,
             user_id: 0,
             version: 0,
@@ -62,7 +62,7 @@ impl ServerInfo {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let session_key = AccountKey(r.array()?);
+        let session_key = AccountKey::from_bytes(r.array()?);
         let file_transfer_port = r.at(0x20).u32()?;
         let user_id = r.u32()?;
         let version = r.u16()?;
@@ -90,7 +90,7 @@ impl ServerInfo {
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         Ok(Writer::new()
-            .bytes(&self.session_key.0)
+            .bytes(self.session_key.as_bytes())
             .at(0x20)
             .u32(self.file_transfer_port)
             .u32(self.user_id)
@@ -894,7 +894,8 @@ impl TrackerEntry {
 
     /// The password key as an [`AccountKey`], or `None` if it is not 32 bytes long.
     pub fn as_key(&self) -> Option<AccountKey> {
-        Some(AccountKey(self.password_key.as_slice().try_into().ok()?))
+        let bytes = self.password_key.as_slice().try_into().ok()?;
+        Some(AccountKey::from_bytes(bytes))
     }
 
     /// Decodes one record at the start of `buf`, returning it and its padded length.

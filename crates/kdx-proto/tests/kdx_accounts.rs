@@ -99,7 +99,7 @@ fn a_key_and_a_password_flag_stay_apart() {
     assert_eq!(made.encode_create().unwrap(), wire);
 
     // Zeros would keep the current key without a word.
-    account.key = Some(AccountKey([0; AccountKey::LEN]));
+    account.key = Some(AccountKey::from_bytes([0; AccountKey::LEN]));
     assert!(matches!(
         account.encode_set(),
         Err(EncodeError::Invalid("account key"))
@@ -122,7 +122,7 @@ fn rename() {
 fn change_own_password() {
     let session = connection!("58336", b"rs-test-pw");
     let (_, wire) = one(&session, MessageType::CHANGE_OWN_PASSWORD);
-    assert_eq!(wire, AccountKey::from_password(b"rs-test-pw2").0);
+    assert_eq!(wire, AccountKey::from_password(b"rs-test-pw2").as_bytes());
     let (header, wire) = one(&session, MessageType::CHANGE_OWN_PASSWORD_DONE);
     assert!(header.is_reply());
     assert!(wire.is_empty());

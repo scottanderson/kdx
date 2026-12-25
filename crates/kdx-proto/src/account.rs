@@ -1,13 +1,16 @@
 //! The key that both authenticates a login and encrypts its session.
 
 use sha1::{Digest, Sha1};
+use subtle::ConstantTimeEq;
 
 /// The 32-byte key derived from an account password.
 ///
 /// The server stores this key for each account. The handshake proves that
 /// both sides know it, and the session is encrypted with it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct AccountKey(pub [u8; Self::LEN]);
+///
+/// `Debug` hides the bytes, and `==` takes the same time for any two keys.
+#[derive(Clone)]
+pub struct AccountKey([u8; Self::LEN]);
 
 impl AccountKey {
     /// Key length in bytes.
@@ -19,6 +22,16 @@ impl AccountKey {
         0xba, 0x32, 0x55, 0xbf, 0xef, 0x18, 0xa2, 0xb5, 0xc4, 0x95, 0x60, 0x18, 0x90, 0xaf, 0xd8,
         0x07, 0x09,
     ]);
+
+    /// The key with these bytes, as a server or an account file holds it.
+    pub const fn from_bytes(bytes: [u8; Self::LEN]) -> Self {
+        Self(bytes)
+    }
+
+    /// The bytes of the key.
+    pub const fn as_bytes(&self) -> &[u8; Self::LEN] {
+        &self.0
+    }
 
     /// Derives the key for `password`: SHA-1, its first 8 bytes again, then a 32-bit FNV-1 hash.
     pub fn from_password(password: &[u8]) -> Self {
@@ -33,6 +46,14 @@ impl AccountKey {
         Self(key)
     }
 }
+
+impl PartialEq for AccountKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ct_eq(&other.0).into()
+    }
+}
+
+impl Eq for AccountKey {}
 
 impl std::fmt::Debug for AccountKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -60,6 +81,17 @@ mod tests {
                 key[word * 4..word * 4 + 4],
                 digest[digest_word * 4..digest_word * 4 + 4]
             );
+        }
+    }
+
+    #[test]
+    fn keys_differ_in_any_byte() {
+        let key = AccountKey::from_password(b"pw");
+        assert_eq!(AccountKey::from_bytes(*key.as_bytes()), key);
+        for i in 0..AccountKey::LEN {
+            let mut other = *key.as_bytes();
+            other[i] ^= 1;
+            assert_ne!(AccountKey::from_bytes(other), key, "byte {i}");
         }
     }
 

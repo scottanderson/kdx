@@ -742,12 +742,12 @@ impl ChangeOwnPassword {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::LEN)?;
-        Ok(Self(AccountKey(r.array()?)))
+        Ok(Self(AccountKey::from_bytes(r.array()?)))
     }
 
     /// Encodes the payload.
     pub const fn encode(&self) -> [u8; Self::LEN] {
-        self.0 .0
+        *self.0.as_bytes()
     }
 }
 
@@ -951,7 +951,7 @@ impl Account {
     pub fn decode_create(buf: &[u8]) -> Result<Self, DecodeError> {
         let (key, account) = Self::read(buf)?;
         Ok(Self {
-            key: Some(AccountKey(key)),
+            key: Some(AccountKey::from_bytes(key)),
             ..account
         })
     }
@@ -970,7 +970,7 @@ impl Account {
     pub fn decode_set(buf: &[u8]) -> Result<Self, DecodeError> {
         let (key, account) = Self::read(buf)?;
         Ok(Self {
-            key: (key != [0; AccountKey::LEN]).then_some(AccountKey(key)),
+            key: (key != [0; AccountKey::LEN]).then_some(AccountKey::from_bytes(key)),
             ..account
         })
     }
@@ -981,7 +981,7 @@ impl Account {
             .key
             .as_ref()
             .ok_or(EncodeError::Invalid("account key"))?;
-        self.write(&key.0)
+        self.write(key.as_bytes())
     }
 
     /// Encodes 510 Account Info, which leaves out the key.
@@ -996,11 +996,11 @@ impl Account {
     /// Encodes 511 Set Account; `editor` names the account to change. Fails if the key is all
     /// zeros, which would keep the current one.
     pub fn encode_set(&self) -> Result<Vec<u8>, EncodeError> {
-        const KEEP: [u8; AccountKey::LEN] = [0; AccountKey::LEN];
+        const KEEP: AccountKey = AccountKey::from_bytes([0; AccountKey::LEN]);
         match &self.key {
-            None => self.write(&KEEP),
-            Some(AccountKey(KEEP)) => Err(EncodeError::Invalid("account key")),
-            Some(key) => self.write(&key.0),
+            None => self.write(KEEP.as_bytes()),
+            Some(key) if *key == KEEP => Err(EncodeError::Invalid("account key")),
+            Some(key) => self.write(key.as_bytes()),
         }
     }
 

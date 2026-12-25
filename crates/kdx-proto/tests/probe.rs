@@ -187,11 +187,11 @@ fn session_key() {
     .map(|session| ServerInfo::decode(one(&session, MessageType::SERVER_INFO)).unwrap())
     .map(|info| info.session_key);
     for key in &keys {
-        assert_eq!(key.0[..16], account.0[..16]);
-        assert_ne!(key.0[16..], account.0[16..]);
+        assert_eq!(key.as_bytes()[..16], account.as_bytes()[..16]);
+        assert_ne!(key.as_bytes()[16..], account.as_bytes()[16..]);
     }
-    assert_ne!(keys[0].0[16..], keys[1].0[16..]);
-    assert_ne!(keys[1].0[16..], keys[2].0[16..]);
+    assert_ne!(keys[0].as_bytes()[16..], keys[1].as_bytes()[16..]);
+    assert_ne!(keys[1].as_bytes()[16..], keys[2].as_bytes()[16..]);
 }
 
 #[test]

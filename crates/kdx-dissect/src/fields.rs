@@ -354,7 +354,7 @@ impl Value for handshake::Status {
 /// Key material shows as hex: the session it decrypts is already open to the reader.
 impl Value for AccountKey {
     fn value(&self, name: &str, out: &mut Out) {
-        out.line(name, hex::encode(self.0));
+        out.line(name, hex::encode(self.as_bytes()));
     }
 }
 

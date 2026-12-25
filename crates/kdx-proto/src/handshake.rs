@@ -3,6 +3,7 @@
 //! Each side sends a [`Hello`], then a [`Proof`]. The client speaks first.
 
 use sha1::{Digest, Sha1};
+use subtle::ConstantTimeEq;
 use twofish::cipher::{BlockCipherEncrypt, KeyInit};
 use twofish::Twofish;
 
@@ -297,6 +298,8 @@ impl Proof {
     }
 
     /// Checks a peer's proof against our nonce and the challenge response we expect.
+    ///
+    /// A wrong proof takes the same time wherever it differs.
     pub fn verify(
         &self,
         key: &AccountKey,
@@ -306,7 +309,9 @@ impl Proof {
         if self.status != Status::Ok {
             return Err(HandshakeError::Rejected(self.status));
         }
-        if self.auth != compute_auth(key, own_nonce) || &self.response != expected_response {
+        let auth = self.auth.ct_eq(&compute_auth(key, own_nonce));
+        let response = self.response.ct_eq(expected_response);
+        if !bool::from(auth & response) {
             return Err(HandshakeError::AuthFailed);
         }
         Ok(())
@@ -315,7 +320,7 @@ impl Proof {
 
 /// Computes a proof's `auth` field for a peer with `peer_nonce`.
 pub fn compute_auth(key: &AccountKey, peer_nonce: &[u8; NONCE_LEN]) -> [u8; 20] {
-    let (s, n) = (&key.0, peer_nonce);
+    let (s, n) = (key.as_bytes(), peer_nonce);
     let mut sha = Sha1::new();
     for part in [
         &s[0..4],
@@ -330,7 +335,7 @@ pub fn compute_auth(key: &AccountKey, peer_nonce: &[u8; NONCE_LEN]) -> [u8; 20] 
     }
     let mut auth: [u8; 20] = sha.finalize().into();
     if let Some(block) = auth.first_chunk_mut::<16>() {
-        Twofish::new(&key.0.into()).encrypt_block(block.into());
+        Twofish::new(key.as_bytes().into()).encrypt_block(block.into());
     }
     auth
 }
