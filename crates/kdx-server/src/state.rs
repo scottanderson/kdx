@@ -230,13 +230,14 @@ impl Inner {
             .collect()
     }
 
-    /// Takes `user_id` out of every chat, and deletes the private chats left empty.
+    /// Takes `user_id` out of every chat, and deletes the private chats that this leaves empty.
     fn leave_all(&mut self, user_id: u32) {
-        for room in &mut self.rooms {
+        self.rooms.retain_mut(|room| {
+            let before = room.members.len();
             room.members.retain(|&m| m != user_id);
-        }
-        self.rooms
-            .retain(|r| !(r.is_private() && r.members.is_empty()));
+            let left = room.members.len() < before;
+            !(left && room.is_private() && room.members.is_empty())
+        });
     }
 
     fn in_use(&self, user_id: u32) -> bool {
@@ -617,6 +618,26 @@ mod tests {
             }
         }
         assert_eq!(departed.len(), 500);
+    }
+
+    #[test]
+    fn a_departure_deletes_only_the_private_chats_it_empties() {
+        let private = |chat_id, members: &[u32]| Room {
+            record: ChatRecord {
+                chat_id,
+                flags: Room::PRIVATE,
+                ..ChatRecord::default()
+            },
+            members: members.to_vec(),
+            ..Room::default()
+        };
+        let mut inner = Inner {
+            rooms: vec![private(2, &[1]), private(3, &[1, 5]), private(4, &[])],
+            ..Inner::default()
+        };
+        inner.leave_all(1);
+        let left: Vec<_> = inner.rooms.iter().map(|r| r.record.chat_id).collect();
+        assert_eq!(left, [3, 4]);
     }
 
     #[test]
