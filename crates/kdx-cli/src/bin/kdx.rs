@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::{Args as _, CommandFactory, FromArgMatches, Parser, Subcommand};
-use kdx_client::table;
 use kdx_client::{Client, Login, Tracker};
 use kdx_proto::msg::admin::Account;
 use kdx_proto::msg::chat::{ChatText, ChatTopicChanged, PUBLIC_CHAT};
@@ -375,7 +374,7 @@ async fn main() -> Result<()> {
 
 fn table_command(action: &TableAction) -> Result<()> {
     if let TableAction::Import { file } = action {
-        let loaded = Story::ALL.map(|story| table::load(story, file));
+        let loaded = Story::ALL.map(|story| kdx_table::load(story, file));
         if loaded.iter().all(Result::is_err) {
             let [Err(err), ..] = &loaded else {
                 unreachable!("all failed")
@@ -383,7 +382,7 @@ fn table_command(action: &TableAction) -> Result<()> {
             bail!("{err:#}");
         }
         for t in loaded.into_iter().flatten() {
-            println!("saved {}", table::save_to_cache(&t)?.display());
+            println!("saved {}", kdx_table::save_to_cache(&t)?.display());
         }
         return Ok(());
     }
@@ -394,8 +393,8 @@ fn table_command(action: &TableAction) -> Result<()> {
 
 /// Runs `kdx table path` or `kdx table fetch` for one story.
 fn table_action(story: Story, action: &TableAction) -> Result<()> {
-    let path = table::cache_path(story).context("no cache directory")?;
-    let cached = table::cached(story).is_some();
+    let path = kdx_table::cache_path(story).context("no cache directory")?;
+    let cached = kdx_table::cached(story).is_some();
     match action {
         TableAction::Path => {
             let state = if cached { "present" } else { "missing" };
@@ -408,9 +407,9 @@ fn table_action(story: Story, action: &TableAction) -> Result<()> {
             );
         }
         TableAction::Fetch { .. } => {
-            eprintln!("downloading {}", table::fetch_url(story));
-            let table = table::fetch(story)?;
-            println!("saved {}", table::save_to_cache(&table)?.display());
+            eprintln!("downloading {}", kdx_table::fetch_url(story));
+            let table = kdx_table::fetch(story)?;
+            println!("saved {}", kdx_table::save_to_cache(&table)?.display());
         }
         TableAction::Import { .. } => unreachable!("handled by table_command"),
     }
@@ -527,9 +526,9 @@ fn time_1900(ms: u64) -> String {
 /// The table from `--table`, the cache, or, at a terminal, a download or file the user picks.
 fn challenge_table(path: Option<&Path>) -> Result<ChallengeTable> {
     if let Some(path) = path {
-        return table::load(Story::Kdx, path);
+        return kdx_table::load(Story::Kdx, path);
     }
-    if let Some(table) = table::cached(Story::Kdx) {
+    if let Some(table) = kdx_table::cached(Story::Kdx) {
         return Ok(table);
     }
     let help = "KDX needs Haxial's challenge table, which this program can't include. \
@@ -541,11 +540,11 @@ fn challenge_table(path: Option<&Path>) -> Result<ChallengeTable> {
     eprintln!("{help}");
     eprint!(
         "Download it now from {}? [y/N] ",
-        table::fetch_url(Story::Kdx)
+        kdx_table::fetch_url(Story::Kdx)
     );
     std::io::stderr().flush()?;
     let table = if prompt()?.eq_ignore_ascii_case("y") {
-        table::fetch(Story::Kdx)?
+        kdx_table::fetch(Story::Kdx)?
     } else {
         eprint!("Path to a KDX program, archive, or table (empty to quit): ");
         std::io::stderr().flush()?;
@@ -553,9 +552,9 @@ fn challenge_table(path: Option<&Path>) -> Result<ChallengeTable> {
         if answer.is_empty() {
             bail!("no challenge table");
         }
-        table::load(Story::Kdx, Path::new(&answer))?
+        kdx_table::load(Story::Kdx, Path::new(&answer))?
     };
-    eprintln!("saved {}", table::save_to_cache(&table)?.display());
+    eprintln!("saved {}", kdx_table::save_to_cache(&table)?.display());
     Ok(table)
 }
 

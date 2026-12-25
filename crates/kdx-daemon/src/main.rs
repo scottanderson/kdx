@@ -5,7 +5,6 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use kdx_client::table;
 use kdx_proto::Story;
 use kdx_server::{Server, ServerConfig, ServerEvent};
 use tokio::net::TcpListener;
@@ -50,8 +49,8 @@ async fn main() -> Result<()> {
         .init();
     let args = Args::parse();
     let table = match &args.table {
-        Some(path) => table::load(Story::Kdx, path)?,
-        None => table::cached(Story::Kdx).context("no cached KDX story; pass --table")?,
+        Some(path) => kdx_table::load(Story::Kdx, path)?,
+        None => kdx_table::cached(Story::Kdx).context("no cached KDX story; pass --table")?,
     };
     let providers = kdx_daemon::open(
         &args.data,

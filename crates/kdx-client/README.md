@@ -17,6 +17,7 @@ on it.
 The handshake needs Haxial's challenge tables, which are not distributed with
 this crate; see [challenge
 tables](https://github.com/scottanderson/kdx/blob/main/docs/setup/challenge-tables.md).
+[kdx-table](https://crates.io/crates/kdx-table) downloads and caches them.
 
 See the [message
 index](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/README.md)

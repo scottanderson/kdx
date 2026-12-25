@@ -32,6 +32,7 @@ for each claim.
 | `kdx-proto` | Wire format: handshake, encryption, framing, typed payloads. No I/O | [crates/kdx-proto/README.md](crates/kdx-proto/README.md) |
 | `kdx-codec` | `tokio_util::codec` framing for connections | [crates/kdx-codec/README.md](crates/kdx-codec/README.md) |
 | `kdx-client` | Async library for writing KDX clients | [crates/kdx-client/README.md](crates/kdx-client/README.md) |
+| `kdx-table` | Finds, downloads, and caches the challenge tables | [crates/kdx-table/README.md](crates/kdx-table/README.md) |
 | `kdx-cli` | The `kdx` and `kdx-probe` programs | [crates/kdx-cli/README.md](crates/kdx-cli/README.md) |
 | `kdx-tracker` | The tracker library, with its program | [crates/kdx-tracker/README.md](crates/kdx-tracker/README.md) |
 | `kdx-dissect` | The capture dissector | [crates/kdx-dissect/README.md](crates/kdx-dissect/README.md) |

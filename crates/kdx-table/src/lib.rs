@@ -6,12 +6,16 @@
 //! holds it from the Internet Archive. [`save_to_cache`] keeps it for later
 //! runs. Each function works on either [`Story`]: the KDX story of every
 //! connection, or the GConsole story that only the clients hold.
+//!
+//! The functions that load, save, or download a table block on files or the
+//! network. In async code, call them before the runtime starts or in tokio's
+//! `spawn_blocking`.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use kdx_proto::{ChallengeTable, Story};
+pub use kdx_proto::{ChallengeTable, Story};
 use sha2::{Digest, Sha256};
 
 /// The smallest archive known to hold the story.
@@ -183,6 +187,10 @@ fn zip_entries(zip: &[u8]) -> Result<impl Iterator<Item = Result<Vec<u8>>> + '_>
             _ => None,
         }))
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 #[cfg(test)]
 mod tests {

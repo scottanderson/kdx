@@ -204,6 +204,7 @@ it does async I/O.
 | `kdx-proto` | library | framing, crypto, message types; no I/O |
 | `kdx-codec` | library | tokio codecs for the handshake and session |
 | `kdx-client` | library | for writing KDX clients (`Connection`, `Client`) |
+| `kdx-table` | library | finds, downloads, and caches the challenge tables; blocking |
 | `kdx-cli` | programs | `kdx`, the command-line client, and `kdx-probe` |
 | `kdx-server` | library | for writing KDX servers; so far, the session, accounts, chat, news, files, transfers, administration, and limits |
 | `kdx-daemon` | program, with a library | the server built on `kdx-server`; the library keeps its records on disk for any app that runs the server |

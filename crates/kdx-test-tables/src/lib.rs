@@ -7,7 +7,6 @@
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use kdx_client::table;
 use kdx_proto::{ChallengeTable, Story};
 
 const VENDOR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../vendor/haxial");
@@ -26,7 +25,7 @@ pub fn table(story: Story) -> ChallengeTable {
         return ChallengeTable::extract(story, &file)
             .unwrap_or_else(|e| panic!("vendor/haxial/{program}: {e}"));
     }
-    table::cached(story).unwrap_or_else(|| {
+    kdx_table::cached(story).unwrap_or_else(|| {
         panic!("no {story} in {var}, vendor/haxial, or the kdx cache; run `cargo run --bin kdx -- table fetch`")
     })
 }

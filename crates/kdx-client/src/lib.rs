@@ -19,7 +19,6 @@ use tokio::net::{TcpStream, ToSocketAddrs};
 use tokio_util::codec::Framed;
 
 mod client;
-pub mod table;
 #[cfg(test)]
 mod tests;
 mod tracker;

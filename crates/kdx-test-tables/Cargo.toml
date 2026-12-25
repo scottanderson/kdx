@@ -10,8 +10,8 @@ description = "The challenge tables for the workspace's tests"
 publish = false
 
 [dependencies]
-kdx-client.workspace = true
 kdx-proto.workspace = true
+kdx-table.workspace = true
 base64 = "0.23.1"
 
 [lints]

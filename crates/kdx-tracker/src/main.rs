@@ -6,7 +6,6 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use clap::Parser;
-use kdx_client::table;
 use kdx_proto::Story;
 use kdx_tracker::{Settings, Sockets, Tracker};
 
@@ -45,8 +44,8 @@ async fn main() -> Result<()> {
         .init();
     let args = Args::parse();
     let table = match &args.table {
-        Some(path) => table::load(Story::Kdx, path)?,
-        None => table::cached(Story::Kdx).context("no cached KDX story; pass --table")?,
+        Some(path) => kdx_table::load(Story::Kdx, path)?,
+        None => kdx_table::cached(Story::Kdx).context("no cached KDX story; pass --table")?,
     };
 
     let (mut settings, mut changed) = if args.settings.exists() {
