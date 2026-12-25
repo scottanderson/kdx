@@ -8,7 +8,7 @@ use kdx_proto::MessageType;
 
 use super::{Ctx, Handled, Reply};
 use crate::event::ServerEvent;
-use crate::state::User;
+use crate::state::{Registration, User};
 use crate::text;
 use crate::time;
 
@@ -222,7 +222,11 @@ pub(super) fn my_address(ctx: &Ctx<'_>) -> Handled {
 pub(super) fn registration(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     if let Ok(notice) = RegistrationNotice::decode(payload) {
         ctx.state.update_user(ctx.user_id, |u| {
-            u.registration = if notice.value == 0 { 2 } else { 1 };
+            u.registration = if notice.value == 0 {
+                Registration::Unregistered
+            } else {
+                Registration::Registered
+            };
         });
     }
     Ok(Reply::None)

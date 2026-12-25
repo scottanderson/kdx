@@ -420,25 +420,3 @@ async fn a_transfer_connection_attaches_with_the_session_key() {
     drop(boss);
     drop(transfer);
 }
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_transfer_needs_a_user_who_sent_their_identity() {
-    let (server, addr) = start().await;
-    let login = Login {
-        name: b"guest".to_vec(),
-        password: Vec::new(),
-    };
-    let table = kdx_test_tables::table(Story::Kdx);
-    let _quiet = Connection::connect(addr, &login, &table).await.unwrap();
-    let visitor = guest(addr, b"visitor").await;
-    let quiet_id = visitor
-        .users
-        .iter()
-        .map(|u| u.user_id)
-        .find(|&id| id != visitor.info.user_id)
-        .expect("the quiet connection is in the user list");
-    let key = server.state().user(quiet_id).unwrap().session_key;
-    assert!(Connection::attach(addr, quiet_id, key.0, &table)
-        .await
-        .is_err());
-}

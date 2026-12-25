@@ -30,4 +30,4 @@ pub use event::ServerEvent;
 pub use policy::{KdxPolicy, OsInfo, ServerPolicy};
 pub use providers::Providers;
 pub use server::Server;
-pub use state::{SharedState, User};
+pub use state::{Registration, SharedState, User};

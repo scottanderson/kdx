@@ -19,6 +19,7 @@ use crate::providers::Providers;
 /// A connection joins the list when it connects, before its handshake, and
 /// leaves it when it closes.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct User {
     /// User ID.
     pub user_id: u32,
@@ -39,9 +40,21 @@ pub struct User {
     /// When the user last sent a request that counts as activity.
     pub active: SystemTime,
     /// The key that transfer connections log in with.
-    pub session_key: AccountKey,
-    /// The value of 118: 1 if the client says it is registered, 2 if not, 0 before.
-    pub registration: u8,
+    pub(crate) session_key: AccountKey,
+    /// What the client said in 118 about its registration.
+    pub registration: Registration,
+}
+
+/// What a client said in 118 about its registration.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Registration {
+    /// The client has not sent 118.
+    #[default]
+    Unknown,
+    /// The client says it is registered.
+    Registered,
+    /// The client says it is not registered.
+    Unregistered,
 }
 
 impl User {
@@ -68,7 +81,7 @@ impl User {
             connected: now,
             active: now,
             session_key: AccountKey([0; AccountKey::LEN]),
-            registration: 0,
+            registration: Registration::Unknown,
         }
     }
 
