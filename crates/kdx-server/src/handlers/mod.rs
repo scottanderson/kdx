@@ -63,7 +63,7 @@ const fn allowed_by(kind: MessageType) -> &'static [Privilege] {
     }
 }
 
-/// Refuses a request that the user has no privilege for, before its handler runs.
+/// Refuses a request that the user has no privilege for.
 fn check_privilege(ctx: &Ctx<'_>, kind: MessageType) -> Result<(), Refusal> {
     let allowed = allowed_by(kind);
     if allowed.is_empty() {
