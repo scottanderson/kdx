@@ -1,6 +1,7 @@
 //! One client connection: the handshake, then requests until it closes.
 
 use std::net::SocketAddr;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -267,7 +268,11 @@ async fn run<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    // A shutdown that ran before this session logged in counts too.
     let mut shutdown = ctx.state.shutdown_signal();
+    let mut shutdown = pin!(async move {
+        let _ = shutdown.wait_for(|&down| down).await;
+    });
     let mut txids = random_txids();
     loop {
         tokio::select! {
@@ -303,7 +308,7 @@ where
                 Some(Outgoing::Message(kind, payload)) => send(&mut framed, txids.next(kind), payload).await?,
                 Some(Outgoing::Close) | None => return Ok(()),
             },
-            _ = shutdown.changed() => {
+            () = &mut shutdown => {
                 while let Ok(Outgoing::Message(kind, payload)) = rx.try_recv() {
                     send(&mut framed, txids.next(kind), payload).await?;
                 }

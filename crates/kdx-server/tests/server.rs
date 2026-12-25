@@ -575,3 +575,26 @@ async fn a_password_change_during_the_handshake_refuses_the_login() {
     assert!(guest.is_err());
     assert_eq!(kept, changed);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_after_the_shutdown_closes() {
+    let table = kdx_test_tables::table(Story::Kdx);
+    let providers = Providers::kdx(ADMIN_PASSWORD);
+    let server = Server::new(ServerConfig::default(), providers, table.clone()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    server.state().shutdown();
+    let serving = tokio::spawn(async move {
+        let (stream, peer) = listener.accept().await.unwrap();
+        server.serve(stream, peer).await;
+    });
+    let guest = Login {
+        name: b"guest".to_vec(),
+        password: Vec::new(),
+    };
+    let _conn = Connection::connect(addr, &guest, &table).await;
+    timeout(Duration::from_secs(5), serving)
+        .await
+        .expect("the session ends")
+        .unwrap();
+}
