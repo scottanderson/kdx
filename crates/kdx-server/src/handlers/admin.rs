@@ -327,6 +327,7 @@ mod tests {
 
     use super::*;
     use crate::closing::GRACE;
+    use crate::limits::Rejection;
     use crate::queue::Outgoing;
     use crate::testing::{self, TestClient};
 
@@ -350,6 +351,37 @@ mod tests {
                 MessageType::SERVER_HISTORY_ADDED
             ]
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_ban_holds_for_an_address_from_a_dual_stack_listener() {
+        const MAPPED: &str = "[::ffff:192.0.2.9]:5";
+        let server = testing::server();
+        let mut events = server.state().subscribe();
+        let mut admin = TestClient::login(&server, b"admin").await;
+        let target = TestClient::login_from(MAPPED, &server, b"guest").await;
+        let request = DisconnectUser {
+            user_id: target.user_id,
+            ban_seconds: 60,
+            ..DisconnectUser::default()
+        };
+        admin
+            .request(MessageType::DISCONNECT_USER, &request.encode().unwrap())
+            .await;
+        target.serving.await.unwrap();
+        let (_ours, theirs) = tokio::io::duplex(1);
+        server.serve(theirs, MAPPED.parse().unwrap()).await;
+        let mut last = None;
+        while let Ok(event) = events.try_recv() {
+            last = Some(event);
+        }
+        assert!(matches!(
+            last,
+            Some(ServerEvent::Rejected {
+                reason: Rejection::Banned,
+                ..
+            })
+        ));
     }
 
     #[tokio::test(start_paused = true)]

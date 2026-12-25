@@ -1,5 +1,7 @@
 //! A client over an in-memory stream, for tests that control what it reads and the clock.
 
+use std::net::SocketAddr;
+
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, Handshake, HandshakeCodec, SessionCodec};
 use kdx_proto::handshake::{Hello, Proof, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX, VERSION};
@@ -14,7 +16,7 @@ use crate::{Providers, Server, ServerConfig};
 /// How many bytes the stream holds before a write waits.
 const BUFFER: usize = 0x400;
 
-/// The address of every client.
+/// The address of a client that names none.
 const PEER: &str = "192.0.2.1:5";
 
 /// A server with an `admin` without a password.
@@ -43,19 +45,25 @@ pub(crate) struct TestClient {
 impl TestClient {
     /// Logs in to `server` as account `name`, which has no password.
     pub(crate) async fn login(server: &Server, name: &[u8]) -> Self {
+        Self::login_from(PEER, server, name).await
+    }
+
+    /// Logs in from address `peer`.
+    pub(crate) async fn login_from(peer: &str, server: &Server, name: &[u8]) -> Self {
         let key = AccountKey::from_password(b"");
-        let mut client = Self::connect(server, name.to_vec(), &key).await;
+        let peer = peer.parse().unwrap();
+        let mut client = Self::connect(server, peer, name.to_vec(), &key).await;
         // The server answers the handshake just before it logs the user in.
         client.request(MessageType::PING, &[]).await;
         client.user_id = server.state().users().last().unwrap().user_id;
         client
     }
 
-    async fn connect(server: &Server, name: Vec<u8>, key: &AccountKey) -> Self {
+    async fn connect(server: &Server, peer: SocketAddr, name: Vec<u8>, key: &AccountKey) -> Self {
         let (ours, theirs) = tokio::io::duplex(BUFFER);
         let serving = tokio::spawn({
             let server = server.clone();
-            async move { server.serve(theirs, PEER.parse().unwrap()).await }
+            async move { server.serve(theirs, peer).await }
         });
         let mut framed = Framed::new(ours, HandshakeCodec::new());
         let hello = Hello {
