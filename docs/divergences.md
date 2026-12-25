@@ -24,7 +24,7 @@ connection closes.
 kdx-server caps the notifications queued for each connection at 0x800000
 bytes of payload, the View Display limit. A notification that would go over
 the cap ends the connection at once, without waiting for what is queued.
-Replies to the client's own requests are not queued, so they do not count.
+Replies to the client's own requests do not count.
 
 ### News archive
 
