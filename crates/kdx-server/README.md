@@ -35,15 +35,16 @@ An application, such as a GUI, watches and controls a running server through
 use kdx_proto::ChallengeTable;
 use kdx_server::{Providers, Server, ServerConfig};
 
-async fn run(table: ChallengeTable) -> std::io::Result<()> {
-    let server = Server::new(ServerConfig::default(), Providers::kdx(b"secret"), table);
+async fn run(table: ChallengeTable) -> Result<(), Box<dyn std::error::Error>> {
+    let server = Server::new(ServerConfig::default(), Providers::kdx(b"secret"), table)?;
     let mut events = server.state().subscribe();
     tokio::spawn(async move {
         while let Ok(event) = events.recv().await {
             println!("{event:?}");
         }
     });
-    server.run("0.0.0.0:10700").await
+    server.run("0.0.0.0:10700").await?;
+    Ok(())
 }
 ```
 

@@ -8,6 +8,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::config::ServerConfig;
+use crate::error::StartError;
 use crate::providers::Providers;
 use crate::session;
 use crate::state::SharedState;
@@ -15,17 +16,18 @@ use crate::state::SharedState;
 /// A KDX server.
 ///
 /// ```no_run
-/// # async fn run(table: kdx_proto::ChallengeTable) -> std::io::Result<()> {
+/// # async fn run(table: kdx_proto::ChallengeTable) -> Result<(), Box<dyn std::error::Error>> {
 /// use kdx_server::{Providers, Server, ServerConfig};
 ///
-/// let server = Server::new(ServerConfig::default(), Providers::kdx(b"secret"), table);
+/// let server = Server::new(ServerConfig::default(), Providers::kdx(b"secret"), table)?;
 /// let mut events = server.state().subscribe();
 /// tokio::spawn(async move {
 ///     while let Ok(event) = events.recv().await {
 ///         println!("{event:?}");
 ///     }
 /// });
-/// server.run("0.0.0.0:10700").await
+/// server.run("0.0.0.0:10700").await?;
+/// # Ok(())
 /// # }
 /// ```
 #[derive(Debug, Clone)]
@@ -36,12 +38,16 @@ pub struct Server {
 impl Server {
     /// A server with `config` and `providers` that proves itself with `table`.
     ///
-    /// The strings in `config` must keep to their limits, which only
-    /// [`SharedState::set_config`] checks.
-    pub fn new(config: ServerConfig, providers: Providers, table: ChallengeTable) -> Self {
-        Self {
-            state: Arc::new(SharedState::new(config, providers, table)),
-        }
+    /// It refuses the settings that [`SharedState::set_config`] refuses.
+    pub fn new(
+        config: ServerConfig,
+        providers: Providers,
+        table: ChallengeTable,
+    ) -> Result<Self, StartError> {
+        let state = SharedState::new(config, providers, table)?;
+        Ok(Self {
+            state: Arc::new(state),
+        })
     }
 
     /// The shared state, for an application to watch and control the server.

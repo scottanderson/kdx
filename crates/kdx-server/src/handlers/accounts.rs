@@ -9,7 +9,7 @@ use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, MessageType};
 
 use super::{invalid, Ctx, Handled, Reply};
-use crate::account::{account_color, effective_privileges, merged_privileges};
+use crate::account::{account_color, account_with_class, effective_privileges, merged_privileges};
 use crate::error::{code, Refusal};
 use crate::state::User;
 use crate::{text, time};
@@ -105,17 +105,21 @@ fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
 ///
 /// If the color changes, and the others know the user, they all get 102 User Changed.
 async fn refresh(ctx: &Ctx<'_>, user_id: u32) {
-    let accounts = &ctx.state.providers().accounts;
     let Some(user) = ctx.state.user(user_id) else {
         return;
     };
     if !user.logged_in {
         return;
     }
-    let Some(account) = accounts.account(&user.login).await else {
-        return;
-    };
-    let class = accounts.class(account.class_index).await;
+    let (account, class) =
+        match account_with_class(&*ctx.state.providers().accounts, &user.login).await {
+            Ok(Some(found)) => found,
+            Ok(None) => return,
+            Err(err) => {
+                tracing::warn!("user {user_id} keeps their old privileges: {err}");
+                return;
+            }
+        };
     let privileges = effective_privileges(class.as_ref(), &account);
     let mut recolored = false;
     ctx.state.update_user(user_id, |u| {
@@ -154,7 +158,7 @@ pub(super) async fn get_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         .providers()
         .accounts
         .class(index)
-        .await
+        .await?
         .ok_or(Refusal(code::NOT_FOUND))?;
     Ok(Reply::Message(
         MessageType::ACCOUNT_CLASS_INFO,
@@ -174,7 +178,7 @@ pub(super) async fn set_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let accounts = &ctx.state.providers().accounts;
     accounts
         .class(sent.index)
-        .await
+        .await?
         .ok_or(Refusal(code::NOT_FOUND))?;
     let index = sent.index;
     let class = AccountClass {
@@ -205,7 +209,7 @@ pub(super) async fn class_list(ctx: &Ctx<'_>) -> Handled {
         .providers()
         .accounts
         .classes()
-        .await
+        .await?
         .into_iter()
         .map(|c| AccountClass {
             privileges: c.privileges,
@@ -243,12 +247,12 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     let sent = Account::decode(&without_editor(payload, ACCOUNT_EDITOR_LEN_AT)).map_err(invalid)?;
     let accounts = &ctx.state.providers().accounts;
-    let class = accounts.class(sent.class_index).await;
+    let class = accounts.class(sent.class_index).await?;
     check_grant(&user, merged_privileges(class.as_ref(), &sent))?;
     if !valid_login(&sent.login) {
         return Err(Refusal(code::INVALID_VALUE));
     }
-    if accounts.account(&sent.login).await.is_some() {
+    if accounts.account(&sent.login).await?.is_some() {
         return Err(Refusal(code::EXISTS));
     }
     if class.is_none() {
@@ -271,7 +275,7 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let accounts = &ctx.state.providers().accounts;
     let target = match login.is_empty() {
         true => None,
-        false => accounts.account(&login).await,
+        false => accounts.account(&login).await?,
     }
     .ok_or(Refusal(code::NOT_FOUND))?;
     if sets(&target, Privilege::Override) {
@@ -290,7 +294,7 @@ pub(super) async fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let AccountLogin(login) = AccountLogin::decode(payload).map_err(invalid)?;
     let mut account = match login.is_empty() {
         true => None,
-        false => ctx.state.providers().accounts.account(&login).await,
+        false => ctx.state.providers().accounts.account(&login).await?,
     }
     .ok_or(Refusal(code::NOT_FOUND))?;
     let has_password = account.key != AccountKey::EMPTY_PASSWORD.0;
@@ -307,12 +311,12 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     let sent = Account::decode(payload).map_err(invalid)?;
     let accounts = &ctx.state.providers().accounts;
-    let class = accounts.class(sent.class_index).await;
+    let class = accounts.class(sent.class_index).await?;
     check_grant(&user, merged_privileges(class.as_ref(), &sent))?;
     let current = sent.editor.clone();
     let old = match current.is_empty() {
         true => None,
-        false => accounts.account(&current).await,
+        false => accounts.account(&current).await?,
     }
     .ok_or(Refusal(code::NOT_FOUND))?;
     check_protected(&user, &old)?;
@@ -323,7 +327,7 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         if !valid_login(&sent.login) {
             return Err(Refusal(code::INVALID_VALUE));
         }
-        if accounts.account(&sent.login).await.is_some() {
+        if accounts.account(&sent.login).await?.is_some() {
             return Err(Refusal(code::EXISTS));
         }
     }
@@ -366,10 +370,10 @@ fn listed_color(account: &Account, class: Option<&AccountClass>) -> Color {
 /// 512 Get Account List.
 pub(super) async fn list(ctx: &Ctx<'_>) -> Handled {
     let accounts = &ctx.state.providers().accounts;
-    let classes = accounts.classes().await;
+    let classes = accounts.classes().await?;
     let entries: Vec<AccountListEntry> = accounts
         .accounts()
-        .await
+        .await?
         .into_iter()
         .map(|a| {
             let turns_on = a.privileges & a.privilege_mask != Privileges::NONE;
@@ -400,7 +404,7 @@ pub(super) async fn change_own_password(ctx: &Ctx<'_>, payload: &[u8]) -> Handle
     let accounts = &ctx.state.providers().accounts;
     let mut account = accounts
         .account(&user.login)
-        .await
+        .await?
         .ok_or(Refusal(code::NOT_FOUND))?;
     account.key = key.0;
     accounts.update(&user.login, account).await?;
