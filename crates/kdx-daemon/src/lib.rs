@@ -3,6 +3,10 @@
 //!
 //! [`open`] returns [`Providers`] that keep the server's records in a data
 //! folder and write each change to disk, and the settings kept there.
+//!
+//! Only one process at a time may use a data folder. Each process keeps the
+//! records in memory and writes a whole file after each change, so two
+//! processes would lose each other's changes.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -21,10 +25,12 @@ pub use store::{FileAccounts, FileChats, FileFolderAccess, FileNews, FileSetting
 ///
 /// New records start as a new KDX Server 1.620 does, with the settings in
 /// `config`. They need `admin_password` for the `admin` account; it is an
-/// error to leave it out when there are no accounts yet. It returns the
-/// settings kept in `dir` over `config`, so the fields that the record of 171
-/// Server Settings Info does not hold, such as the handshake timeout, come from
-/// `config`. On the first run they are all `config`.
+/// error to leave it out when there are no accounts yet, and it is not used
+/// when there are.
+///
+/// It returns the settings kept in `dir` over `config`, so the fields that the
+/// record of 171 Server Settings Info does not hold, such as the handshake
+/// timeout, come from `config`. On the first run they are all `config`.
 pub fn open(
     dir: &Path,
     admin_password: Option<&[u8]>,

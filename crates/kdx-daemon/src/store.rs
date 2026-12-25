@@ -150,6 +150,10 @@ async fn save(
 
 /// Accounts and classes in a file: tag `C` for a class as in 503 Account
 /// Class Info, and `A` for an account with its key.
+///
+/// Unlike the other providers, it has no `open` that makes the file: new
+/// accounts need a password for the `admin` account, so the caller gets
+/// `None` from [`load`](Self::load) and then calls [`create`](Self::create).
 #[derive(Debug)]
 pub struct FileAccounts {
     path: PathBuf,
@@ -183,7 +187,7 @@ impl FileAccounts {
         Ok(Some(Self::new(path, accounts, classes)))
     }
 
-    /// Makes `path` with `accounts` and `classes`.
+    /// Makes `path` with `accounts` and `classes`, and replaces any file there.
     pub fn create(
         path: &Path,
         accounts: Vec<Account>,
