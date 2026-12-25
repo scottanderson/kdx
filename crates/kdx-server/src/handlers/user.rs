@@ -192,17 +192,17 @@ pub(super) fn resend_greeting(ctx: &Ctx<'_>) -> Handled {
 
 /// 113 Get Extra Server Info.
 pub(super) fn extra_server_info(ctx: &Ctx<'_>) -> Handled {
-    let (os_kind, os_version, mut os) = ctx.state.providers().policy.os();
-    os.truncate(0x7f);
+    let mut os = ctx.state.providers().policy.os();
+    os.name.truncate(0x7f);
     let started = ctx.state.started();
     let uptime = started.elapsed().unwrap_or_default().as_secs();
     let info = ExtraServerInfo {
         start_time: time::kdx_time(started),
         now: time::now(),
         uptime: u32::try_from(uptime).unwrap_or(u32::MAX),
-        os_kind,
-        os_version,
-        os,
+        os_kind: os.kind,
+        os_version: os.version,
+        os: os.name,
         ..ExtraServerInfo::default()
     };
     Ok(Reply::Message(

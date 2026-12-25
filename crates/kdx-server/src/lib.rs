@@ -27,7 +27,7 @@ pub mod time;
 pub use accept::{AcceptError, Accepted, Acceptor, Pending};
 pub use config::{ConfigError, ServerConfig};
 pub use event::ServerEvent;
-pub use policy::{KdxPolicy, ServerPolicy};
+pub use policy::{KdxPolicy, OsInfo, ServerPolicy};
 pub use providers::Providers;
 pub use server::Server;
 pub use state::{SharedState, User};
