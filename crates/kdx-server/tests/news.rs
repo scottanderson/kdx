@@ -178,6 +178,20 @@ async fn groups_can_be_made_changed_and_deleted() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_new_group_never_gets_the_id_of_the_first_one() {
+    let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
+    let mut boss = login(addr, b"admin", ADMIN_PASSWORD).await;
+    let general = NewsgroupId(GENERAL_NEWS).encode();
+    boss.request(MessageType::DELETE_NEWSGROUP, &general)
+        .await
+        .unwrap();
+    create(&mut boss, &group(b"new", u32::MAX, u32::MAX, 50))
+        .await
+        .unwrap();
+    assert_eq!(boss.newsgroups().await.unwrap()[0].group_id, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn classes_decide_who_reads_and_posts() {
     let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
     let (mut boss, mut member) = admin_and_member(addr).await;

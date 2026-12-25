@@ -33,6 +33,9 @@ const MAX_LOGIN: usize = 0x40;
 /// The smallest and largest archive sizes in KiB.
 const SIZE_LIMITS_KIB: (u16, u16) = (4, 1024);
 
+/// Where the search for an unused group ID starts: after the one group of a new server.
+const FIRST_NEW_GROUP: u32 = 2;
+
 /// The login whose users may not delete their own messages.
 const GUEST: &[u8] = b"guest";
 
@@ -93,7 +96,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let sent = sent_group(payload)?;
     {
         let mut inner = ctx.state.lock();
-        let mut group_id = 1;
+        let mut group_id = FIRST_NEW_GROUP;
         while inner.newsgroups.iter().any(|g| g.group_id == group_id) {
             group_id += 1;
         }
