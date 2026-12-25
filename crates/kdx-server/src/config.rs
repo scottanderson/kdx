@@ -11,6 +11,18 @@ pub const DEFAULT_PORT: u16 = 10700;
 
 /// Settings that a running server can change through
 /// [`SharedState::set_config`](crate::SharedState::set_config) or 172 Set Server Settings.
+///
+/// The default is a new KDX Server 1.620. Set the fields you need and fill the
+/// rest from it, so your code still builds when a setting is added:
+///
+/// ```
+/// use kdx_server::ServerConfig;
+///
+/// let config = ServerConfig {
+///     name: b"My server".to_vec(),
+///     ..Default::default()
+/// };
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerConfig {
     /// Name, at most 0x3f bytes.

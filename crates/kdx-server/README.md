@@ -53,7 +53,10 @@ read them, so a server never starts with nothing and then saves that over the
 stored records.
 
 `Providers::kdx` puts these together, in memory, with the accounts, classes,
-chats, newsgroups, and folder access items of a new KDX Server.
+chats, newsgroups, and folder access items of a new KDX Server. Start from it
+with `..Providers::kdx(password)` and replace the providers you have; do the
+same with `..ServerConfig::default()`. Then your code still builds when either
+gets a new field.
 
 An application, such as a GUI, watches and controls a running server through
 `Server::state`. It lists the users, follows `ServerEvent`s, changes the

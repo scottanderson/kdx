@@ -24,6 +24,21 @@ let payload = ChatId(1).encode();
 assert_eq!(ChatId::decode(&payload).unwrap(), ChatId(1));
 ```
 
+Build a message with `..Default::default()` for the fields you don't set. It
+fills in the bytes that nobody reads, and your code still builds when a message
+type gets a new field.
+
+```rust
+use kdx_proto::msg::chat::ChatText;
+
+let line = ChatText {
+    chat_id: 1,
+    text: b"hello".to_vec(),
+    ..Default::default()
+};
+assert_eq!(ChatText::decode(&line.encode().unwrap()).unwrap(), line);
+```
+
 The handshake needs Haxial's challenge tables, which are not distributed with
 this crate; see [challenge
 tables](https://github.com/scottanderson/kdx/blob/main/docs/setup/challenge-tables.md).

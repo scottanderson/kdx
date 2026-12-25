@@ -3,6 +3,26 @@
 //! Each payload type decodes from and encodes to the bytes that follow a
 //! session [`Header`](crate::session::Header). Layouts are documented in
 //! `docs/protocol/messages/README.md`.
+//!
+//! Set the fields you need and fill the rest from the default:
+//!
+//! ```
+//! use kdx_proto::msg::chat::ChatText;
+//!
+//! let line = ChatText {
+//!     chat_id: 1,
+//!     text: b"hello".to_vec(),
+//!     ..Default::default()
+//! };
+//! assert_eq!(ChatText::decode(&line.encode()?)?, line);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! The defaults are what the programs write in the bytes that nobody reads,
+//! and code written this way still builds when a type gets a new field. A new
+//! field is not a breaking change here, so code that lists every field, or
+//! matches on them without `..`, can stop building. The few types with no
+//! default, such as those that hold a key, need every field.
 
 pub mod admin;
 pub mod chat;

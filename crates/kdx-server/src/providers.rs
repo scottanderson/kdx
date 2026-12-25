@@ -14,6 +14,21 @@ use crate::settings::{InMemorySettingsProvider, SettingsProvider};
 use crate::{defaults, time};
 
 /// The pluggable backends of a [`Server`](crate::Server), each supplied by the application.
+///
+/// Start from [`Providers::kdx`] and replace the ones you have, so your code
+/// still builds when a backend is added:
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use kdx_server::chat::InMemoryChatProvider;
+/// use kdx_server::Providers;
+///
+/// let providers = Providers {
+///     chats: Arc::new(InMemoryChatProvider::new(Vec::new())),
+///     ..Providers::kdx(b"secret")
+/// };
+/// ```
 #[derive(Clone)]
 pub struct Providers {
     /// See [`AccountProvider`].
