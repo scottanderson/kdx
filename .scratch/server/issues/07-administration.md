@@ -76,5 +76,5 @@ shutdown.
 A [172 Set Server Settings](../../../docs/protocol/messages/administration.md#m172)
 blob that `ServerSettings` can't decode as a whole changes no setting, even if
 only one section is bad. Server 1.620 reads each section on its own, at its
-table offset and length, and takes the ones it can (`FUN_08060268`). To match,
-`kdx-proto` would need to decode each section on its own. This is still open.
+table offset and length, and takes the ones it can (`FUN_08060268`).
+[Issue 17](17-settings-sections.md) is to do the same.
