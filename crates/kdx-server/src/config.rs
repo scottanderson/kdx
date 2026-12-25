@@ -42,6 +42,8 @@ pub struct ServerConfig {
     /// The addresses that may or may not connect, with the bans of 150 Disconnect User.
     pub address_rules: Vec<AddressRule>,
     /// Total outgoing speed limit in bytes per second, or 0 for none.
+    ///
+    /// Each user's limit, [`User::speed_limit`](crate::User::speed_limit), is in KiB per second.
     pub speed_limit: u32,
     /// The kinds of history record to write to a file, one bit each.
     pub history_kinds: u32,

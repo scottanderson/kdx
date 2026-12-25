@@ -56,6 +56,8 @@ pub struct User {
     /// The flood protection of the account's class: how many requests start the warnings, or 0 for no limit.
     pub flood_limit: u8,
     /// The download speed limit of the account's class in KiB per second, or 0 for none.
+    ///
+    /// The server's total limit, [`ServerConfig::speed_limit`], is in bytes per second.
     pub speed_limit: u16,
 }
 
