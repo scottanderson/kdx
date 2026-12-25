@@ -196,7 +196,7 @@ impl ServerConfig {
             _ => Vec::new(),
         };
         if present(ServerSettings::ICON) {
-            self.icon = cut(settings.icon(), MAX_ICON);
+            self.icon = cut(settings.icon.as_deref().unwrap_or(&[]), MAX_ICON);
         }
     }
 }

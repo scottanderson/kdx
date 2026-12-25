@@ -245,16 +245,19 @@ pub const fn padding_fill(txid: u32) -> [u8; 4] {
 }
 
 /// Rounds a payload length up to whole cipher blocks.
+#[deprecated(note = "use `Header::padded_len`, or `next_multiple_of(BLOCK_LEN)`")]
 pub const fn padded_len(len: usize) -> usize {
     len.div_ceil(BLOCK_LEN).saturating_mul(BLOCK_LEN)
 }
 
 /// Applies the `%KDX` header scramble that runs before encryption.
+#[deprecated(note = "use `Scramble::Kdx.apply`")]
 pub fn scramble(header: &mut [u8; Header::LEN]) {
     Scramble::Kdx.apply(header);
 }
 
-/// Reverses [`scramble`] after decryption.
+/// Reverses the `%KDX` header scramble after decryption.
+#[deprecated(note = "use `Scramble::Kdx.reverse`")]
 pub fn unscramble(header: &mut [u8; Header::LEN]) {
     Scramble::Kdx.reverse(header);
 }
@@ -382,7 +385,7 @@ impl SessionCipher {
             len: payload.len() as u64,
             ..header
         };
-        let padded = padded_len(payload.len());
+        let padded = payload.len().next_multiple_of(BLOCK_LEN);
         let fill = padding_fill(header.txid);
         let mut out = Vec::with_capacity(Header::LEN.saturating_add(padded));
         out.extend_from_slice(&self.seal_header(header)?);

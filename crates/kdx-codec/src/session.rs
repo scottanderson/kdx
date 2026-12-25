@@ -2,8 +2,8 @@
 
 use bytes::{Bytes, BytesMut};
 use kdx_proto::session::{
-    padded_len, padding_fill, Header, MessageType, Scramble, SessionCipher, BLOCK_LEN,
-    CLIENT_MAX_PAYLOAD_LEN, SERVER_MAX_PAYLOAD_LEN,
+    padding_fill, Header, MessageType, Scramble, SessionCipher, BLOCK_LEN, CLIENT_MAX_PAYLOAD_LEN,
+    SERVER_MAX_PAYLOAD_LEN,
 };
 use kdx_proto::AccountKey;
 use tokio_util::codec::{Decoder, Encoder};
@@ -93,11 +93,9 @@ impl SessionCodec {
     }
 
     /// Whether a header of this type opens a data stream.
+    #[deprecated(note = "use `MessageType::opens_data_stream`")]
     pub const fn is_data(kind: MessageType) -> bool {
-        matches!(
-            kind,
-            MessageType::DOWNLOAD_FILE_DATA | MessageType::UPLOAD_FILE_DATA
-        )
+        kind.opens_data_stream()
     }
 
     /// Whether the codec is between frames in both directions.
@@ -120,7 +118,7 @@ impl Decoder for SessionCodec {
                     };
                     let header = self.cipher.open_data_header(block)?;
                     let _ = src.split_to(Header::LEN);
-                    if Self::is_data(header.kind) {
+                    if header.kind.opens_data_stream() {
                         if header.len > 0 {
                             self.read = Read::Data {
                                 left: header.len,
@@ -211,7 +209,7 @@ impl Encoder<Frame> for SessionCodec {
                 write.left -= len;
                 write.tail.extend_from_slice(&data);
                 if write.left == 0 {
-                    let end = padded_len(write.tail.len());
+                    let end = write.tail.len().next_multiple_of(BLOCK_LEN);
                     let fill = write.fill;
                     write
                         .tail

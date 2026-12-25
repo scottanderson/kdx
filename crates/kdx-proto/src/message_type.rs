@@ -207,6 +207,11 @@ impl MessageType {
     pub const GCONSOLE_KEY: Self = Self(4200);
     /// GConsole: a mouse button or wheel in the client's window. Provisional name.
     pub const GCONSOLE_MOUSE: Self = Self(4201);
+
+    /// Whether a header of this type opens a data stream, so its length is that of the data.
+    pub const fn opens_data_stream(self) -> bool {
+        matches!(self, Self::DOWNLOAD_FILE_DATA | Self::UPLOAD_FILE_DATA)
+    }
 }
 
 impl std::fmt::Display for MessageType {

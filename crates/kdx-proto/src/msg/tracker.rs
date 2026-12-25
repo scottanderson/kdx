@@ -8,6 +8,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 
 use super::server_info::ServerGreeting;
 use super::{DecodeError, EncodeError};
+use crate::handshake::SUB_PROTOCOL_KDX;
 use crate::wire::{len_u8, Reader, Writer};
 use crate::AccountKey;
 
@@ -290,7 +291,8 @@ impl Default for TrackerSettings {
 
 impl TrackerSettings {
     /// The protocol at 0x00.
-    pub const PROTOCOL: [u8; 4] = *b"%KDX";
+    #[deprecated(note = "use `handshake::SUB_PROTOCOL_KDX`")]
+    pub const PROTOCOL: [u8; 4] = SUB_PROTOCOL_KDX;
     /// The sub-protocol at 0x04.
     pub const SUB_PROTOCOL: [u8; 4] = *b"TSTG";
     /// The version Tracker 1.110 writes.
@@ -318,7 +320,7 @@ impl TrackerSettings {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        if r.array()? != Self::PROTOCOL || r.array()? != Self::SUB_PROTOCOL {
+        if r.array()? != SUB_PROTOCOL_KDX || r.array()? != Self::SUB_PROTOCOL {
             return Err(DecodeError::Invalid("tracker settings protocol"));
         }
         let version = r.u16()?;
@@ -349,7 +351,7 @@ impl TrackerSettings {
     /// Encodes the blob, with the sections back to back in the order the programs use.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::new();
-        w.bytes(&Self::PROTOCOL)
+        w.bytes(&SUB_PROTOCOL_KDX)
             .bytes(&Self::SUB_PROTOCOL)
             .u16(self.version)
             .bytes(&self.ignored)

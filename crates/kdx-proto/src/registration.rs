@@ -2,6 +2,7 @@
 //!
 //! The layout, cipher, and checksum are in `docs/protocol/udp.md`.
 
+use crate::handshake::SUB_PROTOCOL_KDX;
 use crate::msg::{DecodeError, EncodeError};
 use crate::wire::{len_u8, Reader, Writer};
 
@@ -44,7 +45,8 @@ impl Registration {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x40;
     /// The protocol at 0x00.
-    pub const PROTOCOL: [u8; 4] = *b"%KDX";
+    #[deprecated(note = "use `handshake::SUB_PROTOCOL_KDX`")]
+    pub const PROTOCOL: [u8; 4] = SUB_PROTOCOL_KDX;
     /// The only version the tracker accepts.
     pub const VERSION: u16 = 0x10;
     /// Flag bit: the sender is a tracker.
@@ -60,7 +62,7 @@ impl Registration {
         let mut buf = datagram.to_vec();
         crypt(&mut buf);
         let mut r = Reader::new(&buf);
-        if r.array()? != Self::PROTOCOL {
+        if r.array()? != SUB_PROTOCOL_KDX {
             return Err(DecodeError::Invalid("registration protocol"));
         }
         if r.u16()? != Self::VERSION {
@@ -129,7 +131,7 @@ impl Registration {
         ])
         .collect();
         let mut w = Writer::new();
-        w.bytes(&Self::PROTOCOL)
+        w.bytes(&SUB_PROTOCOL_KDX)
             .u16(Self::VERSION)
             .u16(self.flags)
             .bytes(&Self::CHECKSUM_PLACEHOLDER)

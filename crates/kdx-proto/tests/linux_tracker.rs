@@ -3,6 +3,7 @@
 
 use std::net::Ipv4Addr;
 
+use kdx_proto::handshake::SUB_PROTOCOL_KDX;
 use kdx_proto::msg::tracker::{
     AdminSettings, GeneralSettings, GetServerList, GroupListEntry, ServerListEntry, SettingsGroup,
     TrackerSettings, TrackerStats,
@@ -80,7 +81,7 @@ fn registration() {
     // The checksum is stored big-endian.
     let mut plain = wire.to_vec();
     registration::crypt(&mut plain);
-    assert_eq!(plain[..4], Registration::PROTOCOL);
+    assert_eq!(plain[..4], SUB_PROTOCOL_KDX);
     assert_eq!(plain[4..6], Registration::VERSION.to_be_bytes());
     assert_eq!(plain[6..8], [0, 0]);
     assert_eq!(plain[8..12], [0x40, 0x17, 0xb3, 0xa7]);
