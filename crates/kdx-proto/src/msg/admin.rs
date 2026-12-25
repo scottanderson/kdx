@@ -1364,6 +1364,56 @@ impl FolderAccessItem {
     }
 }
 
+/// A permission of a folder access rule, as in [`FolderAccess::class_rules`].
+///
+/// A rule holds the permissions in its top u16, with bit 0 in the top bit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum FolderRight {
+    /// Can See Folder, which every other permission needs.
+    SeeFolder = 0,
+    /// See Folder Content: list the folder.
+    SeeContent = 1,
+    /// Read/Download Files.
+    Read = 2,
+    /// Create/Upload Files.
+    CreateFiles = 3,
+    /// Create/Upload Folders.
+    CreateFolders = 4,
+    /// Move In.
+    MoveIn = 5,
+    /// Move Out.
+    MoveOut = 6,
+    /// Alias In.
+    AliasIn = 7,
+    /// Alias Out.
+    AliasOut = 8,
+    /// Duplicate In.
+    DuplicateIn = 9,
+    /// Duplicate Out.
+    DuplicateOut = 10,
+    /// Delete Items.
+    Delete = 11,
+    /// Rename.
+    Rename = 12,
+    /// Set Item Attributes.
+    SetAttributes = 13,
+    /// Modify File Contents.
+    ModifyContents = 14,
+}
+
+impl FolderRight {
+    /// The bit of this permission in a rule.
+    pub const fn mask(self) -> u32 {
+        0x8000_0000 >> self as u8
+    }
+
+    /// Whether `rule` has this permission.
+    pub const fn in_rule(self, rule: u32) -> bool {
+        rule & self.mask() != 0
+    }
+}
+
 /// A folder access record: 1100 Create Folder Access, 1104 Folder Access Info and 1105 Set Folder Access.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FolderAccess {
@@ -1373,7 +1423,7 @@ pub struct FolderAccess {
     pub flags: u32,
     /// Icon, such as 0x2c for Dropbox.
     pub icon: u32,
-    /// One rule per account class, by class index: permission bits in the top u16, bit 0 first.
+    /// One rule per account class, by class index: [`FolderRight`] bits in the top u16.
     pub class_rules: [u32; 32],
     /// The rule for a user whose login is the item's owner.
     pub owner_rule: u32,
