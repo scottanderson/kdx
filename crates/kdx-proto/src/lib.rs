@@ -1,8 +1,9 @@
 //! Wire format of the Haxial KDX protocol.
 //!
 //! This crate covers the connection handshake (which is also the login), the
-//! session encryption, and message framing. It does no I/O. The protocol is
-//! described in `docs/protocol/` at the repository root.
+//! session encryption, message framing, and codecs for the message payloads in
+//! [`msg`]. It does no I/O. The protocol is described in `docs/protocol/` at
+//! the repository root.
 //!
 //! A connection goes through these steps:
 //!

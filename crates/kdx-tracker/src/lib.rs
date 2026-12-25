@@ -14,7 +14,7 @@
 //! ```
 //!
 //! It doesn't register with upstream trackers; it keeps their entries only
-//! to hand them back in 711.
+//! to hand them back in 711 TrackerServ Settings Info.
 //!
 //! It logs through [`tracing`], so the program decides where the log goes.
 

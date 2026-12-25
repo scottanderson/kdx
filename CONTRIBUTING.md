@@ -12,8 +12,9 @@ coding agents. This file covers the ones a newcomer needs first.
 ## Legal rules
 
 - Never commit Haxial material: the archives in `vendor/haxial/`, decompiled
-  code from `re/out/`, Ghidra projects, or the 1739-byte challenge table.
-  `.gitignore` covers the first three. Code reads the table at run time.
+  code from `re/out/`, Ghidra projects, or the challenge tables (1739 bytes for
+  KDX, 3193 for GConsole). `.gitignore` covers the first three. Code reads the
+  tables at run time.
 - Run the Haxial binaries only through `lab/kdx-lab`, never on the host.
 - Copy Haxial's behavior, never Haxial's code. Write code from the facts of
   what the original does, in your own way, never as a translation of decompiled

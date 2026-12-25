@@ -1,13 +1,14 @@
 # kdx-proto
 
 The wire format of the Haxial KDX protocol: the connection handshake, session
-encryption, message framing, and a typed codec for each message payload. It does
+encryption, message framing, and typed codecs for the message payloads. It does
 no I/O and has no async runtime, so it fits under any transport.
 
 Its main modules are `msg`, a type for each message payload; `session`, the
-header, the cipher, the transaction IDs, and `MessageType`, a `u32` newtype with
-named constants; and `handshake`, the hello and proof. `ErrorCode` names the
-error codes that a server replies with, in the same way as `MessageType`.
+header, the cipher, and the transaction IDs; `message_type`, with
+`MessageType`, a `u32` newtype with named constants; and `handshake`, the hello
+and proof. `ErrorCode` names the error codes that a server replies with, in the
+same way as `MessageType`.
 
 `Header::classify` sorts a received header into a `Request` or a `Reply`.
 `Request::reply` makes the header of a reply, with the request's ID and the

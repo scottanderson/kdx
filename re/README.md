@@ -57,6 +57,7 @@ for p in KDXClient1320-Win/KDXClient.exe KDXClient1400-Win/KDXClient.exe \
 done
 re/ghidra /work/projects KDXClient1110-Win -import /work/bin/KDXClient-Win/extracted/KDXClient1110-Win/KDXClient.exe
 re/ghidra /work/projects KDXClientBETA4-Lnx -import /work/bin/KDXClient-Lnx-beta4/extracted/KDXClientBETA4-Lnx/KDXClient.lexe
+re/ghidra /work/projects KDXClientBETA5-Lnx -import /work/bin/KDXClient-Lnx-beta5/extracted/KDXClientBETA5-Lnx/KDXClient.lexe
 # run scripts against the analyzed program without re-analysis
 re/ghidra /work/projects KDXServer1620-Lnx -process KDXServer.lexe -noanalysis -readOnly -scriptPath /work/scripts \
   -postScript decompile.py 0x08085a04 -postScript callers.py 0x08085328
