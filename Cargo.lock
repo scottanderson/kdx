@@ -536,10 +536,10 @@ dependencies = [
 name = "kdx-table"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "flate2",
  "kdx-proto",
  "sha2",
+ "thiserror 2.0.21",
  "ureq",
 ]
 

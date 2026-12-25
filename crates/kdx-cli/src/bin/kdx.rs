@@ -376,10 +376,8 @@ fn table_command(action: &TableAction) -> Result<()> {
     if let TableAction::Import { file } = action {
         let loaded = Story::ALL.map(|story| kdx_table::load(story, file));
         if loaded.iter().all(Result::is_err) {
-            let [Err(err), ..] = &loaded else {
-                unreachable!("all failed")
-            };
-            bail!("{err:#}");
+            let [first, ..] = loaded;
+            return Ok(first.map(drop)?);
         }
         for t in loaded.into_iter().flatten() {
             println!("saved {}", kdx_table::save_to_cache(&t)?.display());
@@ -526,7 +524,7 @@ fn time_1900(ms: u64) -> String {
 /// The table from `--table`, the cache, or, at a terminal, a download or file the user picks.
 fn challenge_table(path: Option<&Path>) -> Result<ChallengeTable> {
     if let Some(path) = path {
-        return kdx_table::load(Story::Kdx, path);
+        return Ok(kdx_table::load(Story::Kdx, path)?);
     }
     if let Some(table) = kdx_table::cached(Story::Kdx) {
         return Ok(table);

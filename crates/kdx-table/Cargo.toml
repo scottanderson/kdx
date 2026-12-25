@@ -10,9 +10,9 @@ description = "Finds, downloads, and caches the challenge tables of the KDX hand
 
 [dependencies]
 kdx-proto.workspace = true
-anyhow = "1.0.104"
 flate2 = "1.1.10"
 sha2 = "0.11.0"
+thiserror = "2.0.21"
 ureq = "3.4.2"
 
 [lints]
