@@ -50,6 +50,5 @@ Where our server differs:
 
 A file that gets shorter during a download makes Server 1.620 fail with
 0x30074 (`FUN_080512b4`). Our server ends the connection with no error, since
-the codec can't send a message while the data stream is open. Where the
-original's error goes from there, and whether the client sees it, is still
-open.
+the codec can't send a message while the data stream is open.
+[Issue 18](18-shorter-download.md) is to find what the original does next.

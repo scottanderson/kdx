@@ -115,3 +115,4 @@ libraries do the work, and the programs only configure them:
 - [Differential tests against the original server](issues/14-differential.md)
 - [The rest of the server](issues/15-later.md)
 - [Take each section of 172 Set Server Settings on its own](issues/17-settings-sections.md)
+- [Find what happens when a file gets shorter during a download](issues/18-shorter-download.md)
