@@ -1,7 +1,9 @@
 //! The server: a listener and a session per connection.
 
+use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kdx_proto::ChallengeTable;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -12,6 +14,9 @@ use crate::error::StartError;
 use crate::providers::Providers;
 use crate::session;
 use crate::state::SharedState;
+
+/// How long to wait after a failed accept, which fails again at once when no file descriptor is free.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
 /// A KDX server.
 ///
@@ -63,23 +68,39 @@ impl Server {
     /// Serves the connections of `listener` until [`SharedState::shutdown`].
     pub async fn run_on(&self, listener: TcpListener) -> std::io::Result<()> {
         tracing::info!("listening on {}", listener.local_addr()?);
+        self.accept_from(|| async {
+            let (stream, peer) = listener.accept().await?;
+            let _ = stream.set_nodelay(true);
+            Ok((stream, peer))
+        })
+        .await;
+        Ok(())
+    }
+
+    /// Serves the connections that `accept` gives until [`SharedState::shutdown`].
+    async fn accept_from<S, F>(&self, mut accept: impl FnMut() -> F)
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+        F: Future<Output = std::io::Result<(S, SocketAddr)>>,
+    {
         let mut shutdown = self.state.shutdown_signal();
-        loop {
-            tokio::select! {
-                accepted = listener.accept() => {
-                    let (stream, peer) = match accepted {
-                        Ok(accepted) => accepted,
-                        Err(err) => {
-                            tracing::warn!("accept: {err}");
-                            continue;
-                        }
-                    };
-                    let _ = stream.set_nodelay(true);
-                    let server = self.clone();
-                    tokio::spawn(async move { server.serve(stream, peer).await });
+        let accepting = async {
+            loop {
+                match accept().await {
+                    Ok((stream, peer)) => {
+                        let server = self.clone();
+                        tokio::spawn(async move { server.serve(stream, peer).await });
+                    }
+                    Err(err) => {
+                        tracing::warn!("accept: {err}");
+                        tokio::time::sleep(ACCEPT_RETRY).await;
+                    }
                 }
-                _ = shutdown.wait_for(|&down| down) => return Ok(()),
             }
+        };
+        tokio::select! {
+            () = accepting => {}
+            _ = shutdown.wait_for(|&down| down) => {}
         }
     }
 
@@ -89,5 +110,32 @@ impl Server {
         S: AsyncRead + AsyncWrite + Unpin + Send,
     {
         session::serve(self.state.clone(), stream, peer).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use tokio::io::DuplexStream;
+    use tokio::time::timeout;
+
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failing_accept_waits_and_still_sees_the_shutdown() {
+        let table = ChallengeTable::default();
+        let server = Server::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
+        let tries = Cell::new(0);
+        let mut accepting = std::pin::pin!(server.accept_from(|| async {
+            tries.set(tries.get() + 1);
+            Err::<(DuplexStream, SocketAddr), _>(std::io::Error::other("no descriptors"))
+        }));
+        let running = timeout(ACCEPT_RETRY * 5 / 2, &mut accepting).await;
+        assert!(running.is_err(), "an error does not end the server");
+        assert_eq!(tries.get(), 3);
+        server.state().shutdown();
+        accepting.await;
+        assert_eq!(tries.get(), 3);
     }
 }
