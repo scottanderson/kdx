@@ -27,7 +27,7 @@ const ACCESS_DENIED: u32 = 0x1_0014;
 
 async fn start(providers: Providers) -> SocketAddr {
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(ServerConfig::default(), providers, table);
+    let server = Server::new(ServerConfig::default(), providers, table).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { server.run_on(listener).await });

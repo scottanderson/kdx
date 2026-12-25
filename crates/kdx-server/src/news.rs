@@ -56,11 +56,15 @@ impl Default for Newsgroup {
 ///
 /// The server holds its newsgroups in memory while it runs. It reads them
 /// from the provider when it starts, and gives the provider all of them after
-/// each change.
+/// each change, as Server 1.620 writes its one news file again.
 #[async_trait]
 pub trait NewsProvider: Send + Sync {
     /// The newsgroups the server starts with, in list order.
-    fn groups(&self) -> Vec<Newsgroup>;
+    ///
+    /// The server calls this once, before it takes a connection. If it fails,
+    /// the server does not start, so it never saves over news it did not read.
+    /// A store with no groups yet returns an empty list, or a new server's groups.
+    fn groups(&self) -> Result<Vec<Newsgroup>, StoreError>;
 
     /// Keeps `groups`, which replace the groups kept before.
     async fn save(&self, groups: Vec<Newsgroup>) -> Result<(), StoreError>;
@@ -96,11 +100,12 @@ impl InMemoryNewsProvider {
 
 #[async_trait]
 impl NewsProvider for InMemoryNewsProvider {
-    fn groups(&self) -> Vec<Newsgroup> {
-        self.groups
+    fn groups(&self) -> Result<Vec<Newsgroup>, StoreError> {
+        Ok(self
+            .groups
             .read()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .clone())
     }
 
     async fn save(&self, groups: Vec<Newsgroup>) -> Result<(), StoreError> {

@@ -248,7 +248,7 @@ impl SettingsProvider for InMemorySettingsProvider {
     }
 }
 
-/// Why [`SharedState::set_config`](crate::SharedState::set_config) refused a [`ServerConfig`].
+/// Why the server refused a [`ServerConfig`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ConfigError {
