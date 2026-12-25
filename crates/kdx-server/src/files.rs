@@ -233,12 +233,13 @@ impl Base {
         if !target.starts_with(&self.root) {
             return Err(missing);
         }
-        let file = fs::File::open(&target).map_err(refusal)?;
-        let meta = file.metadata().map_err(refusal)?;
-        if !meta.is_file() {
+        // Before it opens: to open a FIFO waits for a writer.
+        if !target.metadata().map_err(refusal)?.is_file() {
             return Err(Refusal(code::NOT_A_FILE));
         }
-        Ok((file, meta.len()))
+        let file = fs::File::open(&target).map_err(refusal)?;
+        let size = file.metadata().map_err(refusal)?.len();
+        Ok((file, size))
     }
 
     /// Opens or creates the partial file `<name>.prt` of an upload to `place`, and gives its size.
@@ -759,6 +760,20 @@ mod tests {
         let entries = base.entries(items).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].name, b"b");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_is_not_regular_is_refused_before_it_opens() {
+        let root = TempDir::new("files-socket");
+        let path = root.0.join("socket");
+        let _socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let base = Base {
+            root: root.0.clone(),
+        };
+        // To open a socket fails with another error.
+        let refused = base.open_file(&path).unwrap_err();
+        assert_eq!(refused.0, code::NOT_A_FILE);
     }
 
     #[test]
