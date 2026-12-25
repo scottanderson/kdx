@@ -264,13 +264,10 @@ impl Base {
         if partial.symlink_metadata().is_ok_and(|m| !m.is_file()) {
             return Err(Refusal(code::NAME_EXISTS));
         }
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&partial)
-            .map_err(refusal)?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        private_file(&mut options);
+        let file = options.open(&partial).map_err(refusal)?;
         let size = file.metadata().map_err(refusal)?.len();
         Ok((file, active, size))
     }
@@ -734,6 +731,16 @@ fn private(builder: &mut fs::DirBuilder) {
 #[cfg(not(unix))]
 const fn private(_: &mut fs::DirBuilder) {}
 
+/// Gives a new file to the server's user alone.
+#[cfg(unix)]
+fn private_file(options: &mut fs::OpenOptions) {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.mode(0o600);
+}
+
+#[cfg(not(unix))]
+const fn private_file(_: &mut fs::OpenOptions) {}
+
 fn create_private_dir_all(folder: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
@@ -774,6 +781,21 @@ mod tests {
         // To open a socket fails with another error.
         let refused = base.open_file(&path).unwrap_err();
         assert_eq!(refused.0, code::NOT_A_FILE);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_servers_user_may_open_an_upload() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = TempDir::new("files-mode");
+        let base = Base {
+            root: root.0.clone(),
+        };
+        let place = root.0.join("up");
+        let (file, ..) = base
+            .open_partial(&place, &ActiveUploads::default())
+            .unwrap();
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     }
 
     #[test]
