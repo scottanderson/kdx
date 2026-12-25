@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use kdx_client::{Client, Connection, Login};
 use kdx_proto::msg::chat::{
-    ChatDeleted, ChatInvitation, ChatListEntry, ChatRecord, ChatTopicChanged, ChatWindowInfo,
-    DccAddress, JoinChat, PUBLIC_CHAT,
+    ChatDeleted, ChatId, ChatInvitation, ChatListEntry, ChatRecord, ChatTopicChanged,
+    ChatWindowInfo, DccAddress, JoinChat,
 };
 use kdx_proto::msg::UserRecord;
 use kdx_proto::session::{Header, MessageType, SessionCipher};
@@ -78,7 +78,7 @@ impl Ids {
             MessageType::CHAT_WINDOW_INFO | MessageType::CREATE_PRIVATE_CHAT_REPLY => {
                 let [mut theirs, mut ours] =
                     [theirs, ours].map(|p| ChatWindowInfo::decode(p).unwrap());
-                self.learn(theirs.chat_id, ours.chat_id);
+                self.learn(theirs.chat_id.0, ours.chat_id.0);
                 self.learn(theirs.key, ours.key);
                 theirs.chat_id = ours.chat_id;
                 theirs.key = ours.key;
@@ -90,7 +90,7 @@ impl Ids {
                 let [mut theirs, mut ours] =
                     [theirs, ours].map(|p| ChatListEntry::decode_list(p).unwrap());
                 for (t, o) in theirs.iter_mut().zip(&ours) {
-                    self.learn(t.chat_id, o.chat_id);
+                    self.learn(t.chat_id.0, o.chat_id.0);
                     self.learn(t.key, o.key);
                     t.chat_id = o.chat_id;
                     t.key = o.key;
@@ -102,7 +102,7 @@ impl Ids {
             }
             MessageType::CHAT_INFO => {
                 let mut theirs = ChatRecord::decode(theirs).unwrap();
-                theirs.chat_id = self.ours(theirs.chat_id);
+                theirs.chat_id = ChatId(self.ours(theirs.chat_id.0));
                 theirs.key = self.ours(theirs.key);
                 (
                     format!("{theirs:?}"),
@@ -112,14 +112,14 @@ impl Ids {
             MessageType::CHAT_TOPIC_CHANGED => {
                 let [mut theirs, mut ours] =
                     [theirs, ours].map(|p| ChatTopicChanged::decode(p).unwrap());
-                theirs.chat_id = self.ours(theirs.chat_id);
+                theirs.chat_id = ChatId(self.ours(theirs.chat_id.0));
                 theirs.time = 0;
                 ours.time = 0;
                 (format!("{theirs:?}"), format!("{ours:?}"))
             }
             MessageType::CHAT_INVITATION => {
                 let mut theirs = ChatInvitation::decode(theirs).unwrap();
-                theirs.chat_id = self.ours(theirs.chat_id);
+                theirs.chat_id = ChatId(self.ours(theirs.chat_id.0));
                 theirs.key = self.ours(theirs.key);
                 (
                     format!("{theirs:?}"),
@@ -128,7 +128,7 @@ impl Ids {
             }
             MessageType::CHAT_DELETED => {
                 let mut theirs = ChatDeleted::decode(theirs).unwrap();
-                theirs.chat_id = self.ours(theirs.chat_id);
+                theirs.chat_id = ChatId(self.ours(theirs.chat_id.0));
                 (
                     format!("{theirs:?}"),
                     format!("{:?}", ChatDeleted::decode(ours).unwrap()),
@@ -371,7 +371,7 @@ async fn linux_chat_rooms() {
         .await
         .unwrap();
     let public = JoinChat {
-        chat_id: PUBLIC_CHAT,
+        chat_id: ChatId::PUBLIC,
         key: 0,
     };
     stand_in

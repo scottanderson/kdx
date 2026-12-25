@@ -9,7 +9,7 @@ pub struct NewsgroupEntry {
     /// Time of the last post in milliseconds.
     pub time: u64,
     /// Newsgroup ID.
-    pub group_id: u32,
+    pub group_id: NewsgroupId,
     /// Bytes 0x0c to 0x0f; unused, and 0 from the server.
     pub ignored_0c: [u8; 4],
     /// Number of messages in the group.
@@ -38,7 +38,7 @@ impl NewsgroupEntry {
             let mut r = Reader::new(rest);
             r.need(Self::HEADER_LEN)?;
             let time = r.u64()?;
-            let group_id = r.at(8).u32()?;
+            let group_id = NewsgroupId(r.at(8).u32()?);
             let ignored_0c = r.at(0x0c).array()?;
             let message_count = r.at(0x10).u16()?;
             let ignored_12 = r.at(0x12).array()?;
@@ -67,7 +67,7 @@ impl NewsgroupEntry {
         for entry in list {
             let start = w.len();
             w.u64(entry.time)
-                .u32(entry.group_id)
+                .u32(entry.group_id.0)
                 .bytes(&entry.ignored_0c)
                 .u16(entry.message_count)
                 .bytes(&entry.ignored_12)
@@ -87,7 +87,7 @@ impl NewsgroupEntry {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewsgroupInfo {
     /// Newsgroup ID.
-    pub group_id: u32,
+    pub group_id: NewsgroupId,
     /// Bytes 0x04 to 0x0f; unused, and 0 from both ends.
     pub ignored_04: [u8; 0x0c],
     /// Time of the last post in milliseconds.
@@ -122,7 +122,7 @@ impl NewsgroupInfo {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let group_id = r.u32()?;
+        let group_id = NewsgroupId(r.u32()?);
         let ignored_04 = r.array()?;
         let time = r.at(0x10).u64()?;
         let read_classes = r.at(0x18).u32()?;
@@ -156,7 +156,7 @@ impl NewsgroupInfo {
     /// Encodes the payload, without padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         Ok(Writer::new()
-            .u32(self.group_id)
+            .u32(self.group_id.0)
             .bytes(&self.ignored_04)
             .at(0x10)
             .u64(self.time)
@@ -186,7 +186,7 @@ pub struct NewsMessage {
     /// Post time in milliseconds.
     pub time: u64,
     /// Newsgroup ID.
-    pub group_id: u32,
+    pub group_id: NewsgroupId,
     /// Message ID within the group.
     pub message_id: u32,
     /// Bytes 0x10 to 0x17; unused, and 0 from the server.
@@ -216,7 +216,7 @@ impl NewsMessage {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         let time = r.u64()?;
-        let group_id = r.at(8).u32()?;
+        let group_id = NewsgroupId(r.at(8).u32()?);
         let message_id = r.at(0x0c).u32()?;
         let ignored_10 = r.at(0x10).array()?;
         let body_len = r.at(0x18).u16()?;
@@ -246,7 +246,7 @@ impl NewsMessage {
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut w = Writer::new();
         w.u64(self.time)
-            .u32(self.group_id)
+            .u32(self.group_id.0)
             .u32(self.message_id)
             .at(0x10)
             .bytes(&self.ignored_10)
@@ -282,7 +282,7 @@ pub const NEWS_READ: u32 = 4;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewsMessages {
     /// Newsgroup ID.
-    pub group_id: u32,
+    pub group_id: NewsgroupId,
     /// What the user may do in the group: [`NEWS_POST`], [`NEWS_DELETE`], [`NEWS_READ`].
     pub permissions: u32,
     /// Bytes 0x08 to 0x0b; unused, and 0 from the server.
@@ -299,7 +299,7 @@ impl NewsMessages {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let group_id = r.u32()?;
+        let group_id = NewsgroupId(r.u32()?);
         let permissions = r.at(4).u32()?;
         let ignored = r.at(8).array()?;
         let count = r.at(0x0c).len32()?;
@@ -321,7 +321,7 @@ impl NewsMessages {
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut w = Writer::new();
-        w.u32(self.group_id)
+        w.u32(self.group_id.0)
             .u32(self.permissions)
             .bytes(&self.ignored)
             .u32(len_u32(self.messages.len(), "list")?);
@@ -336,7 +336,7 @@ impl NewsMessages {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PostNewsMessage {
     /// Newsgroup ID.
-    pub group_id: u32,
+    pub group_id: NewsgroupId,
     /// Bytes 0x04 to 0x0b; unused, and 0 from the client.
     pub ignored_04: [u8; 8],
     /// Byte 0x0f; unused, and 0 from the client.
@@ -357,7 +357,7 @@ impl PostNewsMessage {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let group_id = r.u32()?;
+        let group_id = NewsgroupId(r.u32()?);
         let ignored_04 = r.at(4).array()?;
         let body_len = r.at(0x0c).u16()?;
         let subject_len = r.at(0x0e).u8()?;
@@ -376,7 +376,7 @@ impl PostNewsMessage {
     /// Encodes the payload, unpadded unless [`Self::rest`] holds padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         Ok(Writer::new()
-            .u32(self.group_id)
+            .u32(self.group_id.0)
             .bytes(&self.ignored_04)
             .at(0x0c)
             .u16(len_u16(&self.body, "body")?)
@@ -394,7 +394,7 @@ impl PostNewsMessage {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NewsMessageChange {
     /// Newsgroup ID.
-    pub group_id: u32,
+    pub group_id: NewsgroupId,
     /// The message posted or deleted.
     pub message_id: u32,
     /// Messages in the group afterwards.
@@ -410,7 +410,7 @@ impl NewsMessageChange {
         let mut r = Reader::new(buf);
         r.need(Self::LEN)?;
         Ok(Self {
-            group_id: r.u32()?,
+            group_id: NewsgroupId(r.u32()?),
             message_id: r.u32()?,
             message_count: r.u32()?,
         })
@@ -419,15 +419,16 @@ impl NewsMessageChange {
     /// Encodes the payload.
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut out = [0; Self::LEN];
-        out[0..4].copy_from_slice(&self.group_id.to_be_bytes());
+        out[0..4].copy_from_slice(&self.group_id.0.to_be_bytes());
         out[4..8].copy_from_slice(&self.message_id.to_be_bytes());
         out[8..0x0c].copy_from_slice(&self.message_count.to_be_bytes());
         out
     }
 }
 
-/// A bare newsgroup ID: 601 Delete Newsgroup, 602 Get Newsgroup, and 607 Get News Messages.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// A newsgroup's number. It is the whole payload of 601 Delete Newsgroup, 602 Get
+/// Newsgroup, and 607 Get News Messages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NewsgroupId(pub u32);
 
 impl NewsgroupId {
@@ -451,7 +452,7 @@ impl NewsgroupId {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NewsMessageId {
     /// Newsgroup ID.
-    pub group_id: u32,
+    pub group_id: NewsgroupId,
     /// Message ID within the group.
     pub message_id: u32,
 }
@@ -465,7 +466,7 @@ impl NewsMessageId {
         let mut r = Reader::new(buf);
         r.need(Self::LEN)?;
         Ok(Self {
-            group_id: r.u32()?,
+            group_id: NewsgroupId(r.u32()?),
             message_id: r.u32()?,
         })
     }
@@ -473,7 +474,7 @@ impl NewsMessageId {
     /// Encodes the payload.
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut out = [0; Self::LEN];
-        out[0..4].copy_from_slice(&self.group_id.to_be_bytes());
+        out[0..4].copy_from_slice(&self.group_id.0.to_be_bytes());
         out[4..8].copy_from_slice(&self.message_id.to_be_bytes());
         out
     }

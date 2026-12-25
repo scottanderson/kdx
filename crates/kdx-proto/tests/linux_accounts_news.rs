@@ -1,7 +1,7 @@
 //! Checks against `captures/linux-accounts-news.pcapng`: Client 1.620 for Linux as `admin` and as guest.
 
 use kdx_proto::handshake::{compute_auth, Hello, Proof, Status as ProofStatus};
-use kdx_proto::msg::admin::AccountClass;
+use kdx_proto::msg::admin::{AccountClass, AccountClassIndex};
 use kdx_proto::msg::news::{NewsgroupId, NewsgroupInfo};
 use kdx_proto::msg::{Privilege, Status};
 use kdx_proto::session::{Header, MessageType};
@@ -52,7 +52,10 @@ fn set_account_class() {
         .iter()
         .map(|(request, wire)| {
             let class = AccountClass::decode_set(wire).unwrap();
-            assert_eq!((class.index, class.name.as_slice()), (2, &b"Guest"[..]));
+            assert_eq!(
+                (class.index, class.name.as_slice()),
+                (AccountClassIndex(2), &b"Guest"[..])
+            );
             assert_eq!(class.encode_set().unwrap(), *wire);
             // Frames 23 and 33.
             assert_eq!(status(&session, request), Status::Success { value: 0x1f8 });
@@ -68,7 +71,7 @@ fn create_set_and_delete_newsgroup() {
     // Frame 58: 82 bytes, unpadded, with the ID left 0.
     let (request, wire) = one(&session, MessageType::CREATE_NEWSGROUP);
     let create = NewsgroupInfo::decode(wire).unwrap();
-    assert_eq!(create.group_id, 0);
+    assert_eq!(create.group_id, NewsgroupId(0));
     assert_eq!(create.name, b"test newsgroup");
     assert_eq!(create.description, b"desc");
     assert_eq!(create.size_limit_kib, 420);
@@ -95,14 +98,14 @@ fn create_set_and_delete_newsgroup() {
     let info = NewsgroupInfo::decode(wire).unwrap();
     assert_eq!(
         (info.group_id, info.name.as_slice()),
-        (2, &b"test newsgroup"[..])
+        (NewsgroupId(2), &b"test newsgroup"[..])
     );
     assert_eq!(info.encode().unwrap(), wire);
 
     // Frame 71: 91 bytes.
     let (request, wire) = one(&session, MessageType::SET_NEWSGROUP);
     let set = NewsgroupInfo::decode(wire).unwrap();
-    assert_eq!(set.group_id, 2);
+    assert_eq!(set.group_id, NewsgroupId(2));
     assert_eq!(set.name, b"Lab Group");
     assert_eq!(set.description, b"edited description");
     assert_eq!(set.size_limit_kib, 50);

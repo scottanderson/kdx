@@ -5,6 +5,7 @@
 use kdx_proto::msg::admin::{
     Account, AccountClass, AccountClassIndex, AccountListEntry, AccountLogin, ChangeOwnPassword,
 };
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ErrorCode, MessageType};
 use tokio::sync::MutexGuard;
@@ -113,7 +114,7 @@ async fn begin<'a>(
 /// Gives a logged-in user their account's current class, privileges, limits, color, and name.
 ///
 /// If the color changes, and the others know the user, they all get 102 User Changed.
-async fn refresh(ctx: &Ctx<'_>, user_id: u32) {
+async fn refresh(ctx: &Ctx<'_>, user_id: UserId) {
     let Some(user) = ctx.state.user(user_id) else {
         return;
     };
@@ -169,7 +170,7 @@ async fn refresh(ctx: &Ctx<'_>, user_id: u32) {
 
 /// 502 Get Account Class.
 pub(super) async fn get_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
-    let AccountClassIndex(index) = AccountClassIndex::decode(payload).map_err(invalid)?;
+    let index = AccountClassIndex::decode(payload).map_err(invalid)?;
     let class = ctx
         .state
         .providers()

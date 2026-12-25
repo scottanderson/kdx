@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use kdx_proto::msg::admin::FolderRight;
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, FileStrings, UploadFile, UploadReply};
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{FilePath, Privilege};
 use kdx_proto::{ErrorCode, MessageType};
 
@@ -85,7 +86,7 @@ const fn resume_at(requested: u64, size: u64) -> u64 {
 /// On success, the download counts as running.
 pub(crate) async fn download(
     ctx: &Ctx<'_>,
-    own: u32,
+    own: UserId,
     payload: &[u8],
     busy: bool,
 ) -> Result<Download, Refusal> {

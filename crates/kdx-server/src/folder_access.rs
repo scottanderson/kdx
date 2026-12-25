@@ -149,7 +149,7 @@ fn rule(item: &FolderAccess, user: &User, owner: &[u8]) -> u32 {
     if !owner.is_empty() && owner == user.login.as_slice() {
         return item.owner_rule;
     }
-    let index = usize::from(user.class_index & 0x1f);
+    let index = usize::from(user.class_index.0 & 0x1f);
     debug_assert!(index < OWNER);
     item.class_rules[index]
 }

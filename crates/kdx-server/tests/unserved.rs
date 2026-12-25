@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use kdx_client::{Client, Login, ServerError};
-use kdx_proto::msg::admin::{Account, ExitTerminateProcess};
+use kdx_proto::msg::admin::{Account, AccountClassIndex, ExitTerminateProcess};
 use kdx_proto::msg::file::{FileSearch, GenerateCatalog, SetVolumeInfo};
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
@@ -26,7 +26,7 @@ async fn start() -> SocketAddr {
             Privilege::TerminateProcesses,
         ]),
         privilege_mask: Privileges::decode([0xff; Privileges::LEN]),
-        class_index: 2,
+        class_index: AccountClassIndex(2),
         login: b"owner".to_vec(),
         name: b"owner".to_vec(),
         ..Account::default()

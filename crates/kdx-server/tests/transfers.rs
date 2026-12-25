@@ -8,11 +8,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use kdx_client::{Client, Connection, Login, ServerError};
-use kdx_proto::msg::admin::{Account, HistoryList, HistoryRecord, MonitoredConnection};
+use kdx_proto::msg::admin::{
+    Account, AccountClassIndex, HistoryList, HistoryRecord, MonitoredConnection,
+};
 use kdx_proto::msg::status::Status;
 use kdx_proto::msg::transfer::{
     DownloadFile, DownloadInfo, FileStrings, NotifySpeedLimit, UploadFile, UploadReply,
 };
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{FilePath, Privilege, Privileges, UserRecord, UserTransfer};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, ErrorCode, Story};
@@ -70,14 +73,19 @@ async fn start(dir: &Path, config: ServerConfig, speed_limit: u16) -> SocketAddr
             key: Some(AccountKey::from_password(b"pw")),
             privileges: Privileges::of(own),
             privilege_mask: Privileges::decode([0xff; Privileges::LEN]),
-            class_index: 1,
+            class_index: AccountClassIndex(1),
             login: login.into(),
             name: login.into(),
             ..Account::default()
         };
         providers.accounts.create(account).await.unwrap();
     }
-    let mut class = providers.accounts.class(1).await.unwrap().unwrap();
+    let mut class = providers
+        .accounts
+        .class(AccountClassIndex(1))
+        .await
+        .unwrap()
+        .unwrap();
     class.speed_limit = speed_limit;
     providers.accounts.set_class(class).await.unwrap();
     let table = kdx_test_tables::table(Story::Kdx);
@@ -640,7 +648,7 @@ async fn requests_during_a_slow_download_get_answers_after_it() {
 /// The 143 Connection Monitor Info record of the transfer connection of `user_id`, once `ready` holds for it.
 async fn monitored(
     admin: &mut Client,
-    user_id: u32,
+    user_id: UserId,
     ready: impl Fn(&MonitoredConnection) -> bool,
 ) -> MonitoredConnection {
     let began = Instant::now();
@@ -681,7 +689,7 @@ async fn monitored(
 }
 
 /// The transfer records of 153 User Info about `user_id`.
-async fn user_transfers(admin: &mut Client, user_id: u32) -> Vec<UserTransfer> {
+async fn user_transfers(admin: &mut Client, user_id: UserId) -> Vec<UserTransfer> {
     let info = admin.user_info(user_id).await.unwrap();
     assert_eq!(info.encode().unwrap().len() % 4, 0);
     info.transfers

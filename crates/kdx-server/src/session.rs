@@ -11,6 +11,7 @@ use kdx_codec::{Frame, SessionCodec};
 use kdx_proto::handshake::{Hello, Status, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX};
 use kdx_proto::msg::admin::{Account, AccountClass, RcvBroadcast};
 use kdx_proto::msg::server_info::AddressRule;
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{Privilege, UserRecord};
 use kdx_proto::session::{Header, Incoming, Txids};
 use kdx_proto::{AccountKey, MessageType};
@@ -35,7 +36,7 @@ const LOGIN_FAILED: Status = Status::Other(1);
 /// Takes a connection off the user list when dropped, so a session cut short leaves no user.
 struct Listed {
     state: Arc<SharedState>,
-    user_id: u32,
+    user_id: UserId,
 }
 
 impl Drop for Listed {
@@ -130,13 +131,13 @@ enum Login {
     /// An account: a user in the user list.
     Account,
     /// A transfer connection, attached to the user `parent`, who is logged in.
-    Transfer { parent: u32 },
+    Transfer { parent: UserId },
 }
 
 /// What the login name asks for.
 enum Target {
     Account(Box<(Account, Option<AccountClass>)>),
-    Transfer { parent: u32, key: AccountKey },
+    Transfer { parent: UserId, key: AccountKey },
 }
 
 /// Runs the handshake, and logs the connection in.
@@ -220,7 +221,7 @@ fn refuse(client: &Hello) -> Option<Status> {
 /// name is an account, which must have Can Login.
 async fn target(ctx: &Ctx<'_>, name: &[u8]) -> std::result::Result<Option<Target>, StoreError> {
     if let [0, id @ ..] = name {
-        let user_id = <[u8; 4]>::try_from(id).map_or(0, u32::from_be_bytes);
+        let user_id = UserId(<[u8; 4]>::try_from(id).map_or(0, u32::from_be_bytes));
         let Some(parent) = ctx.state.user(user_id) else {
             return Ok(None);
         };

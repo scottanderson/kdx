@@ -1,6 +1,7 @@
 //! Checks against `captures/linux-shutdown.pcapng`: Client 1.620 for Linux as `admin`.
 
 use kdx_proto::msg::admin::{DisconnectMessage, ExitTerminateProcess, ProcessList, ShutdownServer};
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::Status;
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::ErrorCode;
@@ -91,7 +92,7 @@ fn shutdown_server() {
     assert!(!header.is_reply());
     let notice = DisconnectMessage::decode(wire).unwrap();
     assert_eq!(notice.flags, DisconnectMessage::SHUTDOWN);
-    assert_eq!(notice.user_id, 1);
+    assert_eq!(notice.user_id, UserId(1));
     assert_eq!(notice.message, request.message);
     assert_eq!(notice.name, "Zoë-日本".as_bytes());
     assert_eq!(notice.encode().unwrap(), wire);

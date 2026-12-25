@@ -4,11 +4,17 @@
 use super::{Color, DecodeError, EncodeError};
 use crate::wire::{len_u16, len_u8, pad4, Reader, Writer};
 
+/// The number that the server gives each connection, which names its user in every message.
+///
+/// 0 stands for the server itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UserId(pub u32);
+
 /// One user, as the client describes itself and as the server lists it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UserRecord {
     /// Server-assigned user ID; 0 in 100 Set Identity.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// Index of the user's mini icon, which 110 Set Mini User Icon sets.
     pub mini_icon: u8,
     /// Bytes 0x05 to 0x09; 0 from both sides, and no reader looks at them.
@@ -51,7 +57,7 @@ impl UserRecord {
     pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let user_id = r.u32()?;
+        let user_id = UserId(r.u32()?);
         let mini_icon = r.at(4).u8()?;
         let ignored_05 = r.array()?;
         let client_port = r.at(0x0a).u16()?;
@@ -101,7 +107,7 @@ impl UserRecord {
             return Err(EncodeError::TooLong("icon"));
         }
         let mut w = Writer::new();
-        w.u32(self.user_id)
+        w.u32(self.user_id.0)
             .u8(self.mini_icon)
             .bytes(&self.ignored_05)
             .at(0x0a)
@@ -144,7 +150,7 @@ impl UserRecord {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct UserDeparted {
     /// The user who left.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// How the client shows the departure, such as [`Self::KIND_NOTICE`].
     pub kind: u8,
     /// Bytes 0x05 to 0x07; 0 as sent.
@@ -166,7 +172,7 @@ impl UserDeparted {
         let mut r = Reader::new(buf);
         r.need(Self::LEN)?;
         Ok(Self {
-            user_id: r.u32()?,
+            user_id: UserId(r.u32()?),
             kind: r.u8()?,
             ignored: r.array()?,
         })
@@ -175,7 +181,7 @@ impl UserDeparted {
     /// Encodes the payload.
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut out = [0; Self::LEN];
-        out[..4].copy_from_slice(&self.user_id.to_be_bytes());
+        out[..4].copy_from_slice(&self.user_id.0.to_be_bytes());
         out[4] = self.kind;
         out[5..].copy_from_slice(&self.ignored);
         out
@@ -223,7 +229,7 @@ impl MiniUserIcon {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MiniUserIconChanged {
     /// The user whose mini icon changed.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// The 110 payload.
     pub icon: MiniUserIcon,
 }
@@ -237,7 +243,7 @@ impl MiniUserIconChanged {
         let mut r = Reader::new(buf);
         r.need(Self::LEN)?;
         Ok(Self {
-            user_id: r.u32()?,
+            user_id: UserId(r.u32()?),
             icon: MiniUserIcon::decode(r.rest())?,
         })
     }
@@ -245,7 +251,7 @@ impl MiniUserIconChanged {
     /// Encodes the payload.
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut out = [0; Self::LEN];
-        out[..4].copy_from_slice(&self.user_id.to_be_bytes());
+        out[..4].copy_from_slice(&self.user_id.0.to_be_bytes());
         out[4..].copy_from_slice(&self.icon.encode());
         out
     }

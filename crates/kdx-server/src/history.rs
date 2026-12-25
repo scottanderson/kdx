@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 
 use kdx_proto::msg::admin::HistoryRecord;
+use kdx_proto::msg::user::UserId;
 
 /// The most bytes of records the server keeps.
 const MAX_BYTES: usize = 0x3_2000;
@@ -16,7 +17,7 @@ pub(crate) struct History {
     records: VecDeque<(HistoryRecord, usize)>,
     bytes: usize,
     /// The users who sent 180 Server History Join, in the order they joined.
-    pub members: Vec<u32>,
+    pub members: Vec<UserId>,
 }
 
 impl History {
@@ -48,6 +49,7 @@ impl History {
 
 #[cfg(test)]
 mod tests {
+    use kdx_proto::msg::admin::AccountClassIndex;
     use kdx_proto::msg::FilePath;
     use kdx_proto::{ErrorCode, MessageType};
 
@@ -57,11 +59,11 @@ mod tests {
         HistoryRecord {
             time: 0,
             kind: MessageType::HISTORY_LOGIN,
-            user_id: 1,
+            user_id: UserId(1),
             error_code: ErrorCode(0),
             ignored_14: [0; 0x2e],
             ignored_44: 0,
-            class_index: 0,
+            class_index: AccountClassIndex(0),
             address: Vec::new(),
             nick: Vec::new(),
             login: Vec::new(),

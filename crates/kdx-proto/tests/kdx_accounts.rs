@@ -1,6 +1,6 @@
 //! Checks against `captures/kdx-accounts.pcapng`: the `kdx` CLI managing accounts on Server 1.620.
 
-use kdx_proto::msg::admin::{Account, AccountListEntry};
+use kdx_proto::msg::admin::{Account, AccountClassIndex, AccountListEntry};
 use kdx_proto::msg::{EncodeError, Status};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, ErrorCode};
@@ -40,7 +40,7 @@ fn create() {
     let account = Account::decode_create(wire).unwrap();
     assert_eq!(account.login, b"rs-test");
     assert_eq!(account.name, b"RS Test");
-    assert_eq!(account.class_index, 1);
+    assert_eq!(account.class_index, AccountClassIndex(1));
     assert_eq!(account.key, Some(AccountKey::from_password(b"rs-test-pw")));
     assert_eq!(account.encode_create().unwrap(), wire);
     // The success value is the request's type.

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kdx_client::{Client, Login, ServerError};
-use kdx_proto::msg::admin::{Account, AccountClass, AccountListEntry};
+use kdx_proto::msg::admin::{Account, AccountClass, AccountClassIndex, AccountListEntry};
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, ErrorCode, Story};
@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
-const USER_CLASS: u8 = 1;
+const USER_CLASS: AccountClassIndex = AccountClassIndex(1);
 
 async fn start() -> SocketAddr {
     start_with(Providers::kdx(ADMIN_PASSWORD)).await
@@ -163,7 +163,7 @@ async fn bad_requests_get_their_errors() {
         );
     }
     let no_class = Account {
-        class_index: 99,
+        class_index: AccountClassIndex(99),
         ..member(b"lost", b"pw", &[])
     };
     let err = boss.create_account(&no_class).await.unwrap_err();
@@ -233,9 +233,9 @@ async fn a_requester_cannot_give_privileges_it_lacks() {
     assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
 }
 
-async fn boss_class(boss: &mut Client, index: u8) -> AccountClass {
+async fn boss_class(boss: &mut Client, index: AccountClassIndex) -> AccountClass {
     let reply = boss
-        .request(MessageType::GET_ACCOUNT_CLASS, &[index])
+        .request(MessageType::GET_ACCOUNT_CLASS, &index.encode())
         .await
         .unwrap();
     AccountClass::decode_info(&reply).unwrap()
@@ -411,7 +411,7 @@ async fn a_failed_read_refuses_the_request_and_changes_nothing() {
         .unwrap_err(),
         boss.account(b"alice").await.unwrap_err(),
         boss.accounts().await.unwrap_err(),
-        boss.request(MessageType::GET_ACCOUNT_CLASS, &[USER_CLASS])
+        boss.request(MessageType::GET_ACCOUNT_CLASS, &USER_CLASS.encode())
             .await
             .unwrap_err(),
         boss.account_classes().await.unwrap_err(),

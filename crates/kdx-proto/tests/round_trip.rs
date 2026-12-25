@@ -29,7 +29,7 @@ use kdx_proto::msg::tracker::{
     TrackerSettings, TrackerStats,
 };
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, UploadFile, UploadReply};
-use kdx_proto::msg::user::{MiniUserIconChanged, UserDeparted};
+use kdx_proto::msg::user::{MiniUserIconChanged, UserDeparted, UserId};
 use kdx_proto::msg::view_display::{ViewDisplayKeyboard, ViewDisplayParams};
 use kdx_proto::msg::{
     Decoded, FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord, UserTransfer,
@@ -402,11 +402,11 @@ fn nonzero_gaps_round_trip() {
     let record = HistoryRecord {
         time: 0,
         kind: MessageType(184),
-        user_id: 0,
+        user_id: UserId(0),
         error_code: ErrorCode(0),
         ignored_14: [0; 0x2e],
         ignored_44: 0,
-        class_index: 0,
+        class_index: AccountClassIndex(0),
         address: a(),
         nick: Vec::new(),
         login: Vec::new(),

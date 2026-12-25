@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kdx_client::{Client, Login, ServerError};
-use kdx_proto::msg::admin::{Account, FolderAccess, FolderAccessItem, FolderAccessName};
+use kdx_proto::msg::admin::{
+    Account, AccountClassIndex, FolderAccess, FolderAccessItem, FolderAccessName,
+};
 use kdx_proto::msg::file::{CreateFolder, FileInfo, MoveItems, SetFileInfo};
 use kdx_proto::msg::{FilePath, Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
@@ -64,7 +66,7 @@ async fn start(dir: &Path) -> SocketAddr {
         key: Some(AccountKey::from_password(b"pw")),
         privileges: own,
         privilege_mask: Privileges::decode([0xff; Privileges::LEN]),
-        class_index: 1,
+        class_index: AccountClassIndex(1),
         login: b"member".to_vec(),
         name: b"member".to_vec(),
         ..Account::default()

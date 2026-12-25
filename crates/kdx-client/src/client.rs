@@ -5,12 +5,13 @@ use std::net::SocketAddr;
 
 use anyhow::{bail, Context, Result};
 use kdx_proto::msg::admin::{Account, AccountClass, AccountListEntry};
-use kdx_proto::msg::chat::{ChatListEntry, ChatText, ChatWindowInfo, JoinChat};
+use kdx_proto::msg::chat::{ChatId, ChatListEntry, ChatText, ChatWindowInfo, JoinChat};
 use kdx_proto::msg::file::FileListEntry;
 use kdx_proto::msg::news::{
     NewsMessage, NewsMessageId, NewsMessages, NewsgroupEntry, NewsgroupId, PostNewsMessage,
 };
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, FileStrings, UploadFile, UploadReply};
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
@@ -136,23 +137,22 @@ impl Client {
     }
 
     /// 202 Join Chat.
-    pub async fn join_chat(&mut self, chat_id: u32, key: u32) -> Result<ChatWindowInfo> {
+    pub async fn join_chat(&mut self, chat_id: ChatId, key: u32) -> Result<ChatWindowInfo> {
         let request = JoinChat { chat_id, key }.encode();
         let reply = self.request(MessageType::JOIN_CHAT, &request).await?;
         Ok(ChatWindowInfo::decode(&reply)?)
     }
 
     /// 204 Leave Chat.
-    pub async fn leave_chat(&mut self, chat_id: u32) -> Result<()> {
-        self.send(MessageType::LEAVE_CHAT, &chat_id.to_be_bytes())
-            .await
+    pub async fn leave_chat(&mut self, chat_id: ChatId) -> Result<()> {
+        self.send(MessageType::LEAVE_CHAT, &chat_id.encode()).await
     }
 
     /// 207 Send Chat Text.
-    pub async fn send_chat(&mut self, chat_id: u32, text: &[u8]) -> Result<()> {
+    pub async fn send_chat(&mut self, chat_id: ChatId, text: &[u8]) -> Result<()> {
         let message = ChatText {
             chat_id,
-            user_id: 0,
+            user_id: UserId(0),
             text: text.to_vec(),
             ..ChatText::default()
         };
@@ -161,7 +161,7 @@ impl Client {
     }
 
     /// 300 Send Private Message.
-    pub async fn send_private_message(&mut self, user_id: u32, text: &[u8]) -> Result<()> {
+    pub async fn send_private_message(&mut self, user_id: UserId, text: &[u8]) -> Result<()> {
         let message = PrivateMessage {
             user_id,
             text: text.to_vec(),
@@ -172,9 +172,9 @@ impl Client {
     }
 
     /// 152 Get User Info.
-    pub async fn user_info(&mut self, user_id: u32) -> Result<UserInfo> {
+    pub async fn user_info(&mut self, user_id: UserId) -> Result<UserInfo> {
         let reply = self
-            .request(MessageType::GET_USER_INFO, &user_id.to_be_bytes())
+            .request(MessageType::GET_USER_INFO, &user_id.0.to_be_bytes())
             .await?;
         Ok(UserInfo::decode(&reply)?)
     }
@@ -194,18 +194,19 @@ impl Client {
     }
 
     /// 607 Get News Messages.
-    pub async fn news(&mut self, group_id: u32) -> Result<NewsMessages> {
+    pub async fn news(&mut self, group_id: NewsgroupId) -> Result<NewsMessages> {
         let reply = self
-            .request(
-                MessageType::GET_NEWS_MESSAGES,
-                &NewsgroupId(group_id).encode(),
-            )
+            .request(MessageType::GET_NEWS_MESSAGES, &group_id.encode())
             .await?;
         Ok(NewsMessages::decode(&reply)?)
     }
 
     /// 609 Get News Message.
-    pub async fn news_message(&mut self, group_id: u32, message_id: u32) -> Result<NewsMessage> {
+    pub async fn news_message(
+        &mut self,
+        group_id: NewsgroupId,
+        message_id: u32,
+    ) -> Result<NewsMessage> {
         let request = NewsMessageId {
             group_id,
             message_id,
@@ -218,7 +219,12 @@ impl Client {
     }
 
     /// 611 Post News Message.
-    pub async fn post_news(&mut self, group_id: u32, subject: &[u8], body: &[u8]) -> Result<()> {
+    pub async fn post_news(
+        &mut self,
+        group_id: NewsgroupId,
+        subject: &[u8],
+        body: &[u8],
+    ) -> Result<()> {
         let request = PostNewsMessage {
             group_id,
             subject: subject.to_vec(),
@@ -230,7 +236,7 @@ impl Client {
     }
 
     /// 612 Delete News Message.
-    pub async fn delete_news(&mut self, group_id: u32, message_id: u32) -> Result<()> {
+    pub async fn delete_news(&mut self, group_id: NewsgroupId, message_id: u32) -> Result<()> {
         let request = NewsMessageId {
             group_id,
             message_id,

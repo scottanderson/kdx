@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::{Args as _, CommandFactory, FromArgMatches, Parser, Subcommand};
 use kdx_client::{Client, Login, Tracker};
-use kdx_proto::msg::admin::Account;
-use kdx_proto::msg::chat::{ChatText, ChatTopicChanged, PUBLIC_CHAT};
-use kdx_proto::msg::news::{NewsMessage, NewsMessageChange};
+use kdx_proto::msg::admin::{Account, AccountClassIndex};
+use kdx_proto::msg::chat::{ChatId, ChatText, ChatTopicChanged};
+use kdx_proto::msg::news::{NewsMessage, NewsMessageChange, NewsgroupId};
 use kdx_proto::msg::tracker::TrackerStats;
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{FilePath, PrivateMessage, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, ChallengeTable, Story};
@@ -128,7 +129,7 @@ enum Command {
     /// Say something in a chat.
     Say {
         /// Chat ID.
-        #[arg(long, default_value_t = PUBLIC_CHAT)]
+        #[arg(long, default_value_t = ChatId::PUBLIC.0)]
         chat: u32,
         text: String,
     },
@@ -137,7 +138,7 @@ enum Command {
     /// Join a chat and print what happens until interrupted.
     Listen {
         /// Chat ID.
-        #[arg(long, default_value_t = PUBLIC_CHAT)]
+        #[arg(long, default_value_t = ChatId::PUBLIC.0)]
         chat: u32,
     },
 }
@@ -318,14 +319,14 @@ async fn main() -> Result<()> {
             group: Some(group),
             message: None,
         } => {
-            for message in client.news(group).await?.messages {
+            for message in client.news(NewsgroupId(group)).await?.messages {
                 print_news(&message);
             }
         }
         Command::News {
             group: Some(group),
             message: Some(message),
-        } => print_news(&client.news_message(group, message).await?),
+        } => print_news(&client.news_message(NewsgroupId(group), message).await?),
         Command::Post {
             group,
             subject,
@@ -339,15 +340,17 @@ async fn main() -> Result<()> {
             let body = body.trim_end_matches(['\r', '\n']);
             let body = body.replace("\r\n", "\r").replace('\n', "\r");
             client
-                .post_news(group, subject.as_bytes(), body.as_bytes())
+                .post_news(NewsgroupId(group), subject.as_bytes(), body.as_bytes())
                 .await?;
         }
-        Command::DeleteNews { group, message } => client.delete_news(group, message).await?,
+        Command::DeleteNews { group, message } => {
+            client.delete_news(NewsgroupId(group), message).await?
+        }
         Command::Account { action } => account_command(&mut client, action).await?,
         Command::Passwd { new_password } => client.change_password(new_password.as_bytes()).await?,
         Command::Say { chat, text: line } => {
-            client.join_chat(chat, 0).await?;
-            client.send_chat(chat, line.as_bytes()).await?;
+            client.join_chat(ChatId(chat), 0).await?;
+            client.send_chat(ChatId(chat), line.as_bytes()).await?;
             // The server echoes the text to every member, the sender included.
             loop {
                 let (header, payload) = client.next_event().await?;
@@ -357,11 +360,15 @@ async fn main() -> Result<()> {
                     break;
                 }
             }
-            client.leave_chat(chat).await?;
+            client.leave_chat(ChatId(chat)).await?;
         }
-        Command::Msg { user, text } => client.send_private_message(user, text.as_bytes()).await?,
+        Command::Msg { user, text } => {
+            client
+                .send_private_message(UserId(user), text.as_bytes())
+                .await?
+        }
         Command::Listen { chat } => {
-            let window = client.join_chat(chat, 0).await?;
+            let window = client.join_chat(ChatId(chat), 0).await?;
             println!("joined {}", text(&window.name));
             loop {
                 let (header, payload) = client.next_event().await?;
@@ -675,7 +682,7 @@ async fn account_command(client: &mut Client, action: AccountAction) -> Result<(
                 key: Some(AccountKey::from_password(
                     new_password.unwrap_or_default().as_bytes(),
                 )),
-                class_index: class,
+                class_index: AccountClassIndex(class),
                 name: name.unwrap_or_else(|| login.clone()).into_bytes(),
                 login: login.into_bytes(),
                 ..Account::default()
@@ -699,7 +706,7 @@ async fn account_command(client: &mut Client, action: AccountAction) -> Result<(
                 account.name = name.into_bytes();
             }
             if let Some(class) = class {
-                account.class_index = class;
+                account.class_index = AccountClassIndex(class);
             }
             client.set_account(&account).await?;
         }

@@ -4,8 +4,9 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use kdx_client::{Client, Login, ServerError};
-use kdx_proto::msg::admin::Account;
-use kdx_proto::msg::chat::{ChatText, PUBLIC_CHAT};
+use kdx_proto::msg::admin::{Account, AccountClassIndex};
+use kdx_proto::msg::chat::{ChatId, ChatText};
+use kdx_proto::msg::news::NewsgroupId;
 use kdx_proto::msg::{PrivateMessage, Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
@@ -16,7 +17,7 @@ use tokio::time::timeout;
 const ADMIN_PASSWORD: &[u8] = b"admin-pw";
 #[cfg(unix)]
 #[cfg(unix)]
-const GENERAL_NEWS: u32 = 1;
+const GENERAL_NEWS: NewsgroupId = NewsgroupId(1);
 
 async fn start() -> SocketAddr {
     start_with(Providers::kdx(ADMIN_PASSWORD)).await
@@ -94,12 +95,12 @@ async fn chat_and_private_messages() {
         .await
         .unwrap()
         .iter()
-        .any(|c| c.chat_id == PUBLIC_CHAT));
-    let window = admin.join_chat(PUBLIC_CHAT, 0).await.unwrap();
-    assert_eq!(window.chat_id, PUBLIC_CHAT);
-    guest.join_chat(PUBLIC_CHAT, 0).await.unwrap();
+        .any(|c| c.chat_id == ChatId::PUBLIC));
+    let window = admin.join_chat(ChatId::PUBLIC, 0).await.unwrap();
+    assert_eq!(window.chat_id, ChatId::PUBLIC);
+    guest.join_chat(ChatId::PUBLIC, 0).await.unwrap();
 
-    guest.send_chat(PUBLIC_CHAT, b"hello").await.unwrap();
+    guest.send_chat(ChatId::PUBLIC, b"hello").await.unwrap();
     let text = ChatText::decode(&event(&mut admin, MessageType::RECEIVE_CHAT_TEXT).await).unwrap();
     assert_eq!(text.user_id, guest.info.user_id);
     assert_eq!(text.text, b"hello");
@@ -113,8 +114,8 @@ async fn chat_and_private_messages() {
     assert_eq!(message.user_id, admin.info.user_id);
     assert_eq!(message.text, b"psst");
 
-    admin.leave_chat(PUBLIC_CHAT).await.unwrap();
-    let err = admin.join_chat(0x7777, 0).await.unwrap_err();
+    admin.leave_chat(ChatId::PUBLIC).await.unwrap();
+    let err = admin.join_chat(ChatId(0x7777), 0).await.unwrap_err();
     assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 }
 
@@ -169,7 +170,7 @@ async fn accounts() {
         key: Some(AccountKey::from_password(b"pw")),
         privileges: own,
         privilege_mask: own,
-        class_index: 1,
+        class_index: AccountClassIndex(1),
         login: b"member".to_vec(),
         name: b"Member".to_vec(),
         ..Account::default()

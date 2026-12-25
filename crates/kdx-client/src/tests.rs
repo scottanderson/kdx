@@ -7,6 +7,7 @@ use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, SessionCodec};
 use kdx_proto::msg::tracker::{GetServerList, GroupListEntry};
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, UploadFile, UploadReply};
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{FilePath, ServerInfo, Status, UserRecord};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
@@ -17,7 +18,7 @@ use tokio_util::codec::Framed;
 use crate::{Client, Login, Responses, ServerError, Tracker};
 
 const SESSION_KEY: AccountKey = AccountKey::from_bytes([9; AccountKey::LEN]);
-const USER_ID: u32 = 7;
+const USER_ID: UserId = UserId(7);
 
 type Session = Framed<TcpStream, SessionCodec>;
 
@@ -271,7 +272,7 @@ async fn download_from(offset: u64, late: usize) -> (u64, Vec<u8>, Vec<u8>) {
     let served = file.clone();
     let mut client = login(move |listener, _session| async move {
         let (mut transfer, name) = accept(&listener, &SESSION_KEY).await;
-        assert_eq!(name, [0, 0, 0, 0, USER_ID as u8]);
+        assert_eq!(name, [0, 0, 0, 0, USER_ID.0 as u8]);
         let (header, payload) = recv(&mut transfer).await;
         assert_eq!(header.kind, MessageType::DOWNLOAD_FILE);
         let request = DownloadFile::decode(&payload).unwrap();

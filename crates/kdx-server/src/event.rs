@@ -3,6 +3,7 @@
 use std::net::SocketAddr;
 
 use kdx_proto::msg::admin::HistoryRecord;
+use kdx_proto::msg::user::UserId;
 
 use crate::limits::Rejection;
 
@@ -13,7 +14,7 @@ pub enum ServerEvent {
     /// A client passed the handshake.
     Connected {
         /// The new user's ID.
-        user_id: u32,
+        user_id: UserId,
         /// The account's login.
         login: Vec<u8>,
         /// The client's address.
@@ -36,21 +37,21 @@ pub enum ServerEvent {
     /// A user sent their first 100 Set Identity, and the others got 103 User Joined.
     UserJoined {
         /// User ID.
-        user_id: u32,
+        user_id: UserId,
         /// Nick.
         nick: Vec<u8>,
     },
     /// A user changed nick, icon, or info.
     UserChanged {
         /// User ID.
-        user_id: u32,
+        user_id: UserId,
         /// Nick.
         nick: Vec<u8>,
     },
     /// A connection closed.
     Disconnected {
         /// User ID.
-        user_id: u32,
+        user_id: UserId,
     },
     /// The server added a record to its history.
     Recorded {
@@ -60,7 +61,7 @@ pub enum ServerEvent {
     /// A user sent 174 Shutdown Server; the server closes every connection 5 seconds later.
     ShuttingDown {
         /// The user who sent it.
-        user_id: u32,
+        user_id: UserId,
         /// Its mode, the bits of [`ShutdownServer::EXIT`],
         /// [`ShutdownServer::RESTART_COMPUTER`], and
         /// [`ShutdownServer::SHUT_DOWN_COMPUTER`].

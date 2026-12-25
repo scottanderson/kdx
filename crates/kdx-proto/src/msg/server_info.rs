@@ -2,6 +2,7 @@
 //! settings of 171 Server Settings Info and 172 Set Server Settings.
 
 use super::chat::ChatRecord;
+use super::user::UserId;
 use super::{DecodeError, EncodeError};
 use crate::account::AccountKey;
 use crate::handshake::SUB_PROTOCOL_KDX;
@@ -18,7 +19,7 @@ pub struct ServerInfo {
     /// The server's optional File Transfer port; 0 if it has none.
     pub file_transfer_port: u32,
     /// The client's own user ID.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// Server version, 1620 for 1.620.
     pub version: u16,
     /// 1 if the user may change the server settings, else 0.
@@ -42,7 +43,7 @@ impl Default for ServerInfo {
         Self {
             session_key: AccountKey::from_bytes([0; AccountKey::LEN]),
             file_transfer_port: 0,
-            user_id: 0,
+            user_id: UserId(0),
             version: 0,
             can_modify_settings: 0,
             ignored_2c: [0; 0x1a],
@@ -65,7 +66,7 @@ impl ServerInfo {
         r.need(Self::HEADER_LEN)?;
         let session_key = AccountKey::from_bytes(r.array()?);
         let file_transfer_port = r.at(0x20).u32()?;
-        let user_id = r.u32()?;
+        let user_id = UserId(r.u32()?);
         let version = r.u16()?;
         let can_modify_settings = r.u16()?;
         let ignored_2c = r.array()?;
@@ -94,7 +95,7 @@ impl ServerInfo {
             .bytes(self.session_key.as_bytes())
             .at(0x20)
             .u32(self.file_transfer_port)
-            .u32(self.user_id)
+            .u32(self.user_id.0)
             .u16(self.version)
             .u16(self.can_modify_settings)
             .bytes(&self.ignored_2c)

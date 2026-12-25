@@ -3,10 +3,8 @@
 use kdx_proto::msg::admin::{
     DisconnectMessage, DisconnectUser, HistoryList, ProcessList, RcvBroadcast, SendBroadcast,
 };
-use kdx_proto::msg::chat::{
-    ChatInvitation, ChatInvite, ChatUserChange, ChatWindowInfo, PUBLIC_CHAT,
-};
-use kdx_proto::msg::user::UserDeparted;
+use kdx_proto::msg::chat::{ChatId, ChatInvitation, ChatInvite, ChatUserChange, ChatWindowInfo};
+use kdx_proto::msg::user::{UserDeparted, UserId};
 use kdx_proto::msg::user_info::GetUserInfo;
 use kdx_proto::msg::UserInfo;
 use kdx_proto::session::{Header, MessageType};
@@ -14,13 +12,13 @@ use kdx_proto::session::{Header, MessageType};
 mod common;
 
 /// The private chat the client creates.
-const PRIVATE_CHAT: u32 = 0xb06d_05e6;
+const PRIVATE_CHAT: ChatId = ChatId(0xb06d_05e6);
 /// Its key.
 const KEY: u32 = 0x4ca9_3520;
 /// The GUI client's user ID.
-const CLIENT: u32 = 2;
+const CLIENT: UserId = UserId(2);
 /// The `cli-peer` listener's user ID.
-const PEER: u32 = 1;
+const PEER: UserId = UserId(1);
 
 /// The GUI client's connection.
 fn client() -> Vec<(Header, Vec<u8>)> {
@@ -95,7 +93,7 @@ fn chat_invite() {
             },
             ChatInvite {
                 chat_id: PRIVATE_CHAT,
-                user_ids: vec![PEER, 4],
+                user_ids: vec![PEER, UserId(4)],
                 message: Vec::new(),
                 ..ChatInvite::default()
             },
@@ -161,7 +159,7 @@ fn chat_user_joined() {
     assert_eq!(
         joined,
         ChatUserChange {
-            chat_id: PUBLIC_CHAT,
+            chat_id: ChatId::PUBLIC,
             user_id: CLIENT,
             kind: 0,
             ..ChatUserChange::default()
@@ -185,7 +183,7 @@ fn user_departed() {
     assert_eq!(
         departed,
         [3, 4].map(|user_id| UserDeparted {
-            user_id,
+            user_id: UserId(user_id),
             kind: UserDeparted::KIND_NOTICE,
             ..UserDeparted::default()
         })

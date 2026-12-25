@@ -278,11 +278,13 @@ pub(crate) const fn download_budget(limit: u32) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use kdx_proto::msg::user::UserId;
+
     use super::*;
 
     #[test]
     fn downloads_share_the_total_speed_limit() {
-        let mut user = User::new(1, "127.0.0.1:1".parse().unwrap());
+        let mut user = User::new(UserId(1), "127.0.0.1:1".parse().unwrap());
         assert_eq!(download_limit(&user, 0, 1), 0);
         user.speed_limit = 8;
         assert_eq!(download_limit(&user, 0, 1), 0x2000);

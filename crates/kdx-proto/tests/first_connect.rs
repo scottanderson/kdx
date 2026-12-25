@@ -3,6 +3,7 @@
 use kdx_proto::handshake::{
     compute_auth, Hello, Proof, Status, CLIENT_SUB_VERSION, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX,
 };
+use kdx_proto::msg::user::UserId;
 use kdx_proto::session::{Header, MessageType, SessionCipher};
 use kdx_proto::{AccountKey, Story};
 
@@ -124,7 +125,7 @@ fn payloads() {
             MessageType::SET_IDENTITY => {
                 let (me, len) = UserRecord::decode(payload).unwrap();
                 assert_eq!(len, payload.len());
-                assert_eq!(me.user_id, 0);
+                assert_eq!(me.user_id, UserId(0));
                 assert_eq!(me.nick, b"kdx@gitbran.ch");
                 assert_eq!(me.text_color, Color::default());
                 assert_eq!(
@@ -142,7 +143,7 @@ fn payloads() {
                 let list = UserRecord::decode_list(payload).unwrap();
                 assert_eq!(list.len(), 1);
                 assert_eq!(list[0].nick, b"kdx@gitbran.ch");
-                assert_ne!(list[0].user_id, 0);
+                assert_ne!(list[0].user_id, UserId(0));
                 assert_eq!(
                     list[0].account_color,
                     Color {

@@ -3,7 +3,7 @@
 use std::sync::RwLock;
 
 use async_trait::async_trait;
-use kdx_proto::msg::news::NewsMessage;
+use kdx_proto::msg::news::{NewsMessage, NewsgroupId};
 
 use crate::error::StoreError;
 
@@ -14,7 +14,7 @@ use crate::error::StoreError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Newsgroup {
     /// Newsgroup ID.
-    pub group_id: u32,
+    pub group_id: NewsgroupId,
     /// Time of the last post, as a KDX time.
     pub time: u64,
     /// Classes that may read, class 0 in the top bit.
@@ -38,7 +38,7 @@ pub struct Newsgroup {
 impl Default for Newsgroup {
     fn default() -> Self {
         Self {
-            group_id: 0,
+            group_id: NewsgroupId(0),
             time: 0,
             read_classes: 0,
             post_classes: 0,

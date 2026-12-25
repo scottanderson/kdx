@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kdx_client::{Connection, Login};
-use kdx_proto::msg::admin::{Account, AccountClass, AccountListEntry};
-use kdx_proto::msg::news::{NewsMessage, NewsMessages, NewsgroupEntry, NewsgroupInfo};
+use kdx_proto::msg::admin::{Account, AccountClass, AccountClassIndex, AccountListEntry};
+use kdx_proto::msg::news::{NewsMessage, NewsMessages, NewsgroupEntry, NewsgroupId, NewsgroupInfo};
 use kdx_proto::session::{Header, MessageType, SessionCipher};
 use kdx_proto::{AccountKey, Story};
 use kdx_server::news::InMemoryNewsProvider;
@@ -27,7 +27,7 @@ type Message = (Header, Vec<u8>);
 fn normalize_message(message: &mut NewsMessage) {
     message.time = 0;
     message.padding.clear();
-    if (message.group_id, message.message_id) == (1, 1) {
+    if (message.group_id, message.message_id) == (NewsgroupId(1), 1) {
         message.body.clear();
     }
 }
@@ -207,12 +207,17 @@ async fn linux_accounts_news_guest() {
 #[tokio::test(flavor = "multi_thread")]
 async fn linux_accounts_folder_access() {
     let providers = Providers::kdx(common::PASSWORD);
-    let mut user = providers.accounts.class(1).await.unwrap().unwrap();
+    let mut user = providers
+        .accounts
+        .class(AccountClassIndex(1))
+        .await
+        .unwrap()
+        .unwrap();
     user.editor = b"admin".to_vec();
     providers.accounts.set_class(user).await.unwrap();
     let peer = Account {
         key: Some(AccountKey::from_password(b"lab-peer-pw!1")),
-        class_index: 1,
+        class_index: AccountClassIndex(1),
         login: b"peer".to_vec(),
         ..defaults::guest(0)
     };

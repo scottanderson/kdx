@@ -1,5 +1,6 @@
 //! 300 Send Private Message and 301 Incoming Private Message.
 
+use super::user::UserId;
 use super::DecodeError;
 use crate::wire::{Reader, Writer};
 
@@ -7,7 +8,7 @@ use crate::wire::{Reader, Writer};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrivateMessage {
     /// The target's ID in 300 Send Private Message; the sender's in 301.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// Bytes 0x04 to 0x0f; unused, 0 from the client, and the server forwards them unread.
     pub ignored: [u8; 0x0c],
     /// Message text.
@@ -23,7 +24,7 @@ impl PrivateMessage {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN + 1)?;
         Ok(Self {
-            user_id: r.u32()?,
+            user_id: UserId(r.u32()?),
             ignored: r.array()?,
             text: r.at(Self::HEADER_LEN).rest().to_vec(),
         })
@@ -32,7 +33,7 @@ impl PrivateMessage {
     /// Encodes the payload.
     pub fn encode(&self) -> Vec<u8> {
         Writer::with_capacity(Self::HEADER_LEN.saturating_add(self.text.len()))
-            .u32(self.user_id)
+            .u32(self.user_id.0)
             .bytes(&self.ignored)
             .at(Self::HEADER_LEN)
             .bytes(&self.text)

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use kdx_proto::msg::admin::{Account, AccountClass};
+use kdx_proto::msg::admin::{Account, AccountClass, AccountClassIndex};
 use kdx_proto::msg::news::NewsMessage;
 use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::AccountKey;
@@ -29,7 +29,7 @@ async fn changes_survive_a_reopen() {
     assert!(dir.path().join("files/Default/Uploads [UL]").is_dir());
     let alice = Account {
         key: Some(AccountKey::EMPTY_PASSWORD),
-        class_index: 1,
+        class_index: AccountClassIndex(1),
         login: b"alice".to_vec(),
         name: b"Alice".to_vec(),
         ..Account::default()

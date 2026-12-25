@@ -3,6 +3,7 @@
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{FilePath, Privilege, Status};
 use kdx_proto::{ErrorCode, MessageType};
 
@@ -38,7 +39,7 @@ pub(crate) type Handled = Result<Reply, Refusal>;
 /// One session's view of the server.
 pub(crate) struct Ctx<'a> {
     pub state: &'a Arc<SharedState>,
-    pub user_id: u32,
+    pub user_id: UserId,
     pub peer: SocketAddr,
     /// History records that wait for the reply to go out.
     records: Mutex<Vec<PendingRecord>>,
@@ -53,7 +54,7 @@ struct PendingRecord {
 }
 
 impl<'a> Ctx<'a> {
-    pub const fn new(state: &'a Arc<SharedState>, user_id: u32, peer: SocketAddr) -> Self {
+    pub const fn new(state: &'a Arc<SharedState>, user_id: UserId, peer: SocketAddr) -> Self {
         Self {
             state,
             user_id,
