@@ -124,7 +124,7 @@ async fn linux_files() {
     let dir = TempDir::new("files-replay");
     let providers = Providers {
         folder_access: Arc::new(InMemoryFolderAccessProvider::new(folder_access(&answers))),
-        files: Some(Arc::new(files(&dir.0))),
+        files: Some(files(&dir.0)),
         ..Providers::kdx(common::PASSWORD)
     };
 

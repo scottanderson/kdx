@@ -57,7 +57,7 @@ impl Drop for TempDir {
 async fn start(dir: &Path) -> SocketAddr {
     let store = FileStore::open(dir.join("Bases"), dir.join("Trash")).unwrap();
     let providers = Providers {
-        files: Some(Arc::new(store)),
+        files: Some(store),
         ..Providers::kdx(ADMIN_PASSWORD)
     };
     let own = Privileges::of(&[

@@ -25,7 +25,10 @@ pub struct Providers {
     /// See [`FolderAccessProvider`].
     pub folder_access: Arc<dyn FolderAccessProvider>,
     /// The files that users browse, or `None` for a server without files.
-    pub files: Option<Arc<FileStore>>,
+    ///
+    /// Unlike the other fields, this is not pluggable: [`FileStore`] always
+    /// serves folders of the local file system.
+    pub files: Option<FileStore>,
     /// See [`SettingsProvider`].
     pub settings: Arc<dyn SettingsProvider>,
     /// See [`ServerPolicy`].

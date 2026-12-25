@@ -37,11 +37,12 @@ can replace one at a time:
   `ServerConfig` it got. `InMemorySettingsProvider` keeps them in memory.
 - `FolderAccessProvider` keeps the folder access items.
   `InMemoryFolderAccessProvider` keeps them in memory.
-- `FileStore` serves the files under a folder of base folders, and keeps a
-  trash folder. `Providers::files` is `None` by default, and then each user
-  sees an empty root.
 - `ServerPolicy` sets the version and the default texts. `KdxPolicy` uses the
   original's values.
+
+`Providers::files` is not pluggable. It holds a `FileStore`, which serves the
+files under a folder of base folders on the local file system, and keeps a
+trash folder. It is `None` by default, and then each user sees an empty root.
 
 The storage traits are async: each `impl` of one takes the
 `#[kdx_server::async_trait]` attribute. `Server::new` reads the settings, chats,
