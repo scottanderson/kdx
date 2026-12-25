@@ -37,7 +37,7 @@ impl Skpk {
     }
 
     /// Encodes the payload.
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> [u8; Self::LEN] {
         Writer::with_capacity(Self::LEN)
             .bytes(self.key.as_bytes())
             .at(0x20)
@@ -48,7 +48,7 @@ impl Skpk {
             .u16(self.client_version)
             .at(0x2a)
             .bytes(&self.ignored)
-            .finish()
+            .finish_array()
     }
 }
 

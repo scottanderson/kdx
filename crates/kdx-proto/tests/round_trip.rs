@@ -326,8 +326,8 @@ fn nonzero_gaps_round_trip() {
         client_version: 0,
         ignored: [0; 6],
     };
-    gaps("117", skpk.encode(), &[0x2a..0x30], |p| {
-        Skpk::decode(p).unwrap().encode()
+    gaps("117", skpk.encode().to_vec(), &[0x2a..0x30], |p| {
+        Skpk::decode(p).unwrap().encode().to_vec()
     });
     gaps(
         "1002",
@@ -813,9 +813,9 @@ fn nonzero_gaps_round_trip() {
     );
     gaps(
         "721",
-        TrackerStats::default().encode(),
+        TrackerStats::default().encode().to_vec(),
         &[0x18..0x20, 0x2c..0x38],
-        |p| TrackerStats::decode(p).unwrap().encode(),
+        |p| TrackerStats::decode(p).unwrap().encode().to_vec(),
     );
 
     // GConsole: the padding after a record, and a record longer than its kind.
