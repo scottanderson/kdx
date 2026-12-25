@@ -119,6 +119,8 @@ impl User {
 pub(crate) enum Outgoing {
     /// A notification.
     Message(MessageType, Bytes),
+    /// The reply to the request that the session runs now.
+    Reply(MessageType, Bytes),
     /// Close the connection after what is queued.
     Close,
 }
@@ -209,6 +211,23 @@ impl Inner {
             nick.extend_from_slice(n.to_string().as_bytes());
         }
         nick
+    }
+
+    /// Queues `out` for one user; one who has not logged in loses it.
+    fn queue(&self, user_id: u32, out: Outgoing) {
+        if let Some(entry) = self.entry(user_id).filter(|e| e.user.logged_in) {
+            let _ = entry.tx.send(out);
+        }
+    }
+
+    /// Queues a notification for one user, before the state can change again.
+    pub fn notify(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
+        self.queue(user_id, Outgoing::Message(kind, payload.into()));
+    }
+
+    /// Queues the reply to the request that `user_id` runs, before the state can change again.
+    pub fn reply(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
+        self.queue(user_id, Outgoing::Reply(kind, payload.into()));
     }
 
     /// The chat with `chat_id`.
@@ -494,9 +513,7 @@ impl SharedState {
 
     /// Sends a notification to one user; one who has not logged in loses it.
     pub(crate) fn send_to(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
-        if let Some(entry) = self.lock().entry(user_id).filter(|e| e.user.logged_in) {
-            let _ = entry.tx.send(Outgoing::Message(kind, payload.into()));
-        }
+        self.lock().notify(user_id, kind, payload);
     }
 
     /// Sends a notification to each user in `user_ids`; one who has not logged in loses it.
@@ -504,9 +521,7 @@ impl SharedState {
         let payload = Bytes::copy_from_slice(payload);
         let inner = self.lock();
         for &user_id in user_ids {
-            if let Some(entry) = inner.entry(user_id).filter(|e| e.user.logged_in) {
-                let _ = entry.tx.send(Outgoing::Message(kind, payload.clone()));
-            }
+            inner.notify(user_id, kind, payload.clone());
         }
     }
 
@@ -546,11 +561,7 @@ impl SharedState {
         let inner = self.lock();
         let records: Vec<UserRecord> = inner.users.iter().map(|e| e.user.record.clone()).collect();
         let list = UserRecord::encode_list(&records)?;
-        if let Some(entry) = inner.entry(user_id) {
-            let _ = entry
-                .tx
-                .send(Outgoing::Message(MessageType::USER_LIST, list.into()));
-        }
+        inner.notify(user_id, MessageType::USER_LIST, list);
         Ok(())
     }
 }

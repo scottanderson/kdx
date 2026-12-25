@@ -322,11 +322,12 @@ where
                 while let Ok(out) = rx.try_recv() {
                     match out {
                         Outgoing::Message(kind, payload) => send(&mut framed, txids.next(kind), payload).await?,
+                        Outgoing::Reply(kind, payload) => send(&mut framed, request.reply(kind), payload).await?,
                         Outgoing::Close => return Ok(()),
                     }
                 }
                 let (kind, payload) = match reply {
-                    None | Some(Ok(Reply::None)) => continue,
+                    None | Some(Ok(Reply::None | Reply::Queued)) => continue,
                     Some(Ok(Reply::Message(kind, payload))) => (kind, payload),
                     Some(Ok(Reply::Success(value))) => (MessageType::STATUS, handlers::success(value)),
                     Some(Err(refusal)) => (MessageType::STATUS, handlers::error(refusal.0, request.kind())),
@@ -335,6 +336,8 @@ where
             }
             out = rx.recv() => match out {
                 Some(Outgoing::Message(kind, payload)) => send(&mut framed, txids.next(kind), payload).await?,
+                // A request takes the reply it queued before it ends.
+                Some(Outgoing::Reply(..)) => {}
                 Some(Outgoing::Close) | None => return Ok(()),
             },
             () = &mut shutdown => {
@@ -360,7 +363,7 @@ where
                 Some(Ok(_)) => {}
             },
             out = rx.recv() => match out {
-                Some(Outgoing::Message(..)) => {}
+                Some(Outgoing::Message(..) | Outgoing::Reply(..)) => {}
                 Some(Outgoing::Close) | None => return Ok(()),
             },
         }

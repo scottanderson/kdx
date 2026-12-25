@@ -19,6 +19,8 @@ mod user;
 pub(crate) enum Reply {
     /// No reply.
     None,
+    /// The handler queued the reply itself, with [`Inner::reply`](crate::state::Inner::reply).
+    Queued,
     /// A reply of this type.
     Message(MessageType, Vec<u8>),
     /// 1 Status success with this value.
