@@ -144,6 +144,10 @@ impl Connection {
     }
 
     /// Sends a request and returns its transaction ID.
+    ///
+    /// If this is dropped before it finishes, the request may or may not go
+    /// out. The connection stays usable, and any bytes left over go out first
+    /// with the next send.
     pub async fn send(&mut self, kind: MessageType, payload: &[u8]) -> Result<u32> {
         let header = self.txids.next(kind);
         let payload = Bytes::copy_from_slice(payload);
@@ -166,6 +170,8 @@ impl Connection {
     ///
     /// The data is framed like a message, but its length can exceed the cap on
     /// normal payloads, so it comes in chunks rather than all at once.
+    ///
+    /// This is not cancel-safe: if it is dropped, the connection can't be used again.
     pub async fn recv_data(&mut self, sink: &mut (impl AsyncWrite + Unpin)) -> Result<Header> {
         let header = self.recv_data_header().await?;
         self.recv_data_body(&header, sink).await?;
@@ -173,6 +179,8 @@ impl Connection {
     }
 
     /// Receives a transfer data header; its data must then go to [`Self::recv_data_body`].
+    ///
+    /// This is cancel-safe.
     pub async fn recv_data_header(&mut self) -> Result<Header> {
         match self.next_frame().await? {
             Frame::DataHeader(header) => Ok(header),
@@ -182,6 +190,8 @@ impl Connection {
     }
 
     /// Streams the data that follows `header` into `sink`.
+    ///
+    /// This is not cancel-safe: if it is dropped, the connection can't be used again.
     pub async fn recv_data_body(
         &mut self,
         header: &Header,
@@ -200,6 +210,8 @@ impl Connection {
     }
 
     /// Sends a transfer data header for `len` bytes, then the bytes from `source`.
+    ///
+    /// This is not cancel-safe: if it is dropped, the connection can't be used again.
     pub async fn send_data(
         &mut self,
         kind: MessageType,

@@ -194,6 +194,62 @@ async fn login_and_requests() {
 }
 
 #[tokio::test]
+async fn late_replies_are_dropped() {
+    let (canceled, go) = tokio::sync::oneshot::channel();
+    let mut client = login(|_, mut session| async move {
+        let (dropped, _) = recv(&mut session).await;
+        let (refused, _) = recv(&mut session).await;
+        go.await.unwrap();
+        let kind = MessageType::NEWSGROUP_LIST;
+        send(&mut session, dropped.txid, kind, true, Vec::new()).await;
+        let error = Status::Error {
+            code: 0x10014,
+            request: refused.kind,
+            module: 0,
+            line: 0,
+            extra: 0,
+            ignored: 0,
+        };
+        let kind = MessageType::STATUS;
+        send(&mut session, refused.txid, kind, true, error.encode()).await;
+        send(&mut session, 2, MessageType::PING, false, Vec::new()).await;
+
+        let (header, _) = recv(&mut session).await;
+        assert_eq!(header.kind, MessageType::GET_MY_ADDRESS);
+        // The second late reply arrives while a request waits.
+        let kind = MessageType::NEWSGROUP_LIST;
+        send(&mut session, dropped.txid, kind, true, Vec::new()).await;
+        let kind = MessageType::YOUR_ADDRESS;
+        send(&mut session, header.txid, kind, true, vec![1, 2, 3, 4]).await;
+        send(&mut session, 3, MessageType::PING, false, vec![3]).await;
+    })
+    .await;
+
+    for _ in 0..2 {
+        let request = client.request(MessageType::GET_NEWSGROUP_LIST, &[]);
+        let timeout = tokio::time::timeout(std::time::Duration::from_millis(20), request);
+        assert!(timeout.await.is_err());
+    }
+    canceled.send(()).unwrap();
+
+    let mut kinds = Vec::new();
+    for _ in 0..3 {
+        kinds.push(client.next_event().await.unwrap().0.kind);
+    }
+    let expected = [
+        MessageType::RECEIVE_CHAT_TEXT,
+        MessageType::STATUS,
+        MessageType::PING,
+    ];
+    assert_eq!(kinds, expected);
+
+    let address = client.request(MessageType::GET_MY_ADDRESS, &[]).await;
+    assert_eq!(address.unwrap(), [1, 2, 3, 4]);
+    let (header, payload) = client.next_event().await.unwrap();
+    assert_eq!((header.kind, &payload[..]), (MessageType::PING, &[3][..]));
+}
+
+#[tokio::test]
 async fn download() {
     let (start, sink, file) = download_from(5000, 0).await;
     assert_eq!(start, 0x1000);

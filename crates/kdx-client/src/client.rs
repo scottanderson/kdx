@@ -29,10 +29,23 @@ pub struct ServerError {
     pub code: u32,
 }
 
-/// A message the server sent on its own, such as 208 Receive Chat Text.
+/// A message that no request waits for: one the server sent on its own, such as
+/// 208 Receive Chat Text, or a late error.
 pub type Event = (Header, Vec<u8>);
 
 /// A logged-in user session.
+///
+/// # Cancel safety
+///
+/// A request can be dropped before it finishes, for example by
+/// [`tokio::time::timeout`], and the client stays usable. The server may still
+/// carry the request out. Its reply is dropped when it arrives, except for a
+/// 1 Status error, which becomes an event. [`Self::next_event`] loses nothing
+/// when it is dropped.
+///
+/// [`Self::download`] and [`Self::upload`] use a connection of their own.
+/// Dropping one closes that connection and cuts the transfer short, but does not
+/// affect the client.
 #[derive(Debug)]
 pub struct Client {
     conn: Connection,
@@ -79,7 +92,7 @@ impl Client {
                 MessageType::USER_LIST => users = Some(UserRecord::decode_list(&payload)?),
                 MessageType::SERVER_INFO => info = Some(ServerInfo::decode(&payload)?),
                 MessageType::STATUS => bail!(status_error(MessageType::SET_IDENTITY, &payload)),
-                _ => events.push_back((header, payload)),
+                _ => queue_event(&mut events, header, payload),
             }
         }
         Ok(Self {
@@ -93,6 +106,8 @@ impl Client {
     }
 
     /// Sends a request that has no reply.
+    ///
+    /// If the server refuses it, its 1 Status becomes an event. Any other reply is dropped.
     pub async fn send(&mut self, kind: MessageType, payload: &[u8]) -> Result<()> {
         self.conn.send(kind, payload).await?;
         Ok(())
@@ -107,11 +122,11 @@ impl Client {
     }
 
     /// The next message the server sent on its own, waiting if there is none.
+    ///
+    /// It also returns the 1 Status error of a request that nothing waits for
+    /// any more, but drops other late replies. This is cancel-safe.
     pub async fn next_event(&mut self) -> Result<Event> {
-        match self.events.pop_front() {
-            Some(event) => Ok(event),
-            None => self.conn.recv().await,
-        }
+        next_event(&mut self.conn, &mut self.events).await
     }
 
     /// 214 Get Chat List.
@@ -231,18 +246,25 @@ impl Client {
     /// the reply to a 115 Get My Address sent after the request.
     pub async fn send_checked(&mut self, kind: MessageType, payload: &[u8]) -> Result<()> {
         let txid = self.conn.send(kind, payload).await?;
-        self.request(MessageType::GET_MY_ADDRESS, &[]).await?;
-        let Some(at) = self
-            .events
-            .iter()
-            .position(|(h, _)| h.txid == txid && h.is_reply())
-        else {
-            return Ok(());
-        };
-        let (header, payload) = self.events.remove(at).expect("found above");
-        match header.kind {
-            MessageType::STATUS => Err(status_error(kind, &payload)),
-            other => bail!("unexpected {other} reply to {kind}"),
+        let marker = self.conn.send(MessageType::GET_MY_ADDRESS, &[]).await?;
+        let mut result = Ok(());
+        loop {
+            let (header, payload) = self.conn.recv().await?;
+            if !header.is_reply() || ![txid, marker].contains(&header.txid) {
+                queue_event(&mut self.events, header, payload);
+            } else if header.txid == marker {
+                return match header.kind {
+                    MessageType::STATUS => {
+                        result.and(Err(status_error(MessageType::GET_MY_ADDRESS, &payload)))
+                    }
+                    _ => result,
+                };
+            } else {
+                result = Err(match header.kind {
+                    MessageType::STATUS => status_error(kind, &payload),
+                    other => anyhow::anyhow!("unexpected {other} reply to {kind}"),
+                });
+            }
         }
     }
 
@@ -410,6 +432,33 @@ impl Client {
     }
 }
 
+/// Queues a message that no request waits for, or drops it if it is a late reply.
+///
+/// The original client does the same: it ignores a late reply but shows a late error.
+fn queue_event(events: &mut VecDeque<Event>, header: Header, payload: Vec<u8>) {
+    let late_error = || {
+        header.kind == MessageType::STATUS
+            && !matches!(Status::decode(&payload), Ok(Status::Success { .. }))
+    };
+    if !header.is_reply() || late_error() {
+        events.push_back((header, payload));
+    }
+}
+
+/// The next queued event, or the next one that arrives.
+pub(crate) async fn next_event(
+    conn: &mut Connection,
+    events: &mut VecDeque<Event>,
+) -> Result<Event> {
+    loop {
+        if let Some(event) = events.pop_front() {
+            return Ok(event);
+        }
+        let (header, payload) = conn.recv().await?;
+        queue_event(events, header, payload);
+    }
+}
+
 pub(crate) async fn wait_reply(
     conn: &mut Connection,
     kind: MessageType,
@@ -419,7 +468,7 @@ pub(crate) async fn wait_reply(
     loop {
         let (header, payload) = conn.recv().await?;
         if header.txid != txid || !header.is_reply() {
-            events.push_back((header, payload));
+            queue_event(events, header, payload);
         } else if header.kind == MessageType::STATUS {
             match Status::decode(&payload)? {
                 Status::Success { .. } => return Ok(Vec::new()),

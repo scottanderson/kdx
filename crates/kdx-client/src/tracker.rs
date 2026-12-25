@@ -8,10 +8,12 @@ use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, ChallengeTable};
 use tokio::net::ToSocketAddrs;
 
-use crate::client::wait_reply;
+use crate::client::{next_event, wait_reply};
 use crate::{Connection, Event, Login, Responses};
 
 /// A logged-in tracker session.
+///
+/// Its requests and events are as cancel-safe as those of a [`Client`](crate::Client).
 #[derive(Debug)]
 pub struct Tracker {
     conn: Connection,
@@ -51,11 +53,11 @@ impl Tracker {
     }
 
     /// The next message the tracker sent on its own, such as 107 Server Greeting.
+    ///
+    /// It treats late replies as [`Client::next_event`](crate::Client::next_event)
+    /// does, and is cancel-safe.
     pub async fn next_event(&mut self) -> Result<Event> {
-        match self.events.pop_front() {
-            Some(event) => Ok(event),
-            None => self.conn.recv().await,
-        }
+        next_event(&mut self.conn, &mut self.events).await
     }
 
     /// 700 Get Tracker Group List.
