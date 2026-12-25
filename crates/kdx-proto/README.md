@@ -8,10 +8,11 @@ Its main modules are `msg`, a type for each message payload; `session`, the
 header, the cipher, the transaction IDs, and `MessageType`, a `u32` newtype with
 named constants; and `handshake`, the hello and proof.
 
-`Header::classify` sorts a received header into a `Request` or a `Reply`. Only
-a `Request` can make a reply header, so a reply always has the request's ID and
-the reply flag. `Txids` gives the IDs of the requests and notifications that
-one end sends, and never gives 0.
+`Header::classify` sorts a received header into a `Request` or a `Reply`.
+`Request::reply` makes the header of a reply, with the request's ID and the
+reply flag, and `Reply` has no such method. `Header` itself is public, so code
+can also build one by hand. `Txids` gives the IDs of the requests and
+notifications that one end sends, and never gives 0.
 
 Codecs decode a payload and encode it again byte for byte, keeping the bytes
 they do not understand. `Decoded` also keeps bytes that follow a message.

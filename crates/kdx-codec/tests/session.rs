@@ -172,7 +172,7 @@ fn data_is_padded_from_the_last_request() {
             codec.encode(frame, &mut wire).unwrap();
         }
         let mut last = wire[wire.len() - 16..].to_vec();
-        cipher.decrypt_blocks(&mut last);
+        cipher.decrypt_blocks(&mut last).unwrap();
         last[5..].to_vec()
     };
     let data = || Frame::Data(Bytes::from_static(b"hello"));
@@ -223,6 +223,20 @@ fn data_streams_past_4_gib() {
     );
     assert_eq!(decoder.decode(&mut wire).unwrap(), Some(Frame::Data(chunk)));
     assert!(!decoder.is_idle());
+}
+
+#[test]
+fn a_data_stream_over_48_bits_is_refused() {
+    let len = Header::MAX_LEN + 1;
+    let mut encoder = SessionCodec::client(&AccountKey::EMPTY_PASSWORD);
+    let mut wire = BytesMut::new();
+    let start = header(1, MessageType::UPLOAD_FILE_DATA, len);
+    match encoder.encode(Frame::DataHeader(start), &mut wire) {
+        Err(Error::Session(err)) => assert_eq!(err, SessionError::TooLong(len)),
+        other => panic!("{other:?}"),
+    }
+    assert!(wire.is_empty());
+    assert!(encoder.is_idle());
 }
 
 #[test]

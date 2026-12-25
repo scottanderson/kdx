@@ -19,7 +19,7 @@ pub const SERVER_MAX_PAYLOAD_LEN: u32 = 0x2_0000;
 /// Largest payload that Client 1.600 accepts from a server.
 pub const CLIENT_MAX_PAYLOAD_LEN: u32 = 0x10_0000;
 
-/// Errors from opening a received message.
+/// Errors from sealing or opening a message.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum SessionError {
     /// The header's transaction ID is zero.
@@ -31,12 +31,15 @@ pub enum SessionError {
     /// The reserved header byte is not zero.
     #[error("reserved header byte is not zero: {0:#04x}")]
     Reserved(u8),
-    /// The payload is longer than the receiver accepts.
+    /// The payload is longer than the receiver accepts, or than a header can hold.
     #[error("payload too long ({0} bytes)")]
     TooLong(u64),
     /// Fewer bytes were given than the payload needs.
     #[error("need {0} payload bytes")]
     Incomplete(usize),
+    /// The data to encrypt or decrypt is not whole blocks of [`BLOCK_LEN`] bytes.
+    #[error("{0} bytes are not whole cipher blocks")]
+    PartialBlock(usize),
 }
 
 pub use crate::message_type::MessageType;
@@ -69,17 +72,17 @@ impl Header {
 
     /// The plaintext bytes, before scrambling.
     ///
-    /// # Panics
-    ///
-    /// If `len` exceeds [`Self::MAX_LEN`].
-    pub fn to_bytes(&self) -> [u8; Self::LEN] {
-        assert!(self.len <= Self::MAX_LEN, "header length over 48 bits");
+    /// Fails with [`SessionError::TooLong`] if `len` exceeds [`Self::MAX_LEN`].
+    pub fn to_bytes(&self) -> Result<[u8; Self::LEN], SessionError> {
+        if self.len > Self::MAX_LEN {
+            return Err(SessionError::TooLong(self.len));
+        }
         let mut out = [0; Self::LEN];
         out[0..4].copy_from_slice(&self.txid.to_be_bytes());
         out[4..8].copy_from_slice(&self.kind.0.to_be_bytes());
         out[9] = self.flags;
         out[10..16].copy_from_slice(&self.len.to_be_bytes()[2..]);
-        out
+        Ok(out)
     }
 
     /// Parses and checks plaintext bytes, after unscrambling.
@@ -339,6 +342,15 @@ fn set_words(block: &mut [u8; BLOCK_LEN], words: [u32; 4]) {
     }
 }
 
+/// Splits `data` into cipher blocks, or fails if the last one is partial.
+const fn whole_blocks(data: &mut [u8]) -> Result<&mut [[u8; BLOCK_LEN]], SessionError> {
+    let len = data.len();
+    match data.as_chunks_mut() {
+        (blocks, []) => Ok(blocks),
+        _ => Err(SessionError::PartialBlock(len)),
+    }
+}
+
 /// Encrypts and decrypts session messages for one connection.
 #[derive(Clone)]
 pub struct SessionCipher {
@@ -362,7 +374,9 @@ impl SessionCipher {
     }
 
     /// Encrypts a whole message. The header's `len` is set from `payload`.
-    pub fn seal(&self, header: Header, payload: &[u8]) -> Vec<u8> {
+    ///
+    /// Fails with [`SessionError::TooLong`] if `payload` exceeds [`Header::MAX_LEN`].
+    pub fn seal(&self, header: Header, payload: &[u8]) -> Result<Vec<u8>, SessionError> {
         let header = Header {
             len: payload.len() as u64,
             ..header
@@ -370,7 +384,7 @@ impl SessionCipher {
         let padded = padded_len(payload.len());
         let fill = padding_fill(header.txid);
         let mut out = Vec::with_capacity(Header::LEN.saturating_add(padded));
-        out.extend_from_slice(&self.seal_header(header));
+        out.extend_from_slice(&self.seal_header(header)?);
         out.extend_from_slice(payload);
         out.extend(
             fill.iter()
@@ -379,17 +393,19 @@ impl SessionCipher {
                 .take(padded.saturating_sub(payload.len())),
         );
         if let Some((_, body)) = out.split_at_mut_checked(Header::LEN) {
-            self.encrypt_blocks(body);
+            self.encrypt_blocks(body)?;
         }
-        out
+        Ok(out)
     }
 
     /// Encrypts a header as given, for a transfer data stream whose bytes follow separately.
-    pub fn seal_header(&self, header: Header) -> [u8; Header::LEN] {
-        let mut block = header.to_bytes();
+    ///
+    /// Fails as [`Header::to_bytes`] does.
+    pub fn seal_header(&self, header: Header) -> Result<[u8; Header::LEN], SessionError> {
+        let mut block = header.to_bytes()?;
         self.scramble.apply(&mut block);
         self.twofish.encrypt_block((&mut block).into());
-        block
+        Ok(block)
     }
 
     /// Decrypts and checks a header block against the receiver's payload limit.
@@ -413,22 +429,28 @@ impl SessionCipher {
         plain
     }
 
-    /// Encrypts whole blocks in place; `data.len()` must be a multiple of [`BLOCK_LEN`].
-    pub fn encrypt_blocks(&self, data: &mut [u8]) {
-        let (blocks, partial) = data.as_chunks_mut::<BLOCK_LEN>();
-        assert!(partial.is_empty(), "partial block");
+    /// Encrypts whole blocks in place.
+    ///
+    /// Fails with [`SessionError::PartialBlock`], and leaves `data` as it was, if
+    /// its length is not a multiple of [`BLOCK_LEN`].
+    pub fn encrypt_blocks(&self, data: &mut [u8]) -> Result<(), SessionError> {
+        let blocks = whole_blocks(data)?;
         for block in blocks {
             self.twofish.encrypt_block(block.into());
         }
+        Ok(())
     }
 
-    /// Decrypts whole blocks in place; `data.len()` must be a multiple of [`BLOCK_LEN`].
-    pub fn decrypt_blocks(&self, data: &mut [u8]) {
-        let (blocks, partial) = data.as_chunks_mut::<BLOCK_LEN>();
-        assert!(partial.is_empty(), "partial block");
+    /// Decrypts whole blocks in place.
+    ///
+    /// Fails with [`SessionError::PartialBlock`], and leaves `data` as it was, if
+    /// its length is not a multiple of [`BLOCK_LEN`].
+    pub fn decrypt_blocks(&self, data: &mut [u8]) -> Result<(), SessionError> {
+        let blocks = whole_blocks(data)?;
         for block in blocks {
             self.twofish.decrypt_block(block.into());
         }
+        Ok(())
     }
 
     /// Decrypts the payload that follows `header`. `data` must hold at least `header.padded_len()` bytes.
@@ -438,7 +460,7 @@ impl SessionCipher {
             .get(..padded)
             .ok_or(SessionError::Incomplete(padded))?
             .to_vec();
-        self.decrypt_blocks(&mut out);
+        self.decrypt_blocks(&mut out)?;
         out.truncate(header.len as usize);
         Ok(out)
     }
@@ -492,7 +514,7 @@ mod tests {
             flags: 0,
             len: 0,
         };
-        let wire = cipher.seal(header, b"hello there, seventeen+");
+        let wire = cipher.seal(header, b"hello there, seventeen+").unwrap();
         assert_eq!(wire.len(), 16 + 32);
         let opened = cipher
             .open_header(wire[..16].try_into().unwrap(), SERVER_MAX_PAYLOAD_LEN)
@@ -542,7 +564,8 @@ mod tests {
             flags: 1,
             len: 0,
         }
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
         assert!(Header::from_bytes(&bytes, SERVER_MAX_PAYLOAD_LEN)
             .unwrap()
             .is_reply());
@@ -561,12 +584,13 @@ mod tests {
             flags: 1,
             len: 0,
         }
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
         bytes[11] = 1;
         bytes[12..16].copy_from_slice(&0x2345_6789_u32.to_be_bytes());
         let header = Header::from_bytes_unbounded(&bytes).unwrap();
         assert_eq!(header.len, 0x1_2345_6789);
-        assert_eq!(header.to_bytes(), bytes);
+        assert_eq!(header.to_bytes(), Ok(bytes));
         assert_eq!(
             Header::from_bytes(&bytes, CLIENT_MAX_PAYLOAD_LEN),
             Err(SessionError::TooLong(0x1_2345_6789))
@@ -575,7 +599,42 @@ mod tests {
             len: Header::MAX_LEN,
             ..header
         };
-        assert_eq!(Header::from_bytes_unbounded(&max.to_bytes()), Ok(max));
+        assert_eq!(
+            Header::from_bytes_unbounded(&max.to_bytes().unwrap()),
+            Ok(max)
+        );
+    }
+
+    #[test]
+    fn a_length_over_48_bits_is_an_error() {
+        let header = Header {
+            txid: 1,
+            kind: MessageType::UPLOAD_FILE_DATA,
+            flags: 0,
+            len: Header::MAX_LEN + 1,
+        };
+        assert_eq!(
+            header.to_bytes(),
+            Err(SessionError::TooLong(Header::MAX_LEN + 1))
+        );
+        let cipher = SessionCipher::new(&AccountKey::EMPTY_PASSWORD);
+        assert_eq!(
+            cipher.seal_header(header),
+            Err(SessionError::TooLong(Header::MAX_LEN + 1))
+        );
+    }
+
+    #[test]
+    fn partial_blocks_are_an_error_and_stay_as_they_were() {
+        let cipher = SessionCipher::new(&AccountKey::EMPTY_PASSWORD);
+        let mut data = [7; BLOCK_LEN + 1];
+        let partial = Err(SessionError::PartialBlock(BLOCK_LEN + 1));
+        assert_eq!(cipher.encrypt_blocks(&mut data), partial);
+        assert_eq!(cipher.decrypt_blocks(&mut data), partial);
+        assert_eq!(data, [7; BLOCK_LEN + 1]);
+        cipher.encrypt_blocks(&mut data[..BLOCK_LEN]).unwrap();
+        cipher.decrypt_blocks(&mut data[..BLOCK_LEN]).unwrap();
+        assert_eq!(data, [7; BLOCK_LEN + 1]);
     }
 
     #[test]
@@ -588,6 +647,7 @@ mod tests {
                 len,
             }
             .to_bytes()
+            .unwrap()
         };
         let reply = header(u64::from(SERVER_MAX_PAYLOAD_LEN) + 1);
         assert_eq!(
