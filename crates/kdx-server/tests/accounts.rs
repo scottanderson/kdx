@@ -1,6 +1,8 @@
 //! Account and class requests, against a server on loopback.
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use kdx_client::{Client, Login, ServerError};
@@ -8,7 +10,9 @@ use kdx_proto::msg::admin::{Account, AccountClass};
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, Story};
-use kdx_server::{Providers, Server, ServerConfig};
+use kdx_server::account::{AccountProvider, InMemoryAccountProvider};
+use kdx_server::error::{code::UNKNOWN, StoreError};
+use kdx_server::{defaults, Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
@@ -21,12 +25,12 @@ const PRIVILEGE_NOT_HELD: u32 = 0x64_0005;
 const USER_CLASS: u8 = 1;
 
 async fn start() -> SocketAddr {
+    start_with(Providers::kdx(ADMIN_PASSWORD)).await
+}
+
+async fn start_with(providers: Providers) -> SocketAddr {
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(
-        ServerConfig::default(),
-        Providers::kdx(ADMIN_PASSWORD),
-        table,
-    );
+    let server = Server::new(ServerConfig::default(), providers, table).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { server.run_on(listener).await });
@@ -322,4 +326,108 @@ async fn create_and_set_class_ignore_the_editor_length() {
         .await
         .expect("504 does not count the editor login");
     assert_eq!(boss_class(&mut boss, USER_CLASS).await.editor, b"admin");
+}
+
+/// Accounts whose reads fail while `broken` is set.
+struct Breakable {
+    inner: InMemoryAccountProvider,
+    broken: AtomicBool,
+}
+
+impl Breakable {
+    fn check(&self) -> Result<(), StoreError> {
+        match self.broken.load(Ordering::Relaxed) {
+            true => Err(StoreError::failed("disk gone")),
+            false => Ok(()),
+        }
+    }
+}
+
+#[kdx_server::async_trait]
+impl AccountProvider for Breakable {
+    async fn account(&self, login: &[u8]) -> Result<Option<Account>, StoreError> {
+        self.check()?;
+        self.inner.account(login).await
+    }
+    async fn accounts(&self) -> Result<Vec<Account>, StoreError> {
+        self.check()?;
+        self.inner.accounts().await
+    }
+    async fn create(&self, account: Account) -> Result<(), StoreError> {
+        self.inner.create(account).await
+    }
+    async fn update(&self, login: &[u8], account: Account) -> Result<(), StoreError> {
+        self.inner.update(login, account).await
+    }
+    async fn delete(&self, login: &[u8]) -> Result<Account, StoreError> {
+        self.inner.delete(login).await
+    }
+    async fn classes(&self) -> Result<Vec<AccountClass>, StoreError> {
+        self.check()?;
+        self.inner.classes().await
+    }
+    async fn set_class(&self, class: AccountClass) -> Result<(), StoreError> {
+        self.inner.set_class(class).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_read_refuses_the_request_and_changes_nothing() {
+    let accounts = Arc::new(Breakable {
+        inner: InMemoryAccountProvider::new(
+            vec![defaults::admin(
+                &AccountKey::from_password(ADMIN_PASSWORD),
+                0,
+            )],
+            defaults::classes(0),
+        ),
+        broken: AtomicBool::new(false),
+    });
+    let addr = start_with(Providers {
+        accounts: accounts.clone(),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    })
+    .await;
+    let mut boss = admin(addr).await;
+    boss.create_account(&member(b"alice", b"pw", &[]))
+        .await
+        .unwrap();
+    let class = boss_class(&mut boss, USER_CLASS).await;
+    let before = (
+        accounts.inner.accounts().await.unwrap(),
+        accounts.inner.classes().await.unwrap(),
+    );
+
+    accounts.broken.store(true, Ordering::Relaxed);
+    let bob = member(b"bob", b"pw", &[]);
+    let errors = [
+        boss.create_account(&bob).await.unwrap_err(),
+        boss.set_account(&Account {
+            editor: b"alice".to_vec(),
+            ..bob.clone()
+        })
+        .await
+        .unwrap_err(),
+        boss.account(b"alice").await.unwrap_err(),
+        boss.accounts().await.unwrap_err(),
+        boss.request(MessageType::GET_ACCOUNT_CLASS, &[USER_CLASS])
+            .await
+            .unwrap_err(),
+        boss.account_classes().await.unwrap_err(),
+        boss.request(MessageType::SET_ACCOUNT_CLASS, &class.encode_set().unwrap())
+            .await
+            .unwrap_err(),
+        boss.request(MessageType::DELETE_ACCOUNT, b"alice")
+            .await
+            .unwrap_err(),
+        boss.change_password(b"new").await.unwrap_err(),
+    ];
+    for (i, err) in errors.iter().enumerate() {
+        assert_eq!(code(err), UNKNOWN, "request {i}");
+    }
+    let after = (
+        accounts.inner.accounts().await.unwrap(),
+        accounts.inner.classes().await.unwrap(),
+    );
+    assert_eq!(before, after);
 }
