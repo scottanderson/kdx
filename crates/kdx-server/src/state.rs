@@ -302,7 +302,7 @@ impl SharedState {
         config.check()?;
         let started = SystemTime::now();
         let newsgroups = providers.news.groups()?;
-        let mut folder_access = providers.folder_access.items();
+        let mut folder_access = providers.folder_access.items()?;
         folder_access.sort_by(|a, b| crate::folder_access::order(&a.name, &b.name));
         let rooms = providers
             .chats

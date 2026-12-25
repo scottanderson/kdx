@@ -44,10 +44,10 @@ can replace one at a time:
   original's values.
 
 The storage traits are async: each `impl` of one takes the
-`#[kdx_server::async_trait]` attribute. `Server::new` reads the
-settings, chats, and newsgroups, and returns an error if a provider can't read
-them, so a server never starts with nothing and then saves that over the stored
-records.
+`#[kdx_server::async_trait]` attribute. `Server::new` reads the settings, chats,
+newsgroups, and folder access items, and returns an error if a provider can't
+read them, so a server never starts with nothing and then saves that over the
+stored records.
 
 `Providers::kdx` puts these together, in memory, with the accounts, classes,
 chats, newsgroups, and folder access items of a new KDX Server.

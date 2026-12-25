@@ -26,8 +26,12 @@ const OWNER: usize = 0x20;
 /// each change.
 #[async_trait]
 pub trait FolderAccessProvider: Send + Sync {
-    /// The items the server starts with.
-    fn items(&self) -> Vec<FolderAccess>;
+    /// The items the server starts with, in any order.
+    ///
+    /// The server calls this once, before it takes a connection. If it fails,
+    /// the server does not start, so it never saves over items it did not read.
+    /// A store with no items yet returns an empty list, or a new server's items.
+    fn items(&self) -> Result<Vec<FolderAccess>, StoreError>;
 
     /// Keeps `items`, which replace the items kept before.
     async fn save(&self, items: Vec<FolderAccess>) -> Result<(), StoreError>;
@@ -50,8 +54,8 @@ impl InMemoryFolderAccessProvider {
 
 #[async_trait]
 impl FolderAccessProvider for InMemoryFolderAccessProvider {
-    fn items(&self) -> Vec<FolderAccess> {
-        self.items.read().unwrap_or_else(|e| e.into_inner()).clone()
+    fn items(&self) -> Result<Vec<FolderAccess>, StoreError> {
+        Ok(self.items.read().unwrap_or_else(|e| e.into_inner()).clone())
     }
 
     async fn save(&self, items: Vec<FolderAccess>) -> Result<(), StoreError> {
