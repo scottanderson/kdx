@@ -178,6 +178,8 @@ impl Inner {
 pub struct SharedState {
     config: RwLock<ServerConfig>,
     providers: Providers,
+    /// Held from reading an account to writing it, so one change does not undo another.
+    pub(crate) changing_accounts: tokio::sync::Mutex<()>,
     pub(crate) table: ChallengeTable,
     inner: Mutex<Inner>,
     events: broadcast::Sender<ServerEvent>,
@@ -204,6 +206,7 @@ impl SharedState {
         Ok(Self {
             config: RwLock::new(config),
             providers,
+            changing_accounts: tokio::sync::Mutex::new(()),
             table,
             inner: Mutex::new(Inner::default()),
             events: broadcast::channel(256).0,

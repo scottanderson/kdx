@@ -128,11 +128,9 @@ where
     let key = accepted.key;
     let framed = accepted.framed.map_codec(|_| SessionCodec::server(&key));
     match target.ok().flatten()? {
-        Target::Account(found) => {
-            let (account, class) = *found;
-            log_in(ctx, account, class).await;
-            Some((framed, Login::Account))
-        }
+        Target::Account(_) => log_in(ctx, &name, &key)
+            .await
+            .then_some((framed, Login::Account)),
         Target::Transfer { parent, .. } => {
             if !state.attach(ctx.user_id, parent) {
                 return None;
@@ -183,8 +181,24 @@ async fn target(ctx: &Ctx<'_>, name: &[u8]) -> std::result::Result<Option<Target
         .map(|found| Target::Account(Box::new(found))))
 }
 
-/// Records the login on the account, and puts the user in the user list.
-async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
+/// Puts the user of account `name` in the user list, and records the login on the account.
+///
+/// It reads the account again, since a change during the handshake must
+/// count. Returns false if the account can't log in any more, or if its key
+/// is not `key`, which the client proved.
+async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
+    let _changing = ctx.state.changing_accounts.lock().await;
+    let (account, class) = match target(ctx, name).await {
+        Ok(Some(Target::Account(found))) if found.0.key == key.0 => *found,
+        Ok(_) => {
+            tracing::info!("{}: the account changed during the login", ctx.peer);
+            return false;
+        }
+        Err(err) => {
+            tracing::warn!("{}: can't read the account: {}", ctx.peer, Causes(&err));
+            return false;
+        }
+    };
     let mut stamped = account.clone();
     stamped.last_login = crate::time::now();
     if let Err(err) = ctx
@@ -201,7 +215,7 @@ async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
         );
     }
     let Some(before) = ctx.state.user(ctx.user_id) else {
-        return;
+        return false;
     };
     let privileges = effective_privileges(class.as_ref(), &account);
     let mut session_key = AccountKey([0; AccountKey::LEN]);
@@ -232,6 +246,7 @@ async fn log_in(ctx: &Ctx<'_>, account: Account, class: Option<AccountClass>) {
         login,
         address: ctx.peer,
     });
+    true
 }
 
 /// Whether a request of this type counts as activity for the idle time.
