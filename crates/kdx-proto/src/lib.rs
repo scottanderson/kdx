@@ -30,6 +30,7 @@
 
 pub mod account;
 pub mod challenge;
+pub mod error_code;
 pub mod handshake;
 pub mod message_type;
 pub mod msg;
@@ -40,6 +41,7 @@ mod xor;
 
 pub use account::AccountKey;
 pub use challenge::{ChallengeTable, Story};
+pub use error_code::ErrorCode;
 pub use message_type::MessageType;
 
 #[cfg(doctest)]
