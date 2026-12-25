@@ -1,0 +1,108 @@
+//! A client over an in-memory stream, for tests that control what it reads and the clock.
+
+use futures_util::{SinkExt, StreamExt};
+use kdx_codec::{Frame, Handshake, HandshakeCodec, SessionCodec};
+use kdx_proto::handshake::{Hello, Proof, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX, VERSION};
+use kdx_proto::session::Txids;
+use kdx_proto::{AccountKey, ChallengeTable, MessageType};
+use tokio::io::DuplexStream;
+use tokio::task::JoinHandle;
+use tokio_util::codec::Framed;
+
+use crate::{Providers, Server, ServerConfig};
+
+/// How many bytes the stream holds before a write waits.
+const BUFFER: usize = 0x400;
+
+/// The address of every client.
+const PEER: &str = "192.0.2.1:5";
+
+/// A server with an `admin` without a password.
+pub(crate) fn server() -> Server {
+    let providers = Providers::kdx(b"");
+    Server::new(
+        ServerConfig::default(),
+        providers,
+        ChallengeTable::default(),
+    )
+    .unwrap()
+}
+
+/// A connection that passed the handshake.
+pub(crate) struct TestClient {
+    pub framed: Framed<DuplexStream, SessionCodec>,
+    /// The server's side, which ends with the connection.
+    pub serving: JoinHandle<()>,
+    pub user_id: u32,
+    txids: Txids,
+}
+
+impl TestClient {
+    /// Logs in to `server` as account `name`, which has no password.
+    pub(crate) async fn login(server: &Server, name: &[u8]) -> Self {
+        let key = AccountKey::from_password(b"");
+        let mut client = Self::connect(server, name.to_vec(), &key).await;
+        // The server answers the handshake just before it logs the user in.
+        client.request(MessageType::PING, &[]).await;
+        client.user_id = server.state().users().last().unwrap().user_id;
+        client
+    }
+
+    async fn connect(server: &Server, name: Vec<u8>, key: &AccountKey) -> Self {
+        let (ours, theirs) = tokio::io::duplex(BUFFER);
+        let serving = tokio::spawn({
+            let server = server.clone();
+            async move { server.serve(theirs, PEER.parse().unwrap()).await }
+        });
+        let mut framed = Framed::new(ours, HandshakeCodec::new());
+        let hello = Hello {
+            sub_protocol: SUB_PROTOCOL_KDX,
+            version: VERSION,
+            sub_version: CLIENT_SUB_VERSION,
+            challenge: 5,
+            nonce: [1; 12],
+            name,
+        };
+        framed
+            .send(Handshake::Hello { hello, key: 0 })
+            .await
+            .unwrap();
+        let Some(Ok(Handshake::Hello { hello, .. })) = framed.next().await else {
+            panic!("no hello");
+        };
+        let table = ChallengeTable::default();
+        let response = table.response(hello.challenge).unwrap();
+        let proof = Proof::new_ok(key, &hello.nonce, response);
+        framed.send(Handshake::Proof(proof)).await.unwrap();
+        framed.next().await.unwrap().expect("a proof");
+        Self {
+            framed: framed.map_codec(|_| SessionCodec::client(key)),
+            serving,
+            user_id: 0,
+            txids: Txids::new(1),
+        }
+    }
+
+    pub(crate) async fn send(&mut self, kind: MessageType, payload: &[u8]) {
+        let message = Frame::Message(self.txids.next(kind), payload.to_vec().into());
+        self.framed.send(message).await.unwrap();
+    }
+
+    /// The next message, or `None` when the server closed.
+    pub(crate) async fn recv(&mut self) -> Option<(MessageType, Vec<u8>)> {
+        match self.framed.next().await?.unwrap() {
+            Frame::Message(header, payload) => Some((header.kind, payload.into())),
+            frame => panic!("unexpected {frame:?}"),
+        }
+    }
+
+    /// Sends a request and returns the next message.
+    pub(crate) async fn request(
+        &mut self,
+        kind: MessageType,
+        payload: &[u8],
+    ) -> (MessageType, Vec<u8>) {
+        self.send(kind, payload).await;
+        self.recv().await.expect("an answer")
+    }
+}

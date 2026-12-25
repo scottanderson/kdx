@@ -107,8 +107,7 @@ fn strip_marker(mut info: Vec<u8>) -> (Vec<u8>, bool) {
 
 /// What a user gets after their first 100 Set Identity, before the others get 103 User Joined.
 fn send_login_messages(ctx: &Ctx<'_>, user: &User) -> Handled {
-    let users = UserRecord::encode_list(&ctx.state.user_records())?;
-    ctx.notify(MessageType::USER_LIST, users);
+    ctx.state.send_user_list(ctx.user_id)?;
     ctx.notify(MessageType::SERVER_INFO, server_info(ctx, user).encode()?);
     let config = ctx.state.config();
     if !config.greeting.is_empty()
