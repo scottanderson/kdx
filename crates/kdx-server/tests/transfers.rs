@@ -5,7 +5,6 @@
 use std::io::Cursor;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kdx_client::{Client, Connection, Login, ServerError};
@@ -64,7 +63,7 @@ fn data(len: usize) -> Vec<u8> {
 async fn start(dir: &Path, config: ServerConfig, speed_limit: u16) -> SocketAddr {
     let store = FileStore::open(dir.join("Bases"), dir.join("Trash")).unwrap();
     let providers = Providers {
-        files: Some(Arc::new(store)),
+        files: Some(store),
         ..Providers::kdx(ADMIN_PASSWORD)
     };
     for (login, own) in [
@@ -85,11 +84,11 @@ async fn start(dir: &Path, config: ServerConfig, speed_limit: u16) -> SocketAddr
         };
         providers.accounts.create(account).await.unwrap();
     }
-    let mut class = providers.accounts.class(1).await.unwrap();
+    let mut class = providers.accounts.class(1).await.unwrap().unwrap();
     class.speed_limit = speed_limit;
     providers.accounts.set_class(class).await.unwrap();
     let table = kdx_test_tables::table(Story::Kdx);
-    let server = Server::new(config, providers, table);
+    let server = Server::new(config, providers, table).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { server.run_on(listener).await });

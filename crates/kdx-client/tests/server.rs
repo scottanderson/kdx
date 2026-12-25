@@ -31,7 +31,8 @@ async fn start_with(providers: Providers) -> SocketAddr {
         ServerConfig::default(),
         providers,
         ChallengeTable::default(),
-    );
+    )
+    .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { server.run_on(listener).await });
@@ -216,7 +217,7 @@ async fn start_with_files(name: &str) -> (SocketAddr, std::path::PathBuf) {
     let _ = std::fs::remove_dir_all(&dir);
     let store = kdx_server::files::FileStore::open(dir.join("Bases"), dir.join("Trash")).unwrap();
     let providers = Providers {
-        files: Some(std::sync::Arc::new(store)),
+        files: Some(store),
         ..Providers::kdx(ADMIN_PASSWORD)
     };
     (start_with(providers).await, dir)

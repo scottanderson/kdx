@@ -62,7 +62,7 @@ pub fn open(
         chats: Arc::new(chats),
         news: Arc::new(news),
         folder_access: Arc::new(folder_access),
-        files: Some(Arc::new(files)),
+        files: Some(files),
         settings: Arc::new(settings),
         policy: Arc::new(KdxPolicy),
     };

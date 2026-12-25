@@ -234,6 +234,8 @@ Message types the protocol reference does not cover yet are listed in
 | `0x08092db8` | open a file by folder and name; 0x30067 when missing |
 | `0x0805b8f4` | [804 Exit/Terminate Process](../docs/protocol/messages/processes.md#m804) |
 | `0x08090eb0` | current time: u64 ms since 1900 |
+| `0x0805e324` | read the news file when the server starts |
+| `0x0805e790` | write all the newsgroups and their messages to the news file |
 | `0x0805ed88` | move old news into `News Archives` past 1.5 × the archive size |
 | `0x0805a110` | [222 Get Chat DCC Addresses](../docs/protocol/messages/chat.md#m222) |
 | `0x0804a310` | "Unknown!" stub of the name table at `0x080abc6c` |

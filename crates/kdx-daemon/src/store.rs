@@ -21,7 +21,8 @@ use kdx_server::chat::ChatProvider;
 use kdx_server::error::StoreError;
 use kdx_server::folder_access::FolderAccessProvider;
 use kdx_server::news::{NewsProvider, Newsgroup};
-use kdx_server::{ServerConfig, SettingsProvider};
+use kdx_server::settings::SettingsProvider;
+use kdx_server::ServerConfig;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use crate::Error;
@@ -213,11 +214,12 @@ impl FileAccounts {
     }
 
     /// Waits for earlier changes, then copies the accounts and classes for the next one.
-    async fn next(&self) -> (OwnedMutexGuard<()>, InMemoryAccountProvider) {
+    async fn next(&self) -> Result<(OwnedMutexGuard<()>, InMemoryAccountProvider), StoreError> {
         let writing = Arc::clone(&self.writing).lock_owned().await;
         let current = self.current();
-        let next = InMemoryAccountProvider::new(current.accounts().await, current.classes().await);
-        (writing, next)
+        let next =
+            InMemoryAccountProvider::new(current.accounts().await?, current.classes().await?);
+        Ok((writing, next))
     }
 
     /// Writes `next`, and then puts it in memory.
@@ -226,7 +228,7 @@ impl FileAccounts {
         writing: OwnedMutexGuard<()>,
         next: InMemoryAccountProvider,
     ) -> Result<(), StoreError> {
-        let records = account_records(&next.accounts().await, &next.classes().await);
+        let records = account_records(&next.accounts().await?, &next.classes().await?);
         let memory = Arc::clone(&self.memory);
         save(&self.path, writing, records, move || {
             *memory.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(next);
@@ -251,39 +253,39 @@ fn account_records(
 
 #[async_trait]
 impl AccountProvider for FileAccounts {
-    async fn account(&self, login: &[u8]) -> Option<Account> {
+    async fn account(&self, login: &[u8]) -> Result<Option<Account>, StoreError> {
         self.current().account(login).await
     }
 
-    async fn accounts(&self) -> Vec<Account> {
+    async fn accounts(&self) -> Result<Vec<Account>, StoreError> {
         self.current().accounts().await
     }
 
     async fn create(&self, account: Account) -> Result<(), StoreError> {
-        let (writing, next) = self.next().await;
+        let (writing, next) = self.next().await?;
         next.create(account).await?;
         self.save(writing, next).await
     }
 
     async fn update(&self, login: &[u8], account: Account) -> Result<(), StoreError> {
-        let (writing, next) = self.next().await;
+        let (writing, next) = self.next().await?;
         next.update(login, account).await?;
         self.save(writing, next).await
     }
 
     async fn delete(&self, login: &[u8]) -> Result<Account, StoreError> {
-        let (writing, next) = self.next().await;
+        let (writing, next) = self.next().await?;
         let account = next.delete(login).await?;
         self.save(writing, next).await?;
         Ok(account)
     }
 
-    async fn classes(&self) -> Vec<AccountClass> {
+    async fn classes(&self) -> Result<Vec<AccountClass>, StoreError> {
         self.current().classes().await
     }
 
     async fn set_class(&self, class: AccountClass) -> Result<(), StoreError> {
-        let (writing, next) = self.next().await;
+        let (writing, next) = self.next().await?;
         next.set_class(class).await?;
         self.save(writing, next).await
     }
@@ -379,8 +381,8 @@ fn chat_records(chats: &[ChatRecord]) -> Result<Vec<Record>, EncodeError> {
 
 #[async_trait]
 impl ChatProvider for FileChats {
-    fn chats(&self) -> Vec<ChatRecord> {
-        self.0.list()
+    fn chats(&self) -> Result<Vec<ChatRecord>, StoreError> {
+        Ok(self.0.list())
     }
 
     async fn save(&self, chats: Vec<ChatRecord>) -> Result<(), StoreError> {
@@ -413,8 +415,8 @@ fn folder_access_records(items: &[FolderAccess]) -> Result<Vec<Record>, EncodeEr
 
 #[async_trait]
 impl FolderAccessProvider for FileFolderAccess {
-    fn items(&self) -> Vec<FolderAccess> {
-        self.0.list()
+    fn items(&self) -> Result<Vec<FolderAccess>, StoreError> {
+        Ok(self.0.list())
     }
 
     async fn save(&self, items: Vec<FolderAccess>) -> Result<(), StoreError> {
@@ -529,8 +531,8 @@ fn decode_group(bytes: &[u8]) -> Result<Newsgroup, DecodeError> {
 
 #[async_trait]
 impl NewsProvider for FileNews {
-    fn groups(&self) -> Vec<Newsgroup> {
-        self.0.list()
+    fn groups(&self) -> Result<Vec<Newsgroup>, StoreError> {
+        Ok(self.0.list())
     }
 
     async fn save(&self, groups: Vec<Newsgroup>) -> Result<(), StoreError> {
@@ -552,31 +554,38 @@ pub struct FileSettings {
 impl FileSettings {
     /// The settings in `path` over `config`, and a provider that keeps later changes there.
     ///
-    /// The fields that the blob does not hold, such as the handshake timeout,
-    /// stay as in `config`. If `path` does not exist, it is made with `config`.
+    /// If `path` does not exist, it is made with `config`.
     pub fn open(path: &Path, config: ServerConfig) -> Result<(Self, ServerConfig), Error> {
-        let config = match read_records(path)? {
-            Some(records) => {
-                let mut config = config;
-                for blob in each(path, records, b'S', ServerSettings::decode)? {
-                    config.apply(&blob);
-                }
-                config
-            }
+        let config = match read_settings(path)? {
+            Some(blobs) => apply_all(&blobs, config),
             None => {
                 let records = settings_records(&config).map_err(Error::encode(path))?;
                 write_records(path, &records).map_err(Error::io(path))?;
                 config
             }
         };
-        Ok((
-            Self {
-                path: path.to_path_buf(),
-                writing: Arc::default(),
-            },
-            config,
-        ))
+        let settings = Self {
+            path: path.to_path_buf(),
+            writing: Arc::default(),
+        };
+        Ok((settings, config))
     }
+}
+
+/// The settings blobs in `path`, or `None` if it does not exist.
+fn read_settings(path: &Path) -> Result<Option<Vec<ServerSettings>>, Error> {
+    let Some(records) = read_records(path)? else {
+        return Ok(None);
+    };
+    each(path, records, b'S', ServerSettings::decode).map(Some)
+}
+
+/// `config` with `blobs` over it; what a blob does not hold, such as the handshake timeout, stays.
+fn apply_all(blobs: &[ServerSettings], mut config: ServerConfig) -> ServerConfig {
+    for blob in blobs {
+        config.apply(blob);
+    }
+    config
 }
 
 fn settings_records(config: &ServerConfig) -> Result<Vec<Record>, EncodeError> {
@@ -585,6 +594,11 @@ fn settings_records(config: &ServerConfig) -> Result<Vec<Record>, EncodeError> {
 
 #[async_trait]
 impl SettingsProvider for FileSettings {
+    fn load(&self, config: ServerConfig) -> Result<ServerConfig, StoreError> {
+        let blobs = read_settings(&self.path).map_err(StoreError::failed)?;
+        Ok(apply_all(&blobs.unwrap_or_default(), config))
+    }
+
     async fn save(&self, config: &ServerConfig) -> Result<(), StoreError> {
         let records = settings_records(config);
         let writing = Arc::clone(&self.writing).lock_owned().await;

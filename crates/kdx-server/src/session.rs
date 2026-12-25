@@ -19,7 +19,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::time::timeout;
 use tokio_util::codec::Framed;
 
-use crate::account::{account_color, effective_privileges};
+use crate::account::{account_color, account_with_class, effective_privileges};
+use crate::error::StoreError;
 use crate::event::ServerEvent;
 use crate::handlers::{self, Ctx, Reply};
 use crate::limits::{self, FloodStep, RequestFlood};
@@ -114,7 +115,10 @@ where
     };
     let target = match refuse(&client) {
         Some(status) => Err(status),
-        None => Ok(target(ctx, &name).await),
+        None => Ok(target(ctx, &name).await.unwrap_or_else(|err| {
+            tracing::warn!("{peer}: can't read the account: {err}");
+            None
+        })),
     };
     let key = match &target {
         Ok(Some(Target::Account(found))) => Ok(Some(AccountKey(found.0.key))),
@@ -170,22 +174,26 @@ fn refuse(client: &Hello) -> Option<Status> {
 /// A name of 0 and a user ID attaches a transfer connection to that user,
 /// who must have sent 100 Set Identity, from the same IP address. Any other
 /// name is an account, which must have Can Login.
-async fn target(ctx: &Ctx<'_>, name: &[u8]) -> Option<Target> {
+async fn target(ctx: &Ctx<'_>, name: &[u8]) -> std::result::Result<Option<Target>, StoreError> {
     if let [0, id @ ..] = name {
         let user_id = <[u8; 4]>::try_from(id).map_or(0, u32::from_be_bytes);
-        let parent = ctx.state.user(user_id)?;
+        let Some(parent) = ctx.state.user(user_id) else {
+            return Ok(None);
+        };
         let same_host = parent.address.ip() == ctx.peer.ip();
-        return (parent.identified && same_host).then_some(Target::Transfer {
-            parent: user_id,
-            key: parent.session_key,
-        });
+        return Ok(
+            (parent.identified && same_host).then_some(Target::Transfer {
+                parent: user_id,
+                key: parent.session_key,
+            }),
+        );
     }
-    let accounts = &ctx.state.providers().accounts;
-    let account = accounts.account(name).await?;
-    let class = accounts.class(account.class_index).await;
-    effective_privileges(class.as_ref(), &account)
-        .contains(Privilege::CanLogin)
-        .then(|| Target::Account(Box::new((account, class))))
+    let found = account_with_class(&*ctx.state.providers().accounts, name).await?;
+    Ok(found
+        .filter(|(account, class)| {
+            effective_privileges(class.as_ref(), account).contains(Privilege::CanLogin)
+        })
+        .map(|found| Target::Account(Box::new(found))))
 }
 
 /// Records the login on the account, and puts the user in the user list.
@@ -376,7 +384,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_transfer_needs_a_user_who_sent_their_identity() {
         let table = kdx_test_tables::table(Story::Kdx);
-        let server = Server::new(ServerConfig::default(), Providers::kdx(b""), table.clone());
+        let server =
+            Server::new(ServerConfig::default(), Providers::kdx(b""), table.clone()).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let running = server.clone();

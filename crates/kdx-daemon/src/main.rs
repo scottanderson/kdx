@@ -90,7 +90,7 @@ async fn main() -> Result<()> {
             .with_context(|| format!("binding {addr}"))?;
         listeners.push(listener);
     }
-    let server = Server::new(config, providers, table);
+    let server = Server::new(config, providers, table)?;
     tokio::spawn(log_events(server.state().subscribe()));
     let state = server.state().clone();
     tokio::spawn(async move {

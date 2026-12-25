@@ -32,7 +32,7 @@ async fn changes_survive_a_reopen() {
         ..Account::default()
     };
     providers.accounts.create(alice).await.unwrap();
-    let mut groups = providers.news.groups();
+    let mut groups = providers.news.groups().unwrap();
     groups[0].messages.push(NewsMessage {
         message_id: 7,
         subject: b"Hi".to_vec(),
@@ -40,10 +40,10 @@ async fn changes_survive_a_reopen() {
     });
     groups[0].last_message_id = 7;
     providers.news.save(groups.clone()).await.unwrap();
-    let mut chats = providers.chats.chats();
+    let mut chats = providers.chats.chats().unwrap();
     chats.remove(1);
     providers.chats.save(chats.clone()).await.unwrap();
-    let mut items = providers.folder_access.items();
+    let mut items = providers.folder_access.items().unwrap();
     items.pop();
     providers.folder_access.save(items.clone()).await.unwrap();
     let changed = ServerConfig {
@@ -66,6 +66,7 @@ async fn changes_survive_a_reopen() {
         .accounts
         .accounts()
         .await
+        .unwrap()
         .into_iter()
         .map(|a| a.login)
         .collect();
@@ -73,9 +74,9 @@ async fn changes_survive_a_reopen() {
         logins,
         [b"admin".to_vec(), b"alice".to_vec(), b"guest".to_vec()]
     );
-    assert_eq!(providers.news.groups(), groups);
-    assert_eq!(providers.chats.chats(), chats);
-    assert_eq!(providers.folder_access.items(), items);
+    assert_eq!(providers.news.groups().unwrap(), groups);
+    assert_eq!(providers.chats.chats().unwrap(), chats);
+    assert_eq!(providers.folder_access.items().unwrap(), items);
     assert_eq!(config.greeting, changed.greeting);
     assert_eq!(config.speed_limit, changed.speed_limit);
     assert_eq!(config.address_rules.len(), 1);
@@ -121,8 +122,8 @@ async fn a_failed_write_leaves_the_accounts_as_they_were() {
     let dir = tempfile::tempdir().unwrap();
     let (providers, _) =
         kdx_daemon::open(dir.path(), Some(b"pw"), ServerConfig::default()).unwrap();
-    let accounts = providers.accounts.accounts().await;
-    let classes = providers.accounts.classes().await;
+    let accounts = providers.accounts.accounts().await.unwrap();
+    let classes = providers.accounts.classes().await.unwrap();
     let blocker = dir.path().join("accounts.kdxd.new");
     std::fs::create_dir(&blocker).unwrap();
 
@@ -142,14 +143,19 @@ async fn a_failed_write_leaves_the_accounts_as_they_were() {
         ..classes[0].clone()
     };
     assert!(providers.accounts.set_class(class).await.is_err());
-    assert_eq!(providers.accounts.accounts().await, accounts);
-    assert_eq!(providers.accounts.classes().await, classes);
+    assert_eq!(providers.accounts.accounts().await.unwrap(), accounts);
+    assert_eq!(providers.accounts.classes().await.unwrap(), classes);
 
     std::fs::remove_dir(&blocker).unwrap();
     providers.accounts.create(alice).await.unwrap();
     drop(providers);
     let (providers, _) = kdx_daemon::open(dir.path(), None, ServerConfig::default()).unwrap();
-    assert!(providers.accounts.account(b"alice").await.is_some());
+    assert!(providers
+        .accounts
+        .account(b"alice")
+        .await
+        .unwrap()
+        .is_some());
 }
 
 #[test]
