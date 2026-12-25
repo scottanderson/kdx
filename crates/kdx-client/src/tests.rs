@@ -9,7 +9,7 @@ use kdx_proto::msg::tracker::{GetServerList, GroupListEntry};
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, UploadFile, UploadReply};
 use kdx_proto::msg::{FilePath, ServerInfo, Status, UserRecord};
 use kdx_proto::session::{Header, MessageType};
-use kdx_proto::{AccountKey, ChallengeTable};
+use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
 use kdx_server::Acceptor;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::Framed;
@@ -142,7 +142,7 @@ async fn login_and_requests() {
         let (header, _) = recv(&mut session).await;
         assert_eq!(header.kind, MessageType::DELETE_ACCOUNT);
         let error = Status::Error {
-            code: 0x1000c,
+            code: ErrorCode::NOT_FOUND,
             request: header.kind,
             module: 0,
             line: 0,
@@ -182,7 +182,7 @@ async fn login_and_requests() {
         err.downcast_ref::<ServerError>(),
         Some(&ServerError {
             request: MessageType::DELETE_ACCOUNT,
-            code: 0x1000c
+            code: ErrorCode::NOT_FOUND
         })
     );
     // The events arrive in order, after the replies that overtook them.
@@ -203,7 +203,7 @@ async fn late_replies_are_dropped() {
         let kind = MessageType::NEWSGROUP_LIST;
         send(&mut session, dropped.txid, kind, true, Vec::new()).await;
         let error = Status::Error {
-            code: 0x10014,
+            code: ErrorCode::ACCESS_DENIED,
             request: refused.kind,
             module: 0,
             line: 0,
@@ -441,7 +441,7 @@ async fn tracker() {
         err.downcast_ref::<ServerError>(),
         Some(&ServerError {
             request: MessageType::GET_TRACKERSERV_STATISTICS,
-            code: 0x10014
+            code: ErrorCode::ACCESS_DENIED
         })
     );
     let (greeting, _) = tracker.next_event().await.unwrap();

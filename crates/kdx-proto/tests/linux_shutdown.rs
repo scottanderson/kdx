@@ -3,6 +3,7 @@
 use kdx_proto::msg::admin::{DisconnectMessage, ExitTerminateProcess, ProcessList, ShutdownServer};
 use kdx_proto::msg::Status;
 use kdx_proto::session::{Header, MessageType};
+use kdx_proto::ErrorCode;
 
 mod common;
 
@@ -43,7 +44,7 @@ fn upgrade_server_software() {
     assert_eq!(
         Status::decode(wire).unwrap(),
         Status::Error {
-            code: 0x30067,
+            code: ErrorCode::FILE_MISSING,
             request: MessageType::UPGRADE_SERVER_SOFTWARE,
             module: 0x46,
             line: 0x198,

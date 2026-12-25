@@ -15,20 +15,13 @@ use kdx_proto::msg::transfer::{
 };
 use kdx_proto::msg::{FilePath, Privilege, Privileges, UserRecord, UserTransfer};
 use kdx_proto::session::MessageType;
-use kdx_proto::{AccountKey, Story};
+use kdx_proto::{AccountKey, ErrorCode, Story};
 use kdx_server::files::FileStore;
 use kdx_server::{Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
-const PROTOCOL_BREACH: u32 = 0x1_0003;
-const ACCESS_DENIED: u32 = 0x1_0014;
-const FILE_MISSING: u32 = 0x3_0067;
-const NOT_A_FILE: u32 = 0x3_006a;
-const NAME_EXISTS: u32 = 0x3_0073;
-const BAD_DATA: u32 = 0x4_0074;
-const DOWNLOAD_RUNNING: u32 = 0x64_0003;
 
 /// A folder of its own under the system's temporary folder, deleted on drop.
 struct TempDir(PathBuf);
@@ -126,7 +119,7 @@ async fn attach(addr: SocketAddr, client: &Client) -> Connection {
     .unwrap()
 }
 
-fn code(err: &anyhow::Error) -> u32 {
+fn code(err: &anyhow::Error) -> ErrorCode {
     err.downcast_ref::<ServerError>()
         .unwrap_or_else(|| panic!("not a 1 Status error: {err:#}"))
         .code
@@ -141,7 +134,7 @@ async fn download(
     client: &mut Client,
     names: &[&str],
     offset: u64,
-) -> Result<(DownloadInfo, u64, Vec<u8>), u32> {
+) -> Result<(DownloadInfo, u64, Vec<u8>), ErrorCode> {
     let mut sink = Cursor::new(Vec::new());
     let (info, start) = timeout(
         Duration::from_secs(20),
@@ -160,7 +153,12 @@ async fn download(
 }
 
 /// Uploads `data` as `name` into the folder at `folder`, and gives where the server resumed.
-async fn upload(client: &mut Client, folder: &[&str], name: &str, data: &[u8]) -> Result<u64, u32> {
+async fn upload(
+    client: &mut Client,
+    folder: &[&str],
+    name: &str,
+    data: &[u8],
+) -> Result<u64, ErrorCode> {
     let mut source = Cursor::new(data.to_vec());
     timeout(
         Duration::from_secs(20),
@@ -177,7 +175,7 @@ async fn upload(client: &mut Client, folder: &[&str], name: &str, data: &[u8]) -
 }
 
 /// The status code of the reply to `txid`, skipping other messages.
-async fn status(conn: &mut Connection, txid: u32) -> u32 {
+async fn status(conn: &mut Connection, txid: u32) -> ErrorCode {
     loop {
         let (header, payload) = timeout(Duration::from_secs(10), conn.recv())
             .await
@@ -223,17 +221,17 @@ async fn downloads_resume_at_a_multiple_of_0x1000() {
 
     assert_eq!(
         download(&mut admin, &["gone.bin"], 0).await.unwrap_err(),
-        FILE_MISSING
+        ErrorCode::FILE_MISSING
     );
     assert_eq!(
         download(&mut admin, &["gone", "x"], 0).await.unwrap_err(),
-        FILE_MISSING
+        ErrorCode::FILE_MISSING
     );
     assert_eq!(
         download(&mut admin, &["Uploads [UL]"], 0)
             .await
             .unwrap_err(),
-        NOT_A_FILE
+        ErrorCode::NOT_A_FILE
     );
 
     std::os::unix::fs::symlink(dir.base().join("big.bin"), dir.base().join("alias")).unwrap();
@@ -243,7 +241,7 @@ async fn downloads_resume_at_a_multiple_of_0x1000() {
     std::os::unix::fs::symlink("/etc/hostname", dir.base().join("escape")).unwrap();
     assert_eq!(
         download(&mut admin, &["escape"], 0).await.unwrap_err(),
-        FILE_MISSING
+        ErrorCode::FILE_MISSING
     );
 }
 
@@ -263,7 +261,7 @@ async fn uploads_resume_and_land_under_their_name() {
     assert!(!uploads.join("up.bin.prt").exists());
     assert_eq!(
         upload(&mut admin, &["Uploads [UL]"], "up.bin", &file).await,
-        Err(NAME_EXISTS)
+        Err(ErrorCode::NAME_EXISTS)
     );
 
     let mut partial = file[..5000].to_vec();
@@ -295,11 +293,11 @@ async fn transfers_need_privileges_and_folder_access() {
     let mut viewer = login(addr, "viewer").await;
     assert_eq!(
         download(&mut viewer, &["open.txt"], 0).await.unwrap_err(),
-        ACCESS_DENIED
+        ErrorCode::ACCESS_DENIED
     );
     assert_eq!(
         upload(&mut viewer, &["Uploads [UL]"], "v.txt", b"v").await,
-        Err(ACCESS_DENIED)
+        Err(ErrorCode::ACCESS_DENIED)
     );
 
     let mut member = login(addr, "member").await;
@@ -309,11 +307,11 @@ async fn transfers_need_privileges_and_folder_access() {
         download(&mut member, &["Admin Dropbox [DB]", "secret.txt"], 0)
             .await
             .unwrap_err(),
-        ACCESS_DENIED
+        ErrorCode::ACCESS_DENIED
     );
     assert_eq!(
         upload(&mut member, &[], "m.txt", b"m").await,
-        Err(ACCESS_DENIED)
+        Err(ErrorCode::ACCESS_DENIED)
     );
     assert_eq!(
         upload(&mut member, &["Uploads [UL]"], "m.txt", b"m").await,
@@ -338,7 +336,7 @@ async fn transfers_need_privileges_and_folder_access() {
         .send(MessageType::DOWNLOAD_FILE, &plain.encode().unwrap())
         .await
         .unwrap();
-    assert_eq!(status(&mut conn, txid).await, ACCESS_DENIED);
+    assert_eq!(status(&mut conn, txid).await, ErrorCode::ACCESS_DENIED);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -427,7 +425,7 @@ async fn a_connection_runs_one_transfer_at_a_time() {
     assert_eq!((data.txid, data.len), (first, 0x40_0000));
     let rsrc = conn.recv_data(&mut tokio::io::sink()).await.unwrap();
     assert!(!rsrc.is_reply() && rsrc.len == 0);
-    assert_eq!(status(&mut conn, second).await, PROTOCOL_BREACH);
+    assert_eq!(status(&mut conn, second).await, ErrorCode::PROTOCOL_BREACH);
 
     let upload = UploadFile {
         data_size: 3,
@@ -452,7 +450,7 @@ async fn a_connection_runs_one_transfer_at_a_time() {
         .send(MessageType::DOWNLOAD_FILE, &request)
         .await
         .unwrap();
-    assert_eq!(status(&mut conn, during).await, PROTOCOL_BREACH);
+    assert_eq!(status(&mut conn, during).await, ErrorCode::PROTOCOL_BREACH);
     let list = conn
         .send(MessageType::GET_FILE_LIST, &path(&[]).encode().unwrap())
         .await
@@ -497,7 +495,7 @@ async fn a_fork_of_the_wrong_length_ends_the_upload() {
     conn.send_data(MessageType::UPLOAD_FILE_DATA, 3, &mut &b"abc"[..])
         .await
         .unwrap();
-    assert_eq!(status(&mut conn, txid).await, BAD_DATA);
+    assert_eq!(status(&mut conn, txid).await, ErrorCode::BAD_DATA);
     assert!(timeout(Duration::from_secs(5), conn.recv())
         .await
         .unwrap()
@@ -537,7 +535,7 @@ async fn large_downloads_are_refused_while_the_user_downloads() {
         .send(MessageType::DOWNLOAD_FILE, &request("big.bin"))
         .await
         .unwrap();
-    assert_eq!(status(&mut second, txid).await, DOWNLOAD_RUNNING);
+    assert_eq!(status(&mut second, txid).await, ErrorCode::DOWNLOAD_RUNNING);
     second
         .send(MessageType::DOWNLOAD_FILE, &request("small.bin"))
         .await

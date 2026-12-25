@@ -2,7 +2,7 @@
 
 use super::DecodeError;
 use crate::wire::{Reader, Writer};
-use crate::AccountKey;
+use crate::{AccountKey, ErrorCode};
 
 /// 117 SKPK: what each client sends first on a primary connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,7 +63,7 @@ impl StartVoiceReply {
     /// Payload length.
     pub const LEN: usize = 4;
     /// The result when the peer's Voice Controls window is closed.
-    pub const CONTROLS_CLOSED: u32 = 0x0064_0007;
+    pub const CONTROLS_CLOSED: u32 = ErrorCode::VOICE_NOT_SHOWN.0;
 
     /// Whether the peer accepts the call.
     pub const fn accepted(&self) -> bool {

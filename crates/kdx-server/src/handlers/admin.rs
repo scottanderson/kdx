@@ -10,10 +10,10 @@ use kdx_proto::msg::admin::{
 use kdx_proto::msg::server_info::{AddressRule, ServerSettings};
 use kdx_proto::msg::user_info::{GetUserInfo, UserInfo, UserTransfer};
 use kdx_proto::msg::Privilege;
-use kdx_proto::MessageType;
+use kdx_proto::{ErrorCode, MessageType};
 
 use super::{invalid, Ctx, Handled, Reply};
-use crate::error::{code, Causes, Refusal};
+use crate::error::{Causes, Refusal};
 use crate::event::ServerEvent;
 use crate::state::{TransferView, User};
 use crate::time;
@@ -47,7 +47,7 @@ pub(super) fn close_monitor(ctx: &Ctx<'_>) -> Reply {
 /// each followed by one for each of its transfer connections.
 pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
     if !ctx.state.is_monitoring(ctx.user_id) {
-        return Err(Refusal(code::PROTOCOL_BREACH));
+        return Err(Refusal(ErrorCode::PROTOCOL_BREACH));
     }
     let now = time::now();
     let accounts = &ctx.state.providers().accounts;
@@ -105,21 +105,21 @@ pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
 /// target has not logged in: then the connection closes at once.
 pub(super) async fn disconnect(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let request = DisconnectUser::decode(payload).map_err(invalid)?;
-    let requester = ctx.user().ok_or(Refusal(code::NOT_FOUND))?;
+    let requester = ctx.user().ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let target = ctx
         .state
         .user(request.user_id)
-        .ok_or(Refusal(code::NOT_FOUND))?;
+        .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     if target.can(Privilege::CannotBeDisconnected)
         && !requester.can(Privilege::Override)
         && target.login != requester.login
     {
-        return Err(Refusal(code::ACCESS_DENIED));
+        return Err(Refusal(ErrorCode::ACCESS_DENIED));
     }
     let ban_seconds = request.ban_seconds.min(DisconnectUser::MAX_BAN_SECONDS);
     if ban_seconds != 0 {
         if !requester.can(Privilege::BanUsers) {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         ban(ctx, &requester, &target, ban_seconds).await;
     }
@@ -187,7 +187,7 @@ pub(super) async fn user_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = ctx
         .state
         .user(request.user_id)
-        .ok_or(Refusal(code::NOT_FOUND))?;
+        .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let (account_name, login, class_name) = if user.logged_in {
         let accounts = &ctx.state.providers().accounts;
         match accounts.account(&user.login).await? {
@@ -296,9 +296,9 @@ pub(super) async fn set_settings(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 pub(super) fn shutdown(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let request = ShutdownServer::decode(payload).map_err(invalid)?;
     if request.mode & 7 == 0 {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
-    let requester = ctx.user().ok_or(Refusal(code::NOT_FOUND))?;
+    let requester = ctx.user().ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let mut message = request.message;
     message.truncate(ShutdownServer::MAX_MESSAGE_LEN);
     let notice = DisconnectMessage {
@@ -327,13 +327,13 @@ pub(super) fn shutdown(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 175 Upgrade Server Software, which this server refuses as Server 1.620 does without a new program.
 pub(super) const fn upgrade() -> Handled {
-    Err(Refusal(code::FILE_MISSING))
+    Err(Refusal(ErrorCode::FILE_MISSING))
 }
 
 /// 180 Server History Join.
 pub(super) fn join_history(ctx: &Ctx<'_>) -> Handled {
     if ctx.state.lock().history.members.contains(&ctx.user_id) {
-        return Err(Refusal(code::EXISTS));
+        return Err(Refusal(ErrorCode::EXISTS));
     }
     ctx.state
         .record(ctx.user_id, MessageType::SERVER_HISTORY_JOIN, &[]);

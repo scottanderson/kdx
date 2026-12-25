@@ -10,10 +10,10 @@ use kdx_proto::msg::file::{
     self, CreateFolder, FileInfo, FileListEntry, MoveItems, MoveToTrash, SetFileInfo, ATTR_HAS_ITEM,
 };
 use kdx_proto::msg::{FilePath, Privilege};
-use kdx_proto::MessageType;
+use kdx_proto::{ErrorCode, MessageType};
 
 use super::{invalid, Ctx, Handled, Reply};
-use crate::error::{code, Refusal};
+use crate::error::Refusal;
 use crate::files::{self, Base, Entry, FileStore};
 use crate::folder_access;
 use crate::state::User;
@@ -38,7 +38,7 @@ const ICON_KIND_CODES: [(u32, u8); 2] = [(0x2c, 4), (0x2b, 5)];
 
 /// The session's user; every handler here runs for a logged-in user.
 pub(super) fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
-    ctx.user().ok_or(Refusal(code::ACCESS_DENIED))
+    ctx.user().ok_or(Refusal(ErrorCode::ACCESS_DENIED))
 }
 
 /// The file store, or a refusal for a server without files.
@@ -47,7 +47,7 @@ pub(super) fn store(ctx: &Ctx<'_>) -> Result<FileStore, Refusal> {
         .providers()
         .files
         .clone()
-        .ok_or(Refusal(code::FOLDER_MISSING))
+        .ok_or(Refusal(ErrorCode::FOLDER_MISSING))
 }
 
 /// The base folder of `user`.
@@ -69,7 +69,7 @@ pub(super) async fn blocking<T: Send + 'static>(
 ) -> Result<T, Refusal> {
     tokio::task::spawn_blocking(work)
         .await
-        .unwrap_or(Err(Refusal(code::OS_ERROR)))
+        .unwrap_or(Err(Refusal(ErrorCode::OS_ERROR)))
 }
 
 /// The folder access items.
@@ -87,7 +87,7 @@ pub(super) fn check(
     if folder_access::allows(&items(ctx), user, path, access) {
         Ok(())
     } else {
-        Err(Refusal(code::ACCESS_DENIED))
+        Err(Refusal(ErrorCode::ACCESS_DENIED))
     }
 }
 
@@ -119,7 +119,7 @@ pub(super) async fn list(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         .into_iter()
         .filter_map(|entry| list_entry(&items, &user, entry))
         .collect();
-    let payload = FileListEntry::encode_list(&list).map_err(|_| Refusal(code::LIMIT))?;
+    let payload = FileListEntry::encode_list(&list).map_err(|_| Refusal(ErrorCode::LIMIT))?;
     Ok(Reply::Message(MessageType::FILE_LIST, payload))
 }
 
@@ -196,7 +196,7 @@ pub(super) async fn info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         rest: Vec::new(),
     };
     ctx.record_at(MessageType::GET_FILE_FOLDER_INFO, &[], &path);
-    let payload = reply.encode().map_err(|_| Refusal(code::LIMIT))?;
+    let payload = reply.encode().map_err(|_| Refusal(ErrorCode::LIMIT))?;
     Ok(Reply::Message(MessageType::FILE_FOLDER_INFO, payload))
 }
 
@@ -204,29 +204,29 @@ pub(super) async fn info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 pub(super) async fn create_folder(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     if payload.len() < CreateFolder::HEADER_LEN {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     let lens = [0x13, 0x16, 0x17].map(|at| usize::from(payload[at]));
     let path_len = usize::from(u16::from_be_bytes([payload[0x14], payload[0x15]]));
     if CreateFolder::HEADER_LEN + lens.iter().sum::<usize>() + path_len > payload.len() {
-        return Err(Refusal(code::CORRUPT));
+        return Err(Refusal(ErrorCode::CORRUPT));
     }
-    let sent = CreateFolder::decode(payload).map_err(|_| Refusal(code::CORRUPT))?;
+    let sent = CreateFolder::decode(payload).map_err(|_| Refusal(ErrorCode::CORRUPT))?;
     let mut path = sent.path;
     let mut name = sent.name;
     if name.is_empty() {
-        name = path.0.pop().ok_or(Refusal(code::BAD_NAME))?;
+        name = path.0.pop().ok_or(Refusal(ErrorCode::BAD_NAME))?;
     }
     check(ctx, &user, &path.0, FolderRight::CreateFolders)?;
     let reserved =
         files::extension(&name).is_some_and(|e| e.eq_ignore_ascii_case(RESERVED_EXTENSION));
     let tagged = folder_access::bracket(&name).is_some_and(|text| !text.is_empty());
     if reserved || tagged {
-        return Err(Refusal(code::BAD_NAME));
+        return Err(Refusal(ErrorCode::BAD_NAME));
     }
     if !sent.access.is_empty() {
         if !user.can(Privilege::ModifyFolderAccess) {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         name.extend_from_slice(b" [");
         name.extend_from_slice(&sent.access);
@@ -236,7 +236,7 @@ pub(super) async fn create_folder(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         }
         name.push(b']');
         if name.len() > 0xff {
-            return Err(Refusal(code::BAD_NAME));
+            return Err(Refusal(ErrorCode::BAD_NAME));
         }
     }
     let store = store(ctx)?;
@@ -260,9 +260,9 @@ async fn sent_items(
 ) -> Result<(User, MoveItems), Refusal> {
     let user = requester(ctx)?;
     if payload.len() < 6 {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
-    let sent = MoveItems::decode(payload).map_err(|_| Refusal(code::CORRUPT))?;
+    let sent = MoveItems::decode(payload).map_err(|_| Refusal(ErrorCode::CORRUPT))?;
     check(ctx, &user, &sent.destination.0, into)?;
     check(ctx, &user, &sent.source.0, out_of)?;
     Ok((user, sent))
@@ -279,7 +279,7 @@ pub(super) async fn create_alias(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             .iter()
             .any(|name| folder_access::item_of(&items, name).is_some())
         {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
     }
     let store = store(ctx)?;
@@ -291,7 +291,7 @@ pub(super) async fn create_alias(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             let original = base.item(&source, name)?;
             let place = base.new_item(&destination, name)?;
             match files::make_alias(&original, &place) {
-                Err(Refusal(code::NAME_EXISTS)) => {
+                Err(Refusal(ErrorCode::NAME_EXISTS)) => {
                     let place = base.new_item(&destination, &files::alias_name(name))?;
                     files::make_alias(&original, &place)?;
                 }
@@ -309,9 +309,9 @@ pub(super) async fn create_alias(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 pub(super) async fn move_to_trash(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     if payload.len() < 4 {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
-    let sent = MoveToTrash::decode(payload).map_err(|_| Refusal(code::CORRUPT))?;
+    let sent = MoveToTrash::decode(payload).map_err(|_| Refusal(ErrorCode::CORRUPT))?;
     check(ctx, &user, &sent.folder.0, FolderRight::Delete)?;
     let store = store(ctx)?;
     let base = base(ctx, &store, &user).await?;
@@ -363,7 +363,7 @@ pub(super) async fn move_items(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 pub(super) async fn set_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     if payload.len() < SetFileInfo::HEADER_LEN {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     let path_len = usize::from(u16::from_be_bytes([payload[0x2e], payload[0x2f]]));
     let lens: usize = [0x31, 0x32, 0x33]
@@ -371,7 +371,7 @@ pub(super) async fn set_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         .iter()
         .sum();
     if SetFileInfo::HEADER_LEN + path_len + lens > payload.len() {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     let sent = SetFileInfo::decode(payload).map_err(invalid)?;
     let store = store(ctx)?;
@@ -384,18 +384,18 @@ pub(super) async fn set_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         let allowed = user.can(Privilege::Rename)
             && folder_access::allows(&items(ctx), &user, folder, FolderRight::Rename);
         let Some(old) = sent.path.0.last().filter(|_| allowed) else {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         };
         if !user.can(Privilege::ModifyFolderAccess) && !folder_access::same_bracket(old, &sent.name)
         {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         let new = sent.name.clone();
         blocking(move || {
             let folder: PathBuf = item
                 .parent()
                 .map(PathBuf::from)
-                .ok_or(Refusal(code::ITEM_MISSING))?;
+                .ok_or(Refusal(ErrorCode::ITEM_MISSING))?;
             files::rename_to(&item, &base.new_item(&folder, &new)?)
         })
         .await?;
@@ -404,7 +404,7 @@ pub(super) async fn set_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         && !(user.can(Privilege::SetAttributes)
             && folder_access::allows(&items(ctx), &user, folder, FolderRight::SetAttributes))
     {
-        return Err(Refusal(code::ACCESS_DENIED));
+        return Err(Refusal(ErrorCode::ACCESS_DENIED));
     }
     ctx.record_at(MessageType::SET_FILE_FOLDER_INFO, &[], &sent.path);
     Ok(Reply::None)

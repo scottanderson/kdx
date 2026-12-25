@@ -49,7 +49,7 @@ impl History {
 #[cfg(test)]
 mod tests {
     use kdx_proto::msg::FilePath;
-    use kdx_proto::MessageType;
+    use kdx_proto::{ErrorCode, MessageType};
 
     use super::*;
 
@@ -58,7 +58,7 @@ mod tests {
             time: 0,
             kind: MessageType::HISTORY_LOGIN,
             user_id: 1,
-            error_code: 0,
+            error_code: ErrorCode(0),
             ignored_14: [0; 0x2e],
             ignored_44: 0,
             class_index: 0,

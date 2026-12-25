@@ -18,11 +18,10 @@ mod tests {
     use std::time::Duration;
 
     use kdx_client::{Client, Login, ServerError};
-    use kdx_proto::{ChallengeTable, MessageType};
+    use kdx_proto::{ChallengeTable, ErrorCode, MessageType};
     use tokio::net::TcpListener;
 
     use super::io;
-    use crate::error::code;
     use crate::{Providers, Server, ServerConfig};
 
     std::thread_local! {
@@ -96,7 +95,7 @@ mod tests {
                 .await
                 .unwrap_err();
             let err = err.downcast_ref::<ServerError>().unwrap();
-            assert_eq!(err.code, code::UNKNOWN, "{calls} calls");
+            assert_eq!(err.code, ErrorCode::UNKNOWN, "{calls} calls");
         }
         CALLS_LEFT.set(None);
         admin

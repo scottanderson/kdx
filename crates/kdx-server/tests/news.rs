@@ -13,7 +13,7 @@ use kdx_proto::msg::news::{
 };
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
-use kdx_proto::{AccountKey, Story};
+use kdx_proto::{AccountKey, ErrorCode, Story};
 use kdx_server::error::{StartError, StoreError};
 use kdx_server::news::{InMemoryNewsProvider, NewsProvider, Newsgroup};
 use kdx_server::{defaults, Providers, Server, ServerConfig};
@@ -21,9 +21,6 @@ use tokio::net::TcpListener;
 use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
-const INVALID_VALUE: u32 = 0x1_0002;
-const NOT_FOUND: u32 = 0x1_000c;
-const ACCESS_DENIED: u32 = 0x1_0014;
 const GENERAL_NEWS: u32 = 1;
 const ADMINISTRATORS: u32 = 0x8000_0000;
 
@@ -72,7 +69,7 @@ async fn admin_and_member(addr: SocketAddr) -> (Client, Client) {
     (boss, member)
 }
 
-fn code(err: &anyhow::Error) -> u32 {
+fn code(err: &anyhow::Error) -> ErrorCode {
     err.downcast_ref::<ServerError>()
         .expect("a 1 Status error")
         .code
@@ -132,7 +129,7 @@ async fn groups_can_be_made_changed_and_deleted() {
     let err = create(&mut boss, &group(b"", u32::MAX, u32::MAX, 50))
         .await
         .unwrap_err();
-    assert_eq!(code(&err), INVALID_VALUE);
+    assert_eq!(code(&err), ErrorCode::INVALID_VALUE);
     let long = [b'n'; 0x50];
     create(&mut boss, &group(&long, u32::MAX, u32::MAX, 1))
         .await
@@ -163,18 +160,18 @@ async fn groups_can_be_made_changed_and_deleted() {
         .request(MessageType::SET_NEWSGROUP, &unknown.encode().unwrap())
         .await
         .unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 
     boss.request(MessageType::DELETE_NEWSGROUP, &NewsgroupId(2).encode())
         .await
         .unwrap();
     let err = get(&mut boss, 2).await.unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
     let err = boss
         .request(MessageType::DELETE_NEWSGROUP, &NewsgroupId(2).encode())
         .await
         .unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -214,11 +211,11 @@ async fn classes_decide_who_reads_and_posts() {
     assert_eq!(names, [&b"General News"[..], b"drop box"]);
 
     let err = member.news(2).await.unwrap_err();
-    assert_eq!(code(&err), ACCESS_DENIED);
+    assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
     let err = member.post_news(2, b"s", b"b").await.unwrap_err();
-    assert_eq!(code(&err), ACCESS_DENIED);
+    assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
     let err = member.post_news(9, b"s", b"b").await.unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 
     let drop_box = member.news(3).await.unwrap();
     assert_eq!(drop_box.permissions, NEWS_POST, "post but not read");
@@ -247,7 +244,7 @@ async fn classes_decide_who_reads_and_posts() {
     assert_eq!(message.login, b"member");
     assert_eq!(message.poster, b"member");
     let err = boss.news_message(3, 7).await.unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -273,9 +270,13 @@ async fn users_delete_only_their_own_last_message() {
     assert_eq!(ids, [1, 2, 3]);
 
     let err = member.delete_news(GENERAL_NEWS, 2).await.unwrap_err();
-    assert_eq!(code(&err), ACCESS_DENIED, "not the last message");
+    assert_eq!(code(&err), ErrorCode::ACCESS_DENIED, "not the last message");
     let err = member.delete_news(GENERAL_NEWS, 1).await.unwrap_err();
-    assert_eq!(code(&err), ACCESS_DENIED, "not the member's message");
+    assert_eq!(
+        code(&err),
+        ErrorCode::ACCESS_DENIED,
+        "not the member's message"
+    );
     member
         .delete_news(GENERAL_NEWS, 9)
         .await

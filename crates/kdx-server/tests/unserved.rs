@@ -8,17 +8,10 @@ use kdx_proto::msg::admin::{Account, ExitTerminateProcess};
 use kdx_proto::msg::file::{FileSearch, GenerateCatalog, SetVolumeInfo};
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
-use kdx_proto::{AccountKey, Story};
+use kdx_proto::{AccountKey, ErrorCode, Story};
 use kdx_server::account::InMemoryAccountProvider;
 use kdx_server::{defaults, time, Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
-
-const INVALID_VALUE: u32 = 0x1_0002;
-const UNSUPPORTED: u32 = 0x1_0005;
-const CORRUPT: u32 = 0x1_000a;
-const ACCESS_DENIED: u32 = 0x1_0014;
-const ITEM_MISSING: u32 = 0x3_0066;
-const NO_CATALOG: u32 = 0x64_0001;
 
 /// A server with an `owner` account that holds the privileges of the unserved types.
 async fn start() -> SocketAddr {
@@ -68,7 +61,7 @@ async fn login(addr: SocketAddr, name: &[u8], password: &[u8]) -> Client {
 }
 
 /// The 1 Status error code that `kind` gets.
-async fn refusal(client: &mut Client, kind: MessageType, payload: &[u8]) -> u32 {
+async fn refusal(client: &mut Client, kind: MessageType, payload: &[u8]) -> ErrorCode {
     let err = client.request(kind, payload).await.unwrap_err();
     err.downcast_ref::<ServerError>()
         .unwrap_or_else(|| panic!("{kind}: {err}"))
@@ -122,22 +115,22 @@ async fn the_unserved_types_get_the_errors_of_a_server_without_them() {
 
     assert_eq!(
         refusal(o, MessageType::SET_VOLUME_INFO, &rename_volume()).await,
-        ITEM_MISSING
+        ErrorCode::ITEM_MISSING
     );
     assert_eq!(
         refusal(o, MessageType::SET_VOLUME_INFO, &[0; 0x53]).await,
-        CORRUPT
+        ErrorCode::CORRUPT
     );
     let mut truncated = rename_volume();
     truncated.pop();
     assert_eq!(
         refusal(o, MessageType::SET_VOLUME_INFO, &truncated).await,
-        CORRUPT
+        ErrorCode::CORRUPT
     );
 
     assert_eq!(
         refusal(o, MessageType::GENERATE_CATALOG, &[]).await,
-        UNSUPPORTED
+        ErrorCode::UNSUPPORTED
     );
     let cancel = GenerateCatalog {
         flags: GenerateCatalog::CANCEL,
@@ -148,37 +141,37 @@ async fn the_unserved_types_get_the_errors_of_a_server_without_them() {
 
     assert_eq!(
         refusal(o, MessageType::FILE_SEARCH, &search(b"a.txt")).await,
-        NO_CATALOG
+        ErrorCode::NO_CATALOG
     );
     assert_eq!(
         refusal(o, MessageType::FILE_SEARCH, &[0; 0x57]).await,
-        INVALID_VALUE
+        ErrorCode::INVALID_VALUE
     );
 
     assert_eq!(
         refusal(o, MessageType::OPEN_PROCESS_MONITOR, &[]).await,
-        UNSUPPORTED
+        ErrorCode::UNSUPPORTED
     );
     o.send_checked(MessageType::CLOSE_PROCESS_MONITOR, &[])
         .await
         .unwrap();
     assert_eq!(
         refusal(o, MessageType::GET_PROCESS_LIST, &[]).await,
-        UNSUPPORTED
+        ErrorCode::UNSUPPORTED
     );
     let kill = terminate(ExitTerminateProcess::KILL);
     assert_eq!(
         refusal(o, MessageType::EXIT_TERMINATE_PROCESS, &kill).await,
-        UNSUPPORTED
+        ErrorCode::UNSUPPORTED
     );
     let neither = terminate(0);
     assert_eq!(
         refusal(o, MessageType::EXIT_TERMINATE_PROCESS, &neither).await,
-        INVALID_VALUE
+        ErrorCode::INVALID_VALUE
     );
     assert_eq!(
         refusal(o, MessageType::EXIT_TERMINATE_PROCESS, &kill[..11]).await,
-        INVALID_VALUE
+        ErrorCode::INVALID_VALUE
     );
 }
 
@@ -190,27 +183,27 @@ async fn the_unserved_types_check_privileges_first() {
 
     assert_eq!(
         refusal(g, MessageType::SET_VOLUME_INFO, &[]).await,
-        ACCESS_DENIED
+        ErrorCode::ACCESS_DENIED
     );
     assert_eq!(
         refusal(g, MessageType::GENERATE_CATALOG, &[]).await,
-        ACCESS_DENIED
+        ErrorCode::ACCESS_DENIED
     );
     assert_eq!(
         refusal(g, MessageType::OPEN_PROCESS_MONITOR, &[]).await,
-        ACCESS_DENIED
+        ErrorCode::ACCESS_DENIED
     );
     assert_eq!(
         refusal(g, MessageType::GET_PROCESS_LIST, &[]).await,
-        ACCESS_DENIED
+        ErrorCode::ACCESS_DENIED
     );
     assert_eq!(
         refusal(g, MessageType::EXIT_TERMINATE_PROCESS, &[]).await,
-        ACCESS_DENIED
+        ErrorCode::ACCESS_DENIED
     );
     assert_eq!(
         refusal(g, MessageType::FILE_SEARCH, &search(b"a.txt")).await,
-        NO_CATALOG
+        ErrorCode::NO_CATALOG
     );
     g.send_checked(MessageType::CLOSE_PROCESS_MONITOR, &[])
         .await

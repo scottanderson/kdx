@@ -4,10 +4,10 @@
 
 use kdx_proto::msg::admin::{RcvBroadcast, SendBroadcast};
 use kdx_proto::msg::PrivateMessage;
-use kdx_proto::MessageType;
+use kdx_proto::{ErrorCode, MessageType};
 
 use super::{invalid, Ctx, Handled, Reply};
-use crate::error::{code, Refusal};
+use crate::error::Refusal;
 
 /// The longest 300 Send Private Message the server forwards; it cuts longer ones.
 const MAX_MESSAGE_PAYLOAD: usize = 0x4000;
@@ -16,8 +16,8 @@ const MAX_MESSAGE_PAYLOAD: usize = 0x4000;
 pub(super) fn send_private(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let mut message = PrivateMessage::decode(payload).map_err(invalid)?;
     let user = ctx.state.user(message.user_id);
-    if !user.ok_or(Refusal(code::NOT_FOUND))?.logged_in {
-        return Err(Refusal(code::PROTOCOL_BREACH));
+    if !user.ok_or(Refusal(ErrorCode::NOT_FOUND))?.logged_in {
+        return Err(Refusal(ErrorCode::PROTOCOL_BREACH));
     }
     let target = message.user_id;
     message.user_id = ctx.user_id;
@@ -31,7 +31,7 @@ pub(super) fn send_private(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 /// 154 Send Broadcast Message.
 pub(super) fn broadcast(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     if payload.len() <= SendBroadcast::HEADER_LEN {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     let mut sent = SendBroadcast::decode(payload).map_err(invalid)?;
     sent.text.truncate(SendBroadcast::MAX_TEXT_LEN);
@@ -66,7 +66,7 @@ mod tests {
             ..PrivateMessage::default()
         };
         let refused = send_private(&ctx, &message.encode()).unwrap_err();
-        assert_eq!(refused.0, code::PROTOCOL_BREACH);
+        assert_eq!(refused.0, ErrorCode::PROTOCOL_BREACH);
         assert!(rx.try_recv().is_err());
     }
 }

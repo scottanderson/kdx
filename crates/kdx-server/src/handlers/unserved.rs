@@ -5,26 +5,24 @@
 
 use kdx_proto::msg::admin::ExitTerminateProcess;
 use kdx_proto::msg::file::{FileSearch, GenerateCatalog, SetVolumeInfo};
+use kdx_proto::ErrorCode;
 
 use super::{Handled, Reply};
-use crate::error::{code, Refusal};
-
-/// The error of 452 File Search when the server has no catalog.
-const NO_CATALOG: u32 = 0x64_0001;
+use crate::error::Refusal;
 
 /// 423 Set Volume Info: the server has no volumes, so the name is never found.
 pub(super) fn set_volume_info(payload: &[u8]) -> Handled {
     if payload.len() < SetVolumeInfo::HEADER_LEN {
-        return Err(Refusal(code::CORRUPT));
+        return Err(Refusal(ErrorCode::CORRUPT));
     }
     let strings: usize = payload[0x4e..0x52]
         .iter()
         .map(|&len| usize::from(len))
         .sum();
     if payload.len() < SetVolumeInfo::HEADER_LEN + strings {
-        return Err(Refusal(code::CORRUPT));
+        return Err(Refusal(ErrorCode::CORRUPT));
     }
-    Err(Refusal(code::ITEM_MISSING))
+    Err(Refusal(ErrorCode::ITEM_MISSING))
 }
 
 /// 450 Generate Catalog: a cancel has no catalog to stop, and a start is refused.
@@ -35,20 +33,20 @@ pub(super) fn generate_catalog(payload: &[u8]) -> Handled {
     if flags & GenerateCatalog::CANCEL != 0 {
         return Ok(Reply::None);
     }
-    Err(Refusal(code::UNSUPPORTED))
+    Err(Refusal(ErrorCode::UNSUPPORTED))
 }
 
 /// 452 File Search: the server never has a catalog.
 pub(super) const fn file_search(payload: &[u8]) -> Handled {
     if payload.len() < FileSearch::HEADER_LEN {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
-    Err(Refusal(NO_CATALOG))
+    Err(Refusal(ErrorCode::NO_CATALOG))
 }
 
 /// 800 Open Process Monitor and 802 Get Process List.
 pub(super) const fn process_list() -> Handled {
-    Err(Refusal(code::UNSUPPORTED))
+    Err(Refusal(ErrorCode::UNSUPPORTED))
 }
 
 /// 804 Exit/Terminate Process.
@@ -56,9 +54,9 @@ pub(super) fn terminate_process(payload: &[u8]) -> Handled {
     let flags = payload
         .first_chunk::<{ ExitTerminateProcess::LEN }>()
         .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
-        .ok_or(Refusal(code::INVALID_VALUE))?;
+        .ok_or(Refusal(ErrorCode::INVALID_VALUE))?;
     if flags & (ExitTerminateProcess::KILL | ExitTerminateProcess::EXIT) == 0 {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
-    Err(Refusal(code::UNSUPPORTED))
+    Err(Refusal(ErrorCode::UNSUPPORTED))
 }

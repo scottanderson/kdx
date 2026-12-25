@@ -9,19 +9,14 @@ use kdx_client::{Client, Login, ServerError};
 use kdx_proto::msg::admin::{Account, AccountClass, AccountListEntry};
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
-use kdx_proto::{AccountKey, Story};
+use kdx_proto::{AccountKey, ErrorCode, Story};
 use kdx_server::account::{AccountProvider, InMemoryAccountProvider};
-use kdx_server::error::{code::UNKNOWN, StoreError};
+use kdx_server::error::StoreError;
 use kdx_server::{defaults, Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
-const ACCESS_DENIED: u32 = 0x1_0014;
-const INVALID_VALUE: u32 = 0x1_0002;
-const NOT_FOUND: u32 = 0x1_000c;
-const EXISTS: u32 = 0x1_000d;
-const PRIVILEGE_NOT_HELD: u32 = 0x64_0005;
 const USER_CLASS: u8 = 1;
 
 async fn start() -> SocketAddr {
@@ -53,7 +48,7 @@ async fn admin(addr: SocketAddr) -> Client {
     login(addr, b"admin", ADMIN_PASSWORD).await.unwrap()
 }
 
-fn code(err: &anyhow::Error) -> u32 {
+fn code(err: &anyhow::Error) -> ErrorCode {
     err.downcast_ref::<ServerError>()
         .expect("a 1 Status error")
         .code
@@ -97,7 +92,7 @@ async fn accounts_can_be_made_changed_and_deleted() {
     };
     boss.create_account(&account).await.unwrap();
     let err = boss.create_account(&account).await.unwrap_err();
-    assert_eq!(code(&err), EXISTS);
+    assert_eq!(code(&err), ErrorCode::EXISTS);
 
     let stored = boss.account(b"alice").await.unwrap();
     assert_eq!(stored.key[0], 1, "the key is a has-password flag");
@@ -115,7 +110,7 @@ async fn accounts_can_be_made_changed_and_deleted() {
         .unwrap();
     assert_eq!(me.nick, b"Alice", "the mask takes Use Any Name away");
     let err = alice.accounts().await.unwrap_err();
-    assert_eq!(code(&err), ACCESS_DENIED);
+    assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
     alice.change_password(b"new").await.unwrap();
     assert!(login(addr, b"alice", b"pw").await.is_err());
     login(addr, b"alice", b"new").await.unwrap();
@@ -142,12 +137,12 @@ async fn accounts_can_be_made_changed_and_deleted() {
         .expect("a zero key keeps the password");
 
     let err = boss.delete_account(b"admin").await.unwrap_err();
-    assert_eq!(code(&err), ACCESS_DENIED, "admin has Override");
+    assert_eq!(code(&err), ErrorCode::ACCESS_DENIED, "admin has Override");
     boss.delete_account(b"alicia").await.unwrap();
     let deleted = event(&mut boss, MessageType::ACCOUNT_DELETED).await;
     assert_eq!(deleted, b"alicia");
     let err = boss.delete_account(b"alicia").await.unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -159,38 +154,43 @@ async fn bad_requests_get_their_errors() {
             .create_account(&member(bad, b"pw", &[]))
             .await
             .unwrap_err();
-        assert_eq!(code(&err), INVALID_VALUE, "{}", bad.escape_ascii());
+        assert_eq!(
+            code(&err),
+            ErrorCode::INVALID_VALUE,
+            "{}",
+            bad.escape_ascii()
+        );
     }
     let no_class = Account {
         class_index: 99,
         ..member(b"lost", b"pw", &[])
     };
     let err = boss.create_account(&no_class).await.unwrap_err();
-    assert_eq!(code(&err), INVALID_VALUE);
+    assert_eq!(code(&err), ErrorCode::INVALID_VALUE);
     let err = boss.account(b"nobody").await.unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
     let unknown = Account {
         editor: b"nobody".to_vec(),
         ..member(b"nobody", b"pw", &[])
     };
     let err = boss.set_account(&unknown).await.unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
     let taken = Account {
         editor: b"guest".to_vec(),
         ..member(b"admin", b"", &[])
     };
     let err = boss.set_account(&taken).await.unwrap_err();
-    assert_eq!(code(&err), EXISTS);
+    assert_eq!(code(&err), ErrorCode::EXISTS);
     let err = boss
         .request(MessageType::GET_ACCOUNT_CLASS, &[])
         .await
         .unwrap_err();
-    assert_eq!(code(&err), INVALID_VALUE);
+    assert_eq!(code(&err), ErrorCode::INVALID_VALUE);
     let err = boss
         .request(MessageType::GET_ACCOUNT_CLASS, &[99])
         .await
         .unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -207,7 +207,7 @@ async fn a_requester_cannot_give_privileges_it_lacks() {
 
     let greedy = member(b"greedy", b"pw", &[Privilege::Override]);
     let err = keeper.create_account(&greedy).await.unwrap_err();
-    assert_eq!(code(&err), PRIVILEGE_NOT_HELD);
+    assert_eq!(code(&err), ErrorCode::PRIVILEGE_NOT_HELD);
     let colored = member(
         b"colored",
         b"pw",
@@ -225,11 +225,11 @@ async fn a_requester_cannot_give_privileges_it_lacks() {
         .request(MessageType::SET_ACCOUNT_CLASS, &user.encode_set().unwrap())
         .await
         .unwrap_err();
-    assert_eq!(code(&err), PRIVILEGE_NOT_HELD);
+    assert_eq!(code(&err), ErrorCode::PRIVILEGE_NOT_HELD);
     assert_eq!(boss.account_classes().await.unwrap(), classes);
 
     let err = keeper.delete_account(b"admin").await.unwrap_err();
-    assert_eq!(code(&err), ACCESS_DENIED);
+    assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
 }
 
 async fn boss_class(boss: &mut Client, index: u8) -> AccountClass {
@@ -423,7 +423,7 @@ async fn a_failed_read_refuses_the_request_and_changes_nothing() {
         boss.change_password(b"new").await.unwrap_err(),
     ];
     for (i, err) in errors.iter().enumerate() {
-        assert_eq!(code(err), UNKNOWN, "request {i}");
+        assert_eq!(code(err), ErrorCode::UNKNOWN, "request {i}");
     }
     let after = (
         accounts.inner.accounts().await.unwrap(),

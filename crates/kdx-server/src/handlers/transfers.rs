@@ -8,11 +8,11 @@ use std::path::PathBuf;
 use kdx_proto::msg::admin::FolderRight;
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, FileStrings, UploadFile, UploadReply};
 use kdx_proto::msg::{FilePath, Privilege};
-use kdx_proto::MessageType;
+use kdx_proto::{ErrorCode, MessageType};
 
 use super::files::{base, blocking, check, parent, requester, store};
 use super::{invalid, Ctx};
-use crate::error::{code, Refusal};
+use crate::error::Refusal;
 use crate::files::{self, ActivePartial};
 use crate::state::{Progress, User};
 
@@ -65,9 +65,9 @@ const fn check_plain(user: &User, options: u8) -> Result<(), Refusal> {
     if options & PLAIN == 0 {
         Ok(())
     } else if user.can(Privilege::DisableEncryption) {
-        Err(Refusal(code::UNSUPPORTED))
+        Err(Refusal(ErrorCode::UNSUPPORTED))
     } else {
-        Err(Refusal(code::ACCESS_DENIED))
+        Err(Refusal(ErrorCode::ACCESS_DENIED))
     }
 }
 
@@ -91,13 +91,13 @@ pub(crate) async fn download(
 ) -> Result<Download, Refusal> {
     let user = requester(ctx)?;
     if !user.can(Privilege::Download) {
-        return Err(Refusal(code::ACCESS_DENIED));
+        return Err(Refusal(ErrorCode::ACCESS_DENIED));
     }
     if payload.len() < DownloadFile::HEADER_LEN + 2 {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     if busy {
-        return Err(Refusal(code::PROTOCOL_BREACH));
+        return Err(Refusal(ErrorCode::PROTOCOL_BREACH));
     }
     let request = DownloadFile::decode(payload).map_err(invalid)?;
     check(ctx, &user, parent(&request.path.0), FolderRight::Read)?;
@@ -107,7 +107,7 @@ pub(crate) async fn download(
     let names = request.path.0.clone();
     let (file, size, entry) = blocking(move || {
         let item = base.path_item(&names).map_err(|refusal| match refusal.0 {
-            code::ITEM_MISSING | code::FOLDER_MISSING => Refusal(code::FILE_MISSING),
+            ErrorCode::ITEM_MISSING | ErrorCode::FOLDER_MISSING => Refusal(ErrorCode::FILE_MISSING),
             _ => refusal,
         })?;
         let (file, size) = base.open_file(&item)?;
@@ -126,7 +126,7 @@ pub(crate) async fn download(
         .state
         .start_download(ctx.user_id, own, alone, &request.path, progress)
     {
-        return Err(Refusal(code::DOWNLOAD_RUNNING));
+        return Err(Refusal(ErrorCode::DOWNLOAD_RUNNING));
     }
     let info = DownloadInfo {
         data_size: size,
@@ -145,7 +145,7 @@ pub(crate) async fn download(
     .filter(|info| info.len() <= MAX_INFO_LEN);
     let Some(info) = info else {
         ctx.state.end_transfer(own);
-        return Err(Refusal(code::UNKNOWN));
+        return Err(Refusal(ErrorCode::UNKNOWN));
     };
     ctx.record_at(MessageType::DOWNLOAD_FILE, &[], &request.path);
     Ok(Download {
@@ -161,10 +161,10 @@ pub(crate) async fn download(
 pub(crate) async fn upload(ctx: &Ctx<'_>, payload: &[u8], busy: bool) -> Result<Upload, Refusal> {
     let user = requester(ctx)?;
     if !user.can(Privilege::Upload) {
-        return Err(Refusal(code::ACCESS_DENIED));
+        return Err(Refusal(ErrorCode::ACCESS_DENIED));
     }
     if busy {
-        return Err(Refusal(code::PROTOCOL_BREACH));
+        return Err(Refusal(ErrorCode::PROTOCOL_BREACH));
     }
     let request = UploadFile::decode(payload).map_err(invalid)?;
     let name = files::upload_name(&request.strings.name, &request.strings.kind);

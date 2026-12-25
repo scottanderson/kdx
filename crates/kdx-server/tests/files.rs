@@ -13,7 +13,7 @@ use kdx_proto::msg::admin::{Account, FolderAccess, FolderAccessItem, FolderAcces
 use kdx_proto::msg::file::{CreateFolder, FileInfo, MoveItems, SetFileInfo};
 use kdx_proto::msg::{FilePath, Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
-use kdx_proto::{AccountKey, Story};
+use kdx_proto::{AccountKey, ErrorCode, Story};
 use kdx_server::error::{StartError, StoreError};
 use kdx_server::files::FileStore;
 use kdx_server::folder_access::FolderAccessProvider;
@@ -22,13 +22,6 @@ use tokio::net::TcpListener;
 use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
-const ACCESS_DENIED: u32 = 0x1_0014;
-const INVALID_NAME: u32 = 0x1_001e;
-const EXISTS: u32 = 0x1_000d;
-const NOT_FOUND: u32 = 0x1_000c;
-const FOLDER_MISSING: u32 = 0x3_0068;
-const NAME_EXISTS: u32 = 0x3_0073;
-const BAD_NAME: u32 = 0x3_0076;
 
 /// A folder of its own under the system's temporary folder, deleted on drop.
 struct TempDir(PathBuf);
@@ -99,7 +92,7 @@ async fn login(addr: SocketAddr, name: &[u8], password: &[u8]) -> Client {
         .unwrap()
 }
 
-fn code(err: &anyhow::Error) -> u32 {
+fn code(err: &anyhow::Error) -> ErrorCode {
     err.downcast_ref::<ServerError>()
         .expect("a 1 Status error")
         .code
@@ -110,7 +103,7 @@ fn path(names: &[&str]) -> FilePath {
 }
 
 /// The names in the folder at `names`, or the error code.
-async fn names(client: &mut Client, names: &[&str]) -> Result<Vec<String>, u32> {
+async fn names(client: &mut Client, names: &[&str]) -> Result<Vec<String>, ErrorCode> {
     let list = client.file_list(&path(names)).await.map_err(|e| code(&e))?;
     Ok(list
         .iter()
@@ -118,7 +111,7 @@ async fn names(client: &mut Client, names: &[&str]) -> Result<Vec<String>, u32> 
         .collect())
 }
 
-async fn info(client: &mut Client, names: &[&str]) -> Result<FileInfo, u32> {
+async fn info(client: &mut Client, names: &[&str]) -> Result<FileInfo, ErrorCode> {
     let reply = client
         .request(
             MessageType::GET_FILE_FOLDER_INFO,
@@ -135,7 +128,7 @@ async fn create_folder(
     name: &str,
     access: &str,
     owner: &str,
-) -> Result<(), u32> {
+) -> Result<(), ErrorCode> {
     let request = CreateFolder {
         path: path(parent),
         name: name.into(),
@@ -155,7 +148,7 @@ async fn move_items(
     from: &[&str],
     to: &[&str],
     name: &str,
-) -> Result<(), u32> {
+) -> Result<(), ErrorCode> {
     let request = MoveItems {
         destination: path(to),
         source: path(from),
@@ -192,7 +185,7 @@ async fn no_path_leads_out_of_the_base_folder() {
         ] {
             assert_eq!(
                 names(&mut client, bad).await,
-                Err(FOLDER_MISSING),
+                Err(ErrorCode::FOLDER_MISSING),
                 "{bad:?}"
             );
         }
@@ -201,7 +194,7 @@ async fn no_path_leads_out_of_the_base_folder() {
         assert_eq!(escape.attributes, 0x24);
         assert_eq!(
             info(&mut client, &["escape", "secret.txt"]).await.err(),
-            Some(0x3_0066)
+            Some(ErrorCode::ITEM_MISSING)
         );
         let root = client.file_list(&path(&[])).await.unwrap();
         assert!(root
@@ -210,9 +203,9 @@ async fn no_path_leads_out_of_the_base_folder() {
             .all(|e| e.attributes == 0x24));
         let moved = move_items(&mut client, &["Uploads [UL]"], &["escape"], "x").await;
         let expected = if who == b"admin" {
-            FOLDER_MISSING
+            ErrorCode::FOLDER_MISSING
         } else {
-            ACCESS_DENIED
+            ErrorCode::ACCESS_DENIED
         };
         assert_eq!(moved, Err(expected), "{who:?}");
     }
@@ -257,14 +250,14 @@ async fn folder_access_hides_folders_and_their_contents() {
 
     assert_eq!(
         create_folder(&mut member, &[], "mine", "", "").await,
-        Err(ACCESS_DENIED)
+        Err(ErrorCode::ACCESS_DENIED)
     );
     create_folder(&mut member, &["Uploads [UL]"], "mine", "", "")
         .await
         .unwrap();
     assert_eq!(
         create_folder(&mut member, &["Uploads [UL]"], "box", "DB", "").await,
-        Err(ACCESS_DENIED)
+        Err(ErrorCode::ACCESS_DENIED)
     );
 }
 
@@ -292,20 +285,20 @@ async fn new_folder_names_are_checked() {
     let uploads = ["Uploads [UL]"];
     assert_eq!(
         create_folder(&mut boss, &uploads, "x.LNK", "", "").await,
-        Err(BAD_NAME)
+        Err(ErrorCode::BAD_NAME)
     );
     assert_eq!(
         create_folder(&mut boss, &uploads, "a [b]", "", "").await,
-        Err(BAD_NAME)
+        Err(ErrorCode::BAD_NAME)
     );
     assert_eq!(
         create_folder(&mut boss, &uploads, "a/b", "", "").await,
-        Err(BAD_NAME)
+        Err(ErrorCode::BAD_NAME)
     );
     let long = "n".repeat(0xfb);
     assert_eq!(
         create_folder(&mut boss, &uploads, &long, "DB", "").await,
-        Err(BAD_NAME)
+        Err(ErrorCode::BAD_NAME)
     );
     create_folder(&mut boss, &uploads, "a []", "", "")
         .await
@@ -315,7 +308,7 @@ async fn new_folder_names_are_checked() {
         .unwrap();
     assert_eq!(
         create_folder(&mut boss, &uploads, "lab", "", "").await,
-        Err(NAME_EXISTS)
+        Err(ErrorCode::NAME_EXISTS)
     );
     create_folder(&mut boss, &["Uploads [UL]", "from-path"], "", "", "")
         .await
@@ -325,7 +318,7 @@ async fn new_folder_names_are_checked() {
     assert_eq!(got, ["a []", "from-path", "lab"]);
 }
 
-async fn rename(client: &mut Client, names: &[&str], name: &str) -> Result<(), u32> {
+async fn rename(client: &mut Client, names: &[&str], name: &str) -> Result<(), ErrorCode> {
     let request = SetFileInfo {
         flags: SetFileInfo::RENAME,
         path: path(names),
@@ -361,9 +354,13 @@ async fn renames_keep_the_folder_access_tag() {
         .await
         .unwrap();
     let denied = rename(&mut member, &inside("inner [DB,member]"), "inner").await;
-    assert_eq!(denied, Err(ACCESS_DENIED));
+    assert_eq!(denied, Err(ErrorCode::ACCESS_DENIED));
     let other = rename(&mut member, &inside("inner [DB,member]"), "inner [DB,boss]").await;
-    assert_eq!(other, Err(ACCESS_DENIED), "the owner is part of the tag");
+    assert_eq!(
+        other,
+        Err(ErrorCode::ACCESS_DENIED),
+        "the owner is part of the tag"
+    );
     rename(&mut member, &inside("inner [DB,member]"), "new [DB,member]")
         .await
         .unwrap();
@@ -373,10 +370,13 @@ async fn renames_keep_the_folder_access_tag() {
 
     assert_eq!(
         rename(&mut member, &mine, "x [DB,member]").await,
-        Err(ACCESS_DENIED),
+        Err(ErrorCode::ACCESS_DENIED),
         "Uploads [UL] does not allow Rename"
     );
-    assert_eq!(rename(&mut member, &[], "x").await, Err(ACCESS_DENIED));
+    assert_eq!(
+        rename(&mut member, &[], "x").await,
+        Err(ErrorCode::ACCESS_DENIED)
+    );
     rename(&mut boss, &mine, "box2").await.unwrap();
     assert_eq!(
         names(&mut boss, &["Uploads [UL]"]).await,
@@ -403,7 +403,11 @@ async fn aliases_moves_and_the_trash() {
         .request(MessageType::CREATE_ALIAS, &alias.encode().unwrap())
         .await
         .unwrap_err();
-    assert_eq!(code(&again), NAME_EXISTS, "only one other name is tried");
+    assert_eq!(
+        code(&again),
+        ErrorCode::NAME_EXISTS,
+        "only one other name is tried"
+    );
     let mut got = names(&mut boss, &["Uploads [UL]"]).await.unwrap();
     got.sort();
     assert_eq!(got, ["a alias.txt", "a.txt"]);
@@ -420,7 +424,7 @@ async fn aliases_moves_and_the_trash() {
         .request(MessageType::CREATE_ALIAS, &alias.encode().unwrap())
         .await
         .unwrap_err();
-    assert_eq!(code(&err), ACCESS_DENIED);
+    assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
 
     create_folder(&mut boss, &["Uploads [UL]"], "box", "DB", "member")
         .await
@@ -433,11 +437,11 @@ async fn aliases_moves_and_the_trash() {
     assert!(uploads.join("sub/b.txt").exists());
     std::fs::write(uploads.join("box [DB,member]/b.txt"), b"new").unwrap();
     let exists = move_items(&mut member, &mine, &sub, "b.txt").await;
-    assert_eq!(exists, Err(NAME_EXISTS));
+    assert_eq!(exists, Err(ErrorCode::NAME_EXISTS));
     let out = move_items(&mut member, &sub, &mine, "b.txt").await;
     assert_eq!(
         out,
-        Err(ACCESS_DENIED),
+        Err(ErrorCode::ACCESS_DENIED),
         "Uploads [UL] does not allow Move Out"
     );
 
@@ -455,7 +459,7 @@ async fn aliases_moves_and_the_trash() {
                 .await
                 .unwrap_err()
         ),
-        ACCESS_DENIED
+        ErrorCode::ACCESS_DENIED
     );
     for _ in 0..2 {
         boss.request(MessageType::MOVE_TO_TRASH, &trash("a.txt"))
@@ -473,7 +477,7 @@ async fn aliases_moves_and_the_trash() {
     assert_eq!(std::fs::read_dir(dir.0.join("Trash")).unwrap().count(), 0);
 }
 
-async fn create(client: &mut Client, item: FolderAccess) -> Result<Vec<u8>, u32> {
+async fn create(client: &mut Client, item: FolderAccess) -> Result<Vec<u8>, ErrorCode> {
     client
         .request(MessageType::CREATE_FOLDER_ACCESS, &item.encode().unwrap())
         .await
@@ -493,12 +497,12 @@ async fn folder_access_items_can_be_made_changed_and_deleted() {
     };
     assert_eq!(
         create(&mut boss, item("two words", "")).await.err(),
-        Some(INVALID_NAME)
+        Some(ErrorCode::INVALID_NAME)
     );
     create(&mut boss, item("lab-item", "")).await.unwrap();
     assert_eq!(
         create(&mut boss, item("LAB-ITEM", "")).await.err(),
-        Some(EXISTS)
+        Some(ErrorCode::EXISTS)
     );
     let mut short = item("short", "").encode().unwrap();
     short.truncate(short.len() - 4);
@@ -506,7 +510,7 @@ async fn folder_access_items_can_be_made_changed_and_deleted() {
         .request(MessageType::CREATE_FOLDER_ACCESS, &short)
         .await
         .unwrap_err();
-    assert_eq!(code(&err), 0x1_000a);
+    assert_eq!(code(&err), ErrorCode::CORRUPT);
 
     // The server skips the string at 0xb0 to find the current name.
     let renamed = FolderAccess {
@@ -521,7 +525,7 @@ async fn folder_access_items_can_be_made_changed_and_deleted() {
         .request(MessageType::GET_FOLDER_ACCESS, &get("lab-item"))
         .await
         .unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
     let stored = boss
         .request(MessageType::GET_FOLDER_ACCESS, &get("lab-item2"))
         .await
@@ -557,14 +561,14 @@ async fn folder_access_items_can_be_made_changed_and_deleted() {
         .request(MessageType::DELETE_FOLDER_ACCESS, &get("lab-item2"))
         .await
         .unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 
     let mut member = login(addr, b"member", b"pw").await;
     let err = member
         .request(MessageType::GET_FOLDER_ACCESS_LIST, &[])
         .await
         .unwrap_err();
-    assert_eq!(code(&err), ACCESS_DENIED);
+    assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
     member
         .send(MessageType::GET_FOLDER_ACCESS_LIST, &1u32.to_be_bytes())
         .await

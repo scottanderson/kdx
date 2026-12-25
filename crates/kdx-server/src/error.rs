@@ -1,66 +1,12 @@
-//! Error codes of 1 Status, and the errors of providers and of a server that cannot start.
+//! The errors of providers and of a server that cannot start.
 
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::config::ConfigError;
+use kdx_proto::ErrorCode;
 
-/// Error codes that the server sends in 1 Status.
-pub mod code {
-    /// Unknown error.
-    pub const UNKNOWN: u32 = 0x1_0001;
-    /// Invalid value.
-    pub const INVALID_VALUE: u32 = 0x1_0002;
-    /// Protocol breach, such as a change that a private chat does not allow.
-    pub const PROTOCOL_BREACH: u32 = 0x1_0003;
-    /// Unsupported.
-    pub const UNSUPPORTED: u32 = 0x1_0005;
-    /// Corrupt data, such as a payload that is too short.
-    pub const CORRUPT: u32 = 0x1_000a;
-    /// Item does not exist.
-    pub const NOT_FOUND: u32 = 0x1_000c;
-    /// Item already exists.
-    pub const EXISTS: u32 = 0x1_000d;
-    /// Limit cannot be exceeded.
-    pub const LIMIT: u32 = 0x1_000e;
-    /// Access Denied: a missing privilege.
-    pub const ACCESS_DENIED: u32 = 0x1_0014;
-    /// Hardware busy.
-    pub const BUSY: u32 = 0x1_0016;
-    /// Unknown OS error.
-    pub const OS_ERROR: u32 = 0x1_001b;
-    /// Invalid name.
-    pub const INVALID_NAME: u32 = 0x1_001e;
-    /// Out of memory.
-    pub const NO_MEMORY: u32 = 0x2_0065;
-    /// File, folder, or item missing.
-    pub const ITEM_MISSING: u32 = 0x3_0066;
-    /// File missing.
-    pub const FILE_MISSING: u32 = 0x3_0067;
-    /// Folder missing.
-    pub const FOLDER_MISSING: u32 = 0x3_0068;
-    /// Expected a file.
-    pub const NOT_A_FILE: u32 = 0x3_006a;
-    /// Expected a folder.
-    pub const NOT_A_FOLDER: u32 = 0x3_006b;
-    /// Read-only volume.
-    pub const READ_ONLY: u32 = 0x3_006e;
-    /// Name already exists.
-    pub const NAME_EXISTS: u32 = 0x3_0073;
-    /// End of file.
-    pub const END_OF_FILE: u32 = 0x3_0074;
-    /// Invalid file name.
-    pub const BAD_NAME: u32 = 0x3_0076;
-    /// Incorrect login and/or password.
-    pub const BAD_LOGIN: u32 = 0x4_0070;
-    /// Data that the protocol does not allow, such as a fork of the wrong length.
-    pub const BAD_DATA: u32 = 0x4_0074;
-    /// A large download while the user has one running.
-    pub const DOWNLOAD_RUNNING: u32 = 0x64_0003;
-    /// The requester would grant a privilege that it does not have.
-    pub const PRIVILEGE_NOT_HELD: u32 = 0x64_0005;
-}
+use crate::config::ConfigError;
 
 /// Why a provider refused a change or could not read.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -101,12 +47,12 @@ impl StoreError {
     }
 
     /// The 1 Status error code for this error.
-    pub const fn code(&self) -> u32 {
+    pub const fn code(&self) -> ErrorCode {
         match self {
-            Self::NotFound => code::NOT_FOUND,
-            Self::Exists => code::EXISTS,
-            Self::Invalid(_) => code::INVALID_VALUE,
-            Self::Failed(_) => code::UNKNOWN,
+            Self::NotFound => ErrorCode::NOT_FOUND,
+            Self::Exists => ErrorCode::EXISTS,
+            Self::Invalid(_) => ErrorCode::INVALID_VALUE,
+            Self::Failed(_) => ErrorCode::UNKNOWN,
         }
     }
 }
@@ -140,7 +86,7 @@ impl fmt::Display for Causes<'_> {
 
 /// A request that the server refuses with 1 Status and this error code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Refusal(pub u32);
+pub(crate) struct Refusal(pub ErrorCode);
 
 impl From<StoreError> for Refusal {
     fn from(err: StoreError) -> Self {
@@ -153,13 +99,13 @@ impl From<StoreError> for Refusal {
 
 impl From<kdx_proto::msg::DecodeError> for Refusal {
     fn from(_: kdx_proto::msg::DecodeError) -> Self {
-        Self(code::CORRUPT)
+        Self(ErrorCode::CORRUPT)
     }
 }
 
 impl From<kdx_proto::msg::EncodeError> for Refusal {
     fn from(_: kdx_proto::msg::EncodeError) -> Self {
-        Self(code::INVALID_VALUE)
+        Self(ErrorCode::INVALID_VALUE)
     }
 }
 
@@ -173,7 +119,7 @@ mod tests {
         let err = StoreError::failed(io);
         assert_eq!(err.source().unwrap().to_string(), "disk full");
         assert_eq!(Causes(&err).to_string(), "storage failed: disk full");
-        assert_eq!(err.code(), code::UNKNOWN);
+        assert_eq!(err.code(), ErrorCode::UNKNOWN);
         assert_eq!(err, err.clone());
         assert_ne!(err, StoreError::failed("disk full"));
     }

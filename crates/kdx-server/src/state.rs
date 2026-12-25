@@ -11,7 +11,7 @@ use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::transfer::NotifySpeedLimit;
 use kdx_proto::msg::user::UserDeparted;
 use kdx_proto::msg::{Color, EncodeError, FilePath, Privilege, Privileges, UserRecord};
-use kdx_proto::{AccountKey, ChallengeTable, MessageType};
+use kdx_proto::{AccountKey, ChallengeTable, ErrorCode, MessageType};
 use tokio::sync::{broadcast, watch};
 
 use crate::closing::{self, Closer, Closing, GRACE};
@@ -887,7 +887,7 @@ impl SharedState {
             time: crate::time::now(),
             kind,
             user_id: user.user_id,
-            error_code: 0,
+            error_code: ErrorCode(0),
             ignored_14: [0; 0x2e],
             ignored_44: 0,
             class_index: user.class_index,

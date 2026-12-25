@@ -12,11 +12,11 @@ use futures_util::{FutureExt, SinkExt, StreamExt};
 use kdx_codec::Frame;
 use kdx_proto::msg::FilePath;
 use kdx_proto::session::{Header, Incoming, Request, Txids};
-use kdx_proto::MessageType;
+use kdx_proto::{ErrorCode, MessageType};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::Instant;
 
-use crate::error::{code, Refusal};
+use crate::error::Refusal;
 use crate::handlers::transfers::{self, Download, Upload};
 use crate::handlers::{self, Ctx, Reply};
 use crate::limits;
@@ -55,7 +55,7 @@ enum Stop {
     /// The connection or its parent closed.
     Closed,
     /// The client broke the protocol; the connection closes after this error.
-    Refused(u32),
+    Refused(ErrorCode),
     /// The connection failed.
     Failed(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -125,7 +125,7 @@ fn message(
         None | Some(Err(kdx_codec::Error::Truncated)) => Ok(None),
         Some(Err(err)) => Err(err.into()),
         Some(Ok(Frame::Message(header, payload))) => Ok(Some((header, payload))),
-        Some(Ok(_)) => Err(Stop::Refused(code::BAD_DATA)),
+        Some(Ok(_)) => Err(Stop::Refused(ErrorCode::BAD_DATA)),
     }
 }
 
@@ -467,7 +467,7 @@ where
         written?;
         tokio::task::spawn_blocking(move || partial.finish(&place))
             .await
-            .map_err(|_| Stop::Refused(code::OS_ERROR))?
+            .map_err(|_| Stop::Refused(ErrorCode::OS_ERROR))?
             .map_err(|refusal| Stop::Refused(refusal.0))?;
         Ok(())
     }
@@ -509,11 +509,11 @@ where
                         self.answer(request, &payload, true).await?;
                     }
                 }
-                Some(Ok(Frame::Data(_))) => return Err(Stop::Refused(code::BAD_DATA)),
+                Some(Ok(Frame::Data(_))) => return Err(Stop::Refused(ErrorCode::BAD_DATA)),
             }
         };
         if header.kind != MessageType::UPLOAD_FILE_DATA || header.len != len {
-            return Err(Stop::Refused(code::BAD_DATA));
+            return Err(Stop::Refused(ErrorCode::BAD_DATA));
         }
         let mut left = len;
         while left > 0 {
@@ -533,7 +533,7 @@ where
                 }
                 None | Some(Err(kdx_codec::Error::Truncated)) => return Err(Stop::Closed),
                 Some(Err(err)) => return Err(err.into()),
-                Some(Ok(_)) => return Err(Stop::Refused(code::BAD_DATA)),
+                Some(Ok(_)) => return Err(Stop::Refused(ErrorCode::BAD_DATA)),
             }
         }
         Ok(())
@@ -624,7 +624,7 @@ mod tests {
         assert_eq!(kind, MessageType::UPLOAD_FILE_REPLY);
         first.send_data(0x1800, &[b'x'; 0x1200]).await;
         let (_, refused) = second.request(MessageType::UPLOAD_FILE, &upload).await;
-        let expected = handlers::error(code::NAME_EXISTS, MessageType::UPLOAD_FILE);
+        let expected = handlers::error(ErrorCode::NAME_EXISTS, MessageType::UPLOAD_FILE);
         assert_eq!(refused, expected);
 
         drop(first.framed);
