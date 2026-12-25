@@ -14,6 +14,7 @@ use kdx_proto::{AccountKey, ChallengeTable, MessageType};
 use tokio::sync::{broadcast, watch};
 
 use crate::config::{ConfigError, ServerConfig};
+use crate::error::StartError;
 use crate::event::ServerEvent;
 use crate::history::History;
 use crate::limits::{self, ConnectionFlood, Rejection};
@@ -292,14 +293,20 @@ impl std::fmt::Debug for SharedState {
 }
 
 impl SharedState {
-    pub(crate) fn new(config: ServerConfig, providers: Providers, table: ChallengeTable) -> Self {
+    pub(crate) fn new(
+        config: ServerConfig,
+        providers: Providers,
+        table: ChallengeTable,
+    ) -> Result<Self, StartError> {
+        let config = providers.settings.load(config)?;
+        config.check()?;
         let started = SystemTime::now();
-        let newsgroups = providers.news.groups();
+        let newsgroups = providers.news.groups()?;
         let mut folder_access = providers.folder_access.items();
         folder_access.sort_by(|a, b| crate::folder_access::order(&a.name, &b.name));
         let rooms = providers
             .chats
-            .chats()
+            .chats()?
             .into_iter()
             .map(|record| Room {
                 time: if record.chat_id == PUBLIC_CHAT {
@@ -334,7 +341,7 @@ impl SharedState {
             ..User::new(0, SocketAddr::from(([0, 0, 0, 0], 0)))
         };
         state.record_about(&server, MessageType::HISTORY_SERVER_STARTED, &[]);
-        state
+        Ok(state)
     }
 
     /// The current settings.

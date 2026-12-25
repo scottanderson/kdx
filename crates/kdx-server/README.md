@@ -32,8 +32,9 @@ can replace one at a time:
 - `NewsProvider` keeps the newsgroups and their messages, and takes the
   messages that the archive removes. `InMemoryNewsProvider` keeps them in
   memory.
-- `SettingsProvider` keeps the settings when an administrator changes them or
-  bans a user. `InMemorySettingsProvider` keeps them in memory.
+- `SettingsProvider` keeps the settings when an administrator changes them or a
+  user is banned, and gives them back to `Server::new`, which puts them over the
+  `ServerConfig` it got. `InMemorySettingsProvider` keeps them in memory.
 - `FolderAccessProvider` keeps the folder access items.
   `InMemoryFolderAccessProvider` keeps them in memory.
 - `FileStore` serves the files under a folder of base folders, and keeps a
@@ -43,7 +44,10 @@ can replace one at a time:
   original's values.
 
 The storage traits are async: each `impl` of one takes the
-`#[kdx_server::async_trait]` attribute.
+`#[kdx_server::async_trait]` attribute. `Server::new` reads the
+settings, chats, and newsgroups, and returns an error if a provider can't read
+them, so a server never starts with nothing and then saves that over the stored
+records.
 
 `Providers::kdx` puts these together, in memory, with the accounts, classes,
 chats, newsgroups, and folder access items of a new KDX Server.
@@ -56,15 +60,16 @@ An application, such as a GUI, watches and controls a running server through
 use kdx_proto::ChallengeTable;
 use kdx_server::{Providers, Server, ServerConfig};
 
-async fn run(table: ChallengeTable) -> std::io::Result<()> {
-    let server = Server::new(ServerConfig::default(), Providers::kdx(b"secret"), table);
+async fn run(table: ChallengeTable) -> Result<(), Box<dyn std::error::Error>> {
+    let server = Server::new(ServerConfig::default(), Providers::kdx(b"secret"), table)?;
     let mut events = server.state().subscribe();
     tokio::spawn(async move {
         while let Ok(event) = events.recv().await {
             println!("{event:?}");
         }
     });
-    server.run("0.0.0.0:10700").await
+    server.run("0.0.0.0:10700").await?;
+    Ok(())
 }
 ```
 

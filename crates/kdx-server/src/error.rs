@@ -1,7 +1,9 @@
-//! Error codes of 1 Status, and the errors of providers.
+//! Error codes of 1 Status, and the errors of providers and of a server that cannot start.
 
 use std::error::Error;
 use std::sync::Arc;
+
+use crate::config::ConfigError;
 
 /// Error codes that the server sends in 1 Status.
 pub mod code {
@@ -49,7 +51,7 @@ pub mod code {
     pub const PRIVILEGE_NOT_HELD: u32 = 0x64_0005;
 }
 
-/// Why a provider refused a change.
+/// Why a provider refused a change or could not read.
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum StoreError {
@@ -96,6 +98,18 @@ impl StoreError {
             Self::Failed(_) => code::UNKNOWN,
         }
     }
+}
+
+/// Why [`Server::new`](crate::Server::new) failed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum StartError {
+    /// The settings are not valid.
+    #[error("the settings are not valid")]
+    Config(#[from] ConfigError),
+    /// A provider could not read what it keeps.
+    #[error("cannot read the stored records")]
+    Store(#[from] StoreError),
 }
 
 /// A request that the server refuses with 1 Status and this error code.

@@ -58,7 +58,7 @@ async fn base(ctx: &Ctx<'_>, store: &FileStore, user: &User) -> Result<Base, Ref
         .providers()
         .accounts
         .class(user.class_index)
-        .await
+        .await?
         .map(|c| c.name)
         .unwrap_or_default();
     store.base(user, &class)
