@@ -379,9 +379,9 @@ impl SharedState {
         Some(entry.user.clone())
     }
 
-    /// Sends a notification to one user.
+    /// Sends a notification to one user; one who has not logged in loses it.
     pub(crate) fn send_to(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
-        if let Some(entry) = self.lock().entry(user_id) {
+        if let Some(entry) = self.lock().entry(user_id).filter(|e| e.user.logged_in) {
             let _ = entry.tx.send(Outgoing::Message(kind, payload.into()));
         }
     }
@@ -442,6 +442,21 @@ mod tests {
             });
         }
         inner
+    }
+
+    #[test]
+    fn a_message_before_the_login_is_lost() {
+        let table = ChallengeTable::default();
+        let state = SharedState::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
+        let (user_id, mut rx) = state.connect(SocketAddr::from(([127, 0, 0, 1], 1)));
+        state.send_to(user_id, MessageType::PING, Vec::new());
+        assert!(rx.try_recv().is_err());
+        state.log_in(state.user(user_id).unwrap());
+        state.send_to(user_id, MessageType::PING, Vec::new());
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Outgoing::Message(MessageType::PING, _))
+        ));
     }
 
     #[test]
