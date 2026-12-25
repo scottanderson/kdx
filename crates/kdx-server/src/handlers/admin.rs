@@ -302,11 +302,12 @@ pub(super) fn join_history(ctx: &Ctx<'_>) -> Handled {
         records: inner.history.records(),
         ..HistoryList::default()
     };
-    drop(inner);
-    Ok(Reply::Message(
+    inner.reply(
+        ctx.user_id,
         MessageType::SERVER_HISTORY_JOIN_REPLY,
         list.encode()?,
-    ))
+    );
+    Ok(Reply::Queued)
 }
 
 /// 182 Server History Leave.
@@ -329,7 +330,30 @@ mod tests {
 
     use super::*;
     use crate::closing::GRACE;
+    use crate::state::Outgoing;
     use crate::testing::{self, TestClient};
+
+    #[test]
+    fn the_history_reaches_a_new_member_before_a_later_record() {
+        let server = testing::server();
+        let state = server.state();
+        let address = "192.0.2.1:5".parse().unwrap();
+        let (user_id, mut rx, _) = state.connect(address);
+        state.log_in(state.user(user_id).unwrap());
+        join_history(&Ctx::new(state, user_id, address)).unwrap();
+        state.record(user_id, MessageType::GET_USER_INFO, &[]);
+        let mut kinds = Vec::new();
+        while let Ok(Outgoing::Message(kind, _) | Outgoing::Reply(kind, _)) = rx.try_recv() {
+            kinds.push(kind);
+        }
+        assert_eq!(
+            kinds,
+            [
+                MessageType::SERVER_HISTORY_JOIN_REPLY,
+                MessageType::SERVER_HISTORY_ADDED
+            ]
+        );
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_silent_disconnect_does_not_wait_for_a_client_that_does_not_read() {
