@@ -10,7 +10,7 @@ use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
 use tokio::sync::{broadcast, mpsc, watch};
 
-use crate::config::ServerConfig;
+use crate::config::{ConfigError, ServerConfig};
 use crate::event::ServerEvent;
 use crate::providers::Providers;
 
@@ -202,8 +202,13 @@ impl SharedState {
     }
 
     /// Replaces the settings; new logins see them at once.
-    pub fn set_config(&self, config: ServerConfig) {
+    ///
+    /// Refuses settings whose name, description, or address is longer than
+    /// its limit, so that every login still gets 105 Server Info.
+    pub fn set_config(&self, config: ServerConfig) -> Result<(), ConfigError> {
+        config.check()?;
         *self.config.write().unwrap_or_else(|e| e.into_inner()) = config;
+        Ok(())
     }
 
     /// The providers.

@@ -10,7 +10,7 @@ use kdx_proto::msg::user::{MiniUserIcon, UserDeparted};
 use kdx_proto::msg::{Privilege, ServerInfo, UserRecord};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, Story};
-use kdx_server::{Providers, Server, ServerConfig, ServerEvent};
+use kdx_server::{ConfigError, Providers, Server, ServerConfig, ServerEvent};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
@@ -321,17 +321,50 @@ async fn message_112_sends_the_greeting_or_why_there_is_none() {
             .text
     };
     assert_eq!(greeting(&mut boss).await, b"(No greeting.)");
-    server.state().set_config(ServerConfig {
-        greeting: b"hi".to_vec(),
-        greeting_enabled: false,
-        ..ServerConfig::default()
-    });
+    server
+        .state()
+        .set_config(ServerConfig {
+            greeting: b"hi".to_vec(),
+            greeting_enabled: false,
+            ..ServerConfig::default()
+        })
+        .unwrap();
     assert_eq!(greeting(&mut boss).await, b"(Greeting disabled.)");
-    server.state().set_config(ServerConfig {
-        greeting: b"hi".to_vec(),
-        ..ServerConfig::default()
-    });
+    server
+        .state()
+        .set_config(ServerConfig {
+            greeting: b"hi".to_vec(),
+            ..ServerConfig::default()
+        })
+        .unwrap();
     assert_eq!(greeting(&mut boss).await, b"hi");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_that_105_cannot_carry_are_refused() {
+    let (server, addr) = start().await;
+    let long_name = ServerConfig {
+        name: vec![b'n'; 0x40],
+        ..ServerConfig::default()
+    };
+    assert_eq!(
+        server.state().set_config(long_name),
+        Err(ConfigError::TooLong {
+            field: "name",
+            max: 0x3f
+        })
+    );
+    assert_eq!(server.state().config(), ServerConfig::default());
+    let longest = ServerConfig {
+        name: vec![b'n'; 0x3f],
+        description: vec![b'd'; 0xff],
+        address: vec![b'a'; 0xff],
+        ..ServerConfig::default()
+    };
+    server.state().set_config(longest.clone()).unwrap();
+    let boss = admin(addr).await;
+    assert_eq!(boss.info.name, longest.name);
+    assert_eq!(boss.info.address, longest.address);
 }
 
 #[tokio::test(flavor = "multi_thread")]
