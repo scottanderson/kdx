@@ -10,6 +10,7 @@ macro_rules! privileges {
         /// One privilege, numbered by its bit in [`Privileges`].
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         #[repr(u8)]
+        #[non_exhaustive]
         pub enum Privilege {
             $($(#[$doc])* $name = $bit,)*
         }

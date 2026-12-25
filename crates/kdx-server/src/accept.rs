@@ -54,6 +54,7 @@ pub struct Accepted<S> {
 
 /// Why a handshake failed.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum AcceptError {
     /// The stream or the codec failed.
     #[error(transparent)]

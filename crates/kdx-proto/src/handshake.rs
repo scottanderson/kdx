@@ -39,6 +39,7 @@ pub const NONCE_LEN: usize = 12;
 
 /// Errors from decoding or checking handshake messages.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HandshakeError {
     /// More bytes are needed before the message can be decoded.
     #[error("need {0} bytes")]
@@ -190,6 +191,7 @@ impl Hello {
 
 /// Result code at the end of a [`Proof`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Status {
     /// The sender accepted our hello.
     Ok,

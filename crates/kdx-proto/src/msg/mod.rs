@@ -33,6 +33,7 @@ pub use user_info::{UserInfo, UserTransfer};
 
 /// Errors from decoding a payload.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum DecodeError {
     /// The payload ends before a field or string it declares.
     #[error("payload too short: need {need} bytes, have {have}")]
@@ -49,6 +50,7 @@ pub enum DecodeError {
 
 /// Errors from encoding a payload.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum EncodeError {
     /// A string or list is longer than its length field can hold.
     #[error("{0} too long")]

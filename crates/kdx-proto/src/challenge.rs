@@ -91,6 +91,7 @@ impl std::fmt::Display for Story {
 
 /// Errors from loading a story.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ChallengeError {
     /// The input does not contain the story's starting bytes.
     #[error("no {0} found")]

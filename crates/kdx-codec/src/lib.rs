@@ -33,6 +33,7 @@ use kdx_proto::session::SessionError;
 
 /// Errors from the codecs.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// The underlying I/O failed.
     #[error(transparent)]

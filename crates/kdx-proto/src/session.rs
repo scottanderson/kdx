@@ -21,6 +21,7 @@ pub const CLIENT_MAX_PAYLOAD_LEN: u32 = 0x10_0000;
 
 /// Errors from sealing or opening a message.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SessionError {
     /// The header's transaction ID is zero.
     #[error("zero transaction id")]
