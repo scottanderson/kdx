@@ -7,6 +7,7 @@
 //! `decode` reads a whole payload and gives the value. Where the type also occurs
 //! inside other data, `decode_prefix` reads it from the start of the bytes and
 //! also gives its length. `decode_list` reads a payload that is a list.
+//! [`Payload`] gives the message type of each payload that has only one.
 //!
 //! Set the fields you need and fill the rest from the default:
 //!
@@ -36,6 +37,7 @@ pub mod file;
 pub mod gconsole;
 pub mod news;
 pub mod path;
+mod payload;
 pub mod private_message;
 pub mod privileges;
 pub mod server_info;
@@ -48,6 +50,7 @@ pub mod view_display;
 
 pub use color::Color;
 pub use path::FilePath;
+pub use payload::Payload;
 pub use private_message::PrivateMessage;
 pub use privileges::{Privilege, Privileges};
 pub use server_info::ServerInfo;
