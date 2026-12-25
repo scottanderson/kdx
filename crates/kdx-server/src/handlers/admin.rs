@@ -214,7 +214,7 @@ pub(super) fn get_settings(ctx: &Ctx<'_>) -> Handled {
         c.address_rules
             .retain(|r| r.expires == 0 || r.expires >= now);
     });
-    let blob = config.settings().encode()?;
+    let blob = config.to_settings().encode()?;
     ctx.record(MessageType::GET_SERVER_SETTINGS, &[]);
     Ok(Reply::Message(MessageType::SERVER_SETTINGS_INFO, blob))
 }

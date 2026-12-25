@@ -8,7 +8,9 @@ use kdx_proto::msg::chat::{
     ChatListEntry, ChatRecord, ChatText, ChatTopicChanged, ChatWindowInfo, JoinChat, SetChatTopic,
     PUBLIC_CHAT,
 };
-use kdx_proto::msg::file::{FileInfo, FileListEntry, ATTR_FOLDER};
+use kdx_proto::msg::file::{
+    code_for_kind, kind_for_code, FileInfo, FileListEntry, ATTR_FOLDER, ATTR_HAS_ITEM,
+};
 use kdx_proto::msg::news::NewsgroupInfo;
 use kdx_proto::msg::server_info::{ServerGreeting, ServerSettings};
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, UploadFile, UploadReply};
@@ -108,8 +110,13 @@ fn files() {
                 assert_eq!(second.name, b"Uploads [UL]");
                 assert!(list
                     .iter()
-                    .all(|e| e.attributes == ATTR_FOLDER && e.is_folder()));
+                    .all(|e| e.attributes == ATTR_FOLDER | ATTR_HAS_ITEM && e.is_folder()));
                 assert_eq!((first.access_item, second.access_item), (0x2c, 0x2b));
+                assert_eq!(kind_for_code(first.kind_code), Some(&b"folder/dropbox"[..]));
+                assert_eq!(
+                    kind_for_code(second.kind_code),
+                    Some(&b"folder/uploads"[..])
+                );
                 // The server leaves the padding after the first name uninitialized.
                 assert_eq!(first.padding.len(), 2);
                 assert_ne!(first.padding, [0, 0]);
@@ -130,6 +137,8 @@ fn files() {
     let info = FileInfo::decode(wire).unwrap();
     assert_eq!(info.name, b"Uploads [UL]");
     assert_eq!(info.kind, b"folder");
+    assert_eq!(code_for_kind(&info.kind), Some(3));
+    assert_eq!(code_for_kind(b"exttype/bin"), None);
     assert_eq!(info.encode().unwrap(), wire);
 }
 

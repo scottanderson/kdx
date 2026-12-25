@@ -10,6 +10,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use kdx_proto::msg::file::{
+    ATTR_ALIAS, ATTR_ALIAS_FOLDER, ATTR_DEVICE, ATTR_FILE, ATTR_FOLDER, ATTR_UNATTACHED,
+};
 use kdx_proto::msg::Privilege;
 
 use crate::error::{code, Refusal};
@@ -30,19 +33,6 @@ const PARTIAL_EXTENSION: &str = ".prt";
 
 /// The most items with one name that the trash holds: the name, then the name with 2 to 30.
 const MAX_TRASH_COPIES: u32 = 30;
-
-/// Attributes of a file.
-pub(crate) const ATTR_FILE: u32 = 1;
-/// Attributes of a folder.
-pub(crate) const ATTR_FOLDER: u32 = 2;
-/// Attributes of an alias to a file.
-const ATTR_ALIAS: u32 = 4;
-/// Attributes of a device.
-const ATTR_DEVICE: u32 = 0x10;
-/// Added to [`ATTR_ALIAS`] when the original is missing.
-const ATTR_UNATTACHED: u32 = 0x20;
-/// Added to [`ATTR_ALIAS`] when the original is a folder.
-const ATTR_ALIAS_FOLDER: u32 = 0x40;
 
 /// The folders that hold the base folders and the trash.
 #[derive(Debug, Clone)]
@@ -392,11 +382,6 @@ pub(crate) fn kind(name: &[u8], attributes: u32) -> Vec<u8> {
     }
 }
 
-/// The code of a well-known kind, which a 401 File List entry sends in place of the text; 0 for others.
-pub(crate) fn kind_code(kind: &[u8]) -> u8 {
-    KIND_CODES.iter().find(|k| k.0 == kind).map_or(0, |k| k.1)
-}
-
 /// The name that an upload sent as `name` with kind `kind` gets.
 ///
 /// `/` and NUL become `-`, and so do the names `.` and `..`. A `.lnk`
@@ -553,49 +538,6 @@ const KIND_EXTENSIONS: &[(&[u8], &[u8])] = &[
     (b"video/quicktime", b"mov"),
     (b"video/standard", b"dat"),
     (b"volume", b"dat"),
-];
-
-/// The codes of the well-known kinds.
-const KIND_CODES: &[(&[u8], u8)] = &[
-    (b"data", 0x01),
-    (b"data/truncated", 0x02),
-    (b"folder", 0x03),
-    (b"folder/dropbox", 0x04),
-    (b"folder/uploads", 0x05),
-    (b"alias", 0x06),
-    (b"alias/unattached", 0x07),
-    (b"alias/folder", 0x08),
-    (b"text/plain", 0x10),
-    (b"text/source", 0x11),
-    (b"text/html", 0x12),
-    (b"executable/program", 0x14),
-    (b"executable/library", 0x15),
-    (b"image/jpeg", 0x1f),
-    (b"image/tiff", 0x20),
-    (b"image/gif", 0x21),
-    (b"image/bmp", 0x22),
-    (b"image/png", 0x23),
-    (b"image/photoshop", 0x24),
-    (b"audio/wav", 0x29),
-    (b"audio/aiff", 0x2a),
-    (b"audio/mpeg", 0x2c),
-    (b"audio/mpeg4", 0x2d),
-    (b"video/mpeg", 0x33),
-    (b"video/quicktime", 0x34),
-    (b"video/avi", 0x35),
-    (b"video/mpeg4", 0x36),
-    (b"archive/zip", 0x3d),
-    (b"archive/gzip", 0x3e),
-    (b"archive/tar", 0x3f),
-    (b"archive/stuffit", 0x40),
-    (b"archive/rar", 0x42),
-    (b"font/standard", 0x46),
-    (b"font/ttf", 0x47),
-    (b"app/pdf", 0x4b),
-    (b"app/msword", 0x4d),
-    (b"app/msexcel", 0x4e),
-    (b"app/mspowerpoint", 0x4f),
-    (b"system/appearance", 0x64),
 ];
 
 /// Whether `name` can name an item: 1 to 0xff bytes, not `.` or `..`, with no `/` or NUL.
@@ -755,13 +697,6 @@ mod tests {
         );
         assert_eq!(kind(b"x", ATTR_ALIAS | ATTR_ALIAS_FOLDER), b"alias/folder");
         assert_eq!(kind(b"Uploads [UL]", ATTR_FOLDER), b"folder");
-    }
-
-    #[test]
-    fn well_known_kinds_have_codes() {
-        assert_eq!(kind_code(b"text/plain"), 0x10);
-        assert_eq!(kind_code(b"folder"), 3);
-        assert_eq!(kind_code(b"exttype/bin"), 0);
     }
 
     #[test]

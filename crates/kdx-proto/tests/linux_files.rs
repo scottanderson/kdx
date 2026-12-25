@@ -1,6 +1,6 @@
 //! Checks against `captures/linux-files.pcapng`: Client 1.620 for Linux as `admin`.
 
-use kdx_proto::msg::admin::{FolderAccess, FolderAccessName, GetFolderAccessList};
+use kdx_proto::msg::admin::{FolderAccess, FolderAccessName, FolderRight, GetFolderAccessList};
 use kdx_proto::msg::file::{CreateFolder, MoveItems, MoveToTrash, SetFileInfo};
 use kdx_proto::msg::{FilePath, Status};
 use kdx_proto::session::{Header, MessageType};
@@ -196,6 +196,17 @@ fn folder_access() {
         (FolderAccess::OWNER_IN_NAME, 0x2c, 0xfffe_0000)
     );
     assert!(dropbox.class_rules[1..].iter().all(|&r| r == 0x9d40_0000));
+    let drop_box = [
+        FolderRight::SeeFolder,
+        FolderRight::CreateFiles,
+        FolderRight::CreateFolders,
+        FolderRight::MoveIn,
+        FolderRight::AliasIn,
+        FolderRight::DuplicateIn,
+    ];
+    let rule = drop_box.iter().fold(0, |rule, right| rule | right.mask());
+    assert_eq!(rule, dropbox.class_rules[1], "the drop box of the docs");
+    assert!(!FolderRight::SeeContent.in_rule(rule));
     assert_eq!(dropbox.owner_rule, 0xfffe_0000);
     assert_eq!(default.name, b"[Default]");
     assert_eq!(

@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use kdx_proto::msg::admin::FolderRight;
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, FileStrings, UploadFile, UploadReply};
 use kdx_proto::msg::{FilePath, Privilege};
 use kdx_proto::MessageType;
@@ -13,7 +14,6 @@ use super::files::{base, blocking, check, parent, requester, store};
 use super::{invalid, Ctx};
 use crate::error::{code, Refusal};
 use crate::files;
-use crate::folder_access::Access;
 use crate::state::User;
 
 /// The bit of a request's options that asks for a plain transfer.
@@ -98,7 +98,7 @@ pub(crate) async fn download(
         return Err(Refusal(code::PROTOCOL_BREACH));
     }
     let request = DownloadFile::decode(payload).map_err(invalid)?;
-    check(ctx, &user, parent(&request.path.0), Access::Read)?;
+    check(ctx, &user, parent(&request.path.0), FolderRight::Read)?;
     check_plain(&user, request.options)?;
     let store = store(ctx)?;
     let base = base(ctx, &store, &user).await?;
@@ -157,7 +157,7 @@ pub(crate) async fn upload(ctx: &Ctx<'_>, payload: &[u8], busy: bool) -> Result<
     }
     let request = UploadFile::decode(payload).map_err(invalid)?;
     let name = files::upload_name(&request.strings.name, &request.strings.second);
-    check(ctx, &user, &request.folder.0, Access::CreateFiles)?;
+    check(ctx, &user, &request.folder.0, FolderRight::CreateFiles)?;
     check_plain(&user, request.options)?;
     let store = store(ctx)?;
     let base = base(ctx, &store, &user).await?;

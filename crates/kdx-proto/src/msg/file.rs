@@ -3,10 +3,73 @@
 use super::{DecodeError, EncodeError, FilePath};
 use crate::wire::{len_u16, len_u32, len_u8, widen, Reader, Writer};
 
-/// The attributes value of a file.
+/// In `attributes`, a file.
 pub const ATTR_FILE: u32 = 1;
-/// The attributes value of a folder.
-pub const ATTR_FOLDER: u32 = 0x0100_0002;
+/// In `attributes`, a folder.
+pub const ATTR_FOLDER: u32 = 2;
+/// In `attributes`, an alias.
+pub const ATTR_ALIAS: u32 = 4;
+/// In `attributes`, a device.
+pub const ATTR_DEVICE: u32 = 0x10;
+/// In `attributes`, with [`ATTR_ALIAS`]: the original is missing.
+pub const ATTR_UNATTACHED: u32 = 0x20;
+/// In `attributes`, with [`ATTR_ALIAS`]: the original is a folder.
+pub const ATTR_ALIAS_FOLDER: u32 = 0x40;
+/// In `attributes` of a 401 File List entry: the folder's tag names a folder access item.
+pub const ATTR_HAS_ITEM: u32 = 0x0100_0000;
+
+/// The well-known kinds and their codes, as in `kind_code` of 401 File List.
+const KIND_CODES: &[(&[u8], u8)] = &[
+    (b"data", 0x01),
+    (b"data/truncated", 0x02),
+    (b"folder", 0x03),
+    (b"folder/dropbox", 0x04),
+    (b"folder/uploads", 0x05),
+    (b"alias", 0x06),
+    (b"alias/unattached", 0x07),
+    (b"alias/folder", 0x08),
+    (b"text/plain", 0x10),
+    (b"text/source", 0x11),
+    (b"text/html", 0x12),
+    (b"executable/program", 0x14),
+    (b"executable/library", 0x15),
+    (b"image/jpeg", 0x1f),
+    (b"image/tiff", 0x20),
+    (b"image/gif", 0x21),
+    (b"image/bmp", 0x22),
+    (b"image/png", 0x23),
+    (b"image/photoshop", 0x24),
+    (b"audio/wav", 0x29),
+    (b"audio/aiff", 0x2a),
+    (b"audio/mpeg", 0x2c),
+    (b"audio/mpeg4", 0x2d),
+    (b"video/mpeg", 0x33),
+    (b"video/quicktime", 0x34),
+    (b"video/avi", 0x35),
+    (b"video/mpeg4", 0x36),
+    (b"archive/zip", 0x3d),
+    (b"archive/gzip", 0x3e),
+    (b"archive/tar", 0x3f),
+    (b"archive/stuffit", 0x40),
+    (b"archive/rar", 0x42),
+    (b"font/standard", 0x46),
+    (b"font/ttf", 0x47),
+    (b"app/pdf", 0x4b),
+    (b"app/msword", 0x4d),
+    (b"app/msexcel", 0x4e),
+    (b"app/mspowerpoint", 0x4f),
+    (b"system/appearance", 0x64),
+];
+
+/// The kind that `code` stands for in a 401 File List entry, such as `text/plain` for 0x10.
+pub fn kind_for_code(code: u8) -> Option<&'static [u8]> {
+    KIND_CODES.iter().find(|k| k.1 == code).map(|k| k.0)
+}
+
+/// The code of a well-known kind, which a 401 File List entry sends in place of the text.
+pub fn code_for_kind(kind: &[u8]) -> Option<u8> {
+    KIND_CODES.iter().find(|k| k.0 == kind).map(|k| k.1)
+}
 
 /// The payload of 414 Download File (D) and 417 Upload File (D): the bytes of one fork, unframed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,7 +97,7 @@ pub struct FileListEntry {
     pub modified: u64,
     /// Bytes 0x18 to 0x1f; meaning unknown.
     pub ignored_18: [u8; 8],
-    /// [`ATTR_FILE`] or [`ATTR_FOLDER`].
+    /// [`ATTR_FILE`], [`ATTR_FOLDER`], or another of the `ATTR_` bits.
     pub attributes: u32,
     /// Bytes 0x24 to 0x2d; meaning unknown.
     pub ignored_24: [u8; 10],
@@ -60,9 +123,9 @@ impl FileListEntry {
     /// Size of the fixed part before the name.
     pub const HEADER_LEN: usize = 0x38;
 
-    /// Whether the entry is a folder.
+    /// Whether the entry is a folder: it has [`ATTR_FOLDER`].
     pub const fn is_folder(&self) -> bool {
-        self.attributes & 2 != 0
+        self.attributes & ATTR_FOLDER != 0
     }
 
     /// Decodes the payload of 401 File List; an empty payload is an empty folder.
@@ -834,7 +897,7 @@ pub struct FileSearchEntry {
     pub modified: u64,
     /// Bytes 0x1c to 0x1f; meaning unknown.
     pub ignored_1c: [u8; 4],
-    /// [`ATTR_FILE`] or [`ATTR_FOLDER`].
+    /// [`ATTR_FILE`], [`ATTR_FOLDER`], or another of the `ATTR_` bits.
     pub attributes: u32,
     /// Bytes 0x24 to 0x2d; meaning unknown.
     pub ignored_24: [u8; 10],

@@ -52,6 +52,7 @@ with no such `.` is `data`, so `page.html` is `data`.
 
 Many kinds have a 1-byte code, such as 0x10 for `text/plain`, 3 for `folder`,
 and 1 for `data`. The code goes in byte 0x34 of a [401 File List](#m401) entry.
+`kdx_proto::msg::file::kind_for_code` and `code_for_kind` hold the whole table.
 
 Each of the 54 kinds that the server knows also has one extension, which [415
 Upload File](#m415) gives to a name that has none. Most are the extension that
