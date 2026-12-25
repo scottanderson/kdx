@@ -104,7 +104,23 @@ fn write_records(path: &Path, records: &[Record]) -> std::io::Result<()> {
     file.write_all(&data)?;
     file.sync_all()?;
     drop(file);
-    std::fs::rename(&temp, path)
+    std::fs::rename(&temp, path)?;
+    // The new file is in place even if this fails, so that is no reason to fail.
+    let _ = sync_folder_of(path);
+    Ok(())
+}
+
+/// Puts the names in the folder of `path` on disk, so that a rename there survives a power loss.
+#[cfg(unix)]
+fn sync_folder_of(path: &Path) -> std::io::Result<()> {
+    path.parent()
+        .map_or(Ok(()), |dir| std::fs::File::open(dir)?.sync_all())
+}
+
+/// Windows can't open a folder as a file to sync it.
+#[cfg(not(unix))]
+const fn sync_folder_of(_: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 #[cfg(unix)]
