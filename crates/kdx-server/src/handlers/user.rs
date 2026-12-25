@@ -138,7 +138,7 @@ fn server_info(ctx: &Ctx<'_>, user: &User) -> ServerInfo {
     let config = ctx.state.config();
     ServerInfo {
         session_key: user.session_key.0,
-        file_transfer_port: config.file_transfer_port,
+        file_transfer_port: u32::from(config.file_transfer_port),
         user_id: user.user_id,
         version: ctx.state.providers().policy.version(),
         can_modify_settings: u16::from(user.can(Privilege::ModifyServerSettings)),
