@@ -1,7 +1,8 @@
 //! Checks against `captures/first-connect.pcapng`: Client 1.600 logs in as `admin` to Server 1.620.
 
 use kdx_proto::handshake::{
-    compute_auth, Hello, Proof, Status, CLIENT_SUB_VERSION, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX,
+    compute_auth, Hello, Proof, ProofStatus, CLIENT_SUB_VERSION, SERVER_SUB_VERSION,
+    SUB_PROTOCOL_KDX,
 };
 use kdx_proto::msg::user::UserId;
 use kdx_proto::session::{Header, MessageType, SessionCipher};
@@ -64,7 +65,7 @@ fn proofs() {
         (&client, &server, &C2S[44..88]),
         (&server, &client, &S2C[36..80]),
     ] {
-        assert_eq!(sender.proof.status, Status::Ok);
+        assert_eq!(sender.proof.status, ProofStatus::Ok);
         assert_eq!(sender.proof.auth, compute_auth(&key, &receiver.hello.nonce));
         assert_eq!(sender.proof.encode(), wire);
         sender

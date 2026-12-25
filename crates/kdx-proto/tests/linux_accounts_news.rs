@@ -1,6 +1,6 @@
 //! Checks against `captures/linux-accounts-news.pcapng`: Client 1.620 for Linux as `admin` and as guest.
 
-use kdx_proto::handshake::{compute_auth, Hello, Proof, Status as ProofStatus};
+use kdx_proto::handshake::{compute_auth, Hello, Proof, ProofStatus};
 use kdx_proto::msg::admin::{AccountClass, AccountClassIndex};
 use kdx_proto::msg::news::{NewsgroupId, NewsgroupInfo};
 use kdx_proto::msg::{Privilege, Status};

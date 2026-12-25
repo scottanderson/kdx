@@ -352,7 +352,7 @@ impl Value for Privileges {
 }
 
 /// A status shows its byte, then its meaning if the binaries give one.
-impl Value for handshake::Status {
+impl Value for handshake::ProofStatus {
     fn value(&self, name: &str, out: &mut Out) {
         match self {
             Self::Other(byte) => out.line(name, format_args!("{byte:#x}")),

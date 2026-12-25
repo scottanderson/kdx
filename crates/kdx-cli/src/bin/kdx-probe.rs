@@ -15,7 +15,7 @@ use clap::Parser;
 use futures_util::{SinkExt, StreamExt};
 use kdx_client::{Connection, Login};
 use kdx_codec::{Frame, SessionCodec};
-use kdx_proto::handshake::{Status, GCONSOLE_SUB_VERSION, SUB_PROTOCOL_GCONSOLE};
+use kdx_proto::handshake::{ProofStatus, GCONSOLE_SUB_VERSION, SUB_PROTOCOL_GCONSOLE};
 use kdx_proto::msg::ServerInfo;
 use kdx_proto::session::{Header, MessageType, Scramble, Txids};
 use kdx_proto::{AccountKey, ChallengeTable, Story};
@@ -178,7 +178,7 @@ async fn handshake(
     let acceptor = Acceptor::new(table)
         .with_sub_protocol(SUB_PROTOCOL_GCONSOLE)
         .with_sub_version(GCONSOLE_SUB_VERSION)
-        .with_reject(Status::Other(1));
+        .with_reject(ProofStatus::Other(1));
     let accepted = acceptor
         .accept(stream, |client| {
             println!(

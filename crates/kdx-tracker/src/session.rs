@@ -8,7 +8,7 @@ use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, SessionCodec};
 use kdx_proto::handshake::{
-    Hello, Status, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX, TRACKER_SUB_VERSION,
+    Hello, ProofStatus, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX, TRACKER_SUB_VERSION,
 };
 use kdx_proto::session::{Incoming, MessageType, Txids};
 use kdx_proto::AccountKey;
@@ -21,7 +21,7 @@ use crate::{status, Reply, Tracker, MAX_PAYLOAD_LEN};
 /// How long a connection may go without a request.
 pub const IDLE_LIMIT: Duration = Duration::from_secs(1200);
 /// The proof status Tracker 1.110 sends for a failed login.
-const LOGIN_FAILED: Status = Status::Other(1);
+const LOGIN_FAILED: ProofStatus = ProofStatus::Other(1);
 
 /// Runs one connection to the end.
 pub(crate) async fn serve(tracker: &Tracker, stream: TcpStream, peer: SocketAddr) -> Result<()> {
@@ -81,13 +81,13 @@ pub(crate) async fn serve(tracker: &Tracker, stream: TcpStream, peer: SocketAddr
 }
 
 /// The proof status that refuses a client's hello, as `FUN_0804bb4c` decides.
-fn refuse(client: &Hello) -> Option<Status> {
+fn refuse(client: &Hello) -> Option<ProofStatus> {
     if client.sub_protocol != SUB_PROTOCOL_KDX {
-        Some(Status::UnknownProtocol)
+        Some(ProofStatus::UnknownProtocol)
     } else if client.sub_version < CLIENT_SUB_VERSION {
-        Some(Status::TooOld)
+        Some(ProofStatus::TooOld)
     } else if client.sub_version > CLIENT_SUB_VERSION {
-        Some(Status::TooNew)
+        Some(ProofStatus::TooNew)
     } else {
         None
     }
