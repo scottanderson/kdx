@@ -34,7 +34,7 @@ pub struct ServerConfig {
     /// A second port, or 0 for none.
     pub alternate_port: u16,
     /// The port for file transfers, or 0 for the main port.
-    pub file_transfer_port: u32,
+    pub file_transfer_port: u16,
     /// Whether to register with the trackers.
     pub register_with_trackers: bool,
     /// The trackers to register with.
@@ -42,6 +42,8 @@ pub struct ServerConfig {
     /// The addresses that may or may not connect, with the bans of 150 Disconnect User.
     pub address_rules: Vec<AddressRule>,
     /// Total outgoing speed limit in bytes per second, or 0 for none.
+    ///
+    /// Each user's limit, [`User::speed_limit`](crate::User::speed_limit), is in KiB per second.
     pub speed_limit: u32,
     /// The kinds of history record to write to a file, one bit each.
     pub history_kinds: u32,
@@ -91,7 +93,7 @@ const MAX_ICON: usize = 0x4000;
 
 impl ServerConfig {
     /// The blob of 171 Server Settings Info, laid out as Server 1.620 lays it out.
-    pub fn settings(&self) -> ServerSettings {
+    pub fn to_settings(&self) -> ServerSettings {
         let mut flags = 0;
         if self.register_with_trackers {
             flags |= MainSettings::REGISTER;
@@ -100,7 +102,7 @@ impl ServerConfig {
             flags |= MainSettings::GREETING_ENABLED;
         }
         let main = MainSettings {
-            file_transfer_port: u16::try_from(self.file_transfer_port).unwrap_or(0),
+            file_transfer_port: self.file_transfer_port,
             alternate_port: self.alternate_port,
             history_kinds: self.history_kinds,
             history_max_file_size: self.history_max_file_size,
@@ -148,11 +150,11 @@ impl ServerConfig {
                 .ok()
                 .filter(|&port| port != 0xffff)
                 .unwrap_or(0);
-            self.file_transfer_port = match wide(&main.ignored_00[0x10..], main.file_transfer_port)
-            {
-                port @ 0..=0xfffe => port,
-                _ => 0,
-            };
+            self.file_transfer_port =
+                u16::try_from(wide(&main.ignored_00[0x10..], main.file_transfer_port))
+                    .ok()
+                    .filter(|&port| port != 0xffff)
+                    .unwrap_or(0);
             self.speed_limit = main.total_outgoing_speed_limit;
             self.name = cut(&main.name, 0x3f);
             self.description = cut(&main.description, 0xff);
@@ -248,6 +250,36 @@ impl SettingsProvider for InMemorySettingsProvider {
     }
 }
 
+/// Why [`SharedState::set_config`](crate::SharedState::set_config) refused a [`ServerConfig`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ConfigError {
+    /// A string is longer than its limit.
+    #[error("the {field} is longer than {max:#x} bytes")]
+    TooLong {
+        /// The field, such as "name".
+        field: &'static str,
+        /// The longest it may be.
+        max: usize,
+    },
+}
+
+impl ServerConfig {
+    /// Checks the limits of the strings that 105 Server Info carries.
+    pub(crate) fn check(&self) -> Result<(), ConfigError> {
+        for (field, value, max) in [
+            ("name", &self.name, 0x3f),
+            ("description", &self.description, 0xff),
+            ("address", &self.address, 0x7f),
+        ] {
+            if value.len() > max {
+                return Err(ConfigError::TooLong { field, max });
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,7 +298,7 @@ mod tests {
 
     #[test]
     fn ports_out_of_range_fall_back() {
-        let mut settings = ServerConfig::default().settings();
+        let mut settings = ServerConfig::default().to_settings();
         settings.main.port = 0;
         settings.main.alternate_port = 0xffff;
         settings.main.ignored_00[0x10..].copy_from_slice(&[0, 1]);
@@ -279,8 +311,21 @@ mod tests {
     }
 
     #[test]
+    fn ports_survive_the_blob() {
+        let sent = ServerConfig {
+            port: 0x1234,
+            alternate_port: 0x2345,
+            file_transfer_port: 0xfffe,
+            ..ServerConfig::default()
+        };
+        let mut config = ServerConfig::default();
+        config.apply(&sent.to_settings());
+        assert_eq!(config, sent);
+    }
+
+    #[test]
     fn strings_and_sizes_are_cut_to_their_limits() {
-        let mut settings = ServerConfig::default().settings();
+        let mut settings = ServerConfig::default().to_settings();
         settings.main.name = vec![b'n'; 0x50];
         settings.main.description = vec![b'd'; 0x150];
         settings.main.address = vec![b'a'; 0x90];
@@ -301,16 +346,16 @@ mod tests {
     #[test]
     fn registering_needs_a_name_and_a_tracker_address() {
         let mut config = registered();
-        config.apply(&config.settings());
+        config.apply(&config.to_settings());
         assert!(config.register_with_trackers);
 
-        let mut settings = registered().settings();
+        let mut settings = registered().to_settings();
         settings.main.name.clear();
         let mut config = registered();
         config.apply(&settings);
         assert!(!config.register_with_trackers);
 
-        let mut settings = registered().settings();
+        let mut settings = registered().to_settings();
         settings.value_64[present::TRACKERS] = 0;
         let mut config = registered();
         config.apply(&settings);
@@ -320,7 +365,7 @@ mod tests {
 
     #[test]
     fn a_blob_without_a_greeting_clears_it() {
-        let mut settings = registered().settings();
+        let mut settings = registered().to_settings();
         settings.value_64[present::GREETING] = 0;
         let mut config = registered();
         config.apply(&settings);

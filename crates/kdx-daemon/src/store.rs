@@ -138,11 +138,11 @@ async fn save(
     })
     .await
     .unwrap_or_else(|err| Err(std::io::Error::other(err)))
-    .map_err(|err| StoreError::Failed(format!("writing {}: {err}", path.display()).into()))
+    .map_err(|err| StoreError::failed(format!("writing {}: {err}", path.display())))
 }
 
 fn encoded(err: kdx_proto::msg::EncodeError) -> StoreError {
-    StoreError::Failed(format!("encoding a record: {err}").into())
+    StoreError::failed(format!("encoding a record: {err}"))
 }
 
 /// Accounts and classes in a file: tag `C` for a class as in 503 Account
@@ -435,7 +435,7 @@ fn encode_group(group: &Newsgroup) -> Result<Vec<u8>, StoreError> {
     out.extend_from_slice(&group.last_message_id.to_be_bytes());
     for text in [&group.name, &group.description] {
         let len = u8::try_from(text.len())
-            .map_err(|_| StoreError::Failed("a newsgroup string is too long".into()))?;
+            .map_err(|_| StoreError::failed("a newsgroup string is too long"))?;
         out.push(len);
         out.extend_from_slice(text);
     }
@@ -527,7 +527,10 @@ impl FileSettings {
 }
 
 fn settings_records(config: &ServerConfig) -> Result<Vec<Record>, StoreError> {
-    Ok(vec![(b'S', config.settings().encode().map_err(encoded)?)])
+    Ok(vec![(
+        b'S',
+        config.to_settings().encode().map_err(encoded)?,
+    )])
 }
 
 #[async_trait]

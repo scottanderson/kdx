@@ -6,9 +6,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use kdx_proto::msg::admin::FolderAccess;
+use kdx_proto::msg::admin::{FolderAccess, FolderRight};
 use kdx_proto::msg::file::{
-    CreateFolder, FileInfo, FileListEntry, MoveItems, MoveToTrash, SetFileInfo,
+    self, CreateFolder, FileInfo, FileListEntry, MoveItems, MoveToTrash, SetFileInfo, ATTR_HAS_ITEM,
 };
 use kdx_proto::msg::{FilePath, Privilege};
 use kdx_proto::MessageType;
@@ -16,7 +16,7 @@ use kdx_proto::MessageType;
 use super::{invalid, Ctx, Handled, Reply};
 use crate::error::{code, Refusal};
 use crate::files::{self, Base, Entry, FileStore};
-use crate::folder_access::{self, Access};
+use crate::folder_access;
 use crate::state::User;
 
 /// What 410 File/Folder Info says the server's file system supports.
@@ -27,9 +27,6 @@ const SET_ATTRIBUTE_RIGHTS: u32 = 0xbe;
 
 /// The rights in 410 File/Folder Info of a user with Rename.
 const RENAME_RIGHTS: u32 = 1;
-
-/// In a 401 File List entry, the item names a folder access item.
-const ATTR_HAS_ITEM: u32 = 0x0100_0000;
 
 /// The flags of 411 Set File/Folder Info that set attributes.
 const SET_ATTRIBUTES: u32 = 0x86;
@@ -86,7 +83,7 @@ pub(super) fn check(
     ctx: &Ctx<'_>,
     user: &User,
     path: &[Vec<u8>],
-    access: Access,
+    access: FolderRight,
 ) -> Result<(), Refusal> {
     if folder_access::allows(&items(ctx), user, path, access) {
         Ok(())
@@ -108,7 +105,7 @@ pub(super) async fn list(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let Some(store) = ctx.state.providers().files.clone() else {
         return Ok(Reply::Message(MessageType::FILE_LIST, Vec::new()));
     };
-    if !folder_access::allows(&items(ctx), &user, &path.0, Access::SeeContent) {
+    if !folder_access::allows(&items(ctx), &user, &path.0, FolderRight::SeeContent) {
         return Ok(Reply::Message(MessageType::FILE_LIST, Vec::new()));
     }
     let base = base(ctx, &store, &user).await?;
@@ -141,7 +138,7 @@ fn list_entry(items: &[FolderAccess], user: &User, entry: Entry) -> Option<FileL
             attributes |= ATTR_HAS_ITEM;
         }
     }
-    let mut kind_code = files::kind_code(&entry.kind);
+    let mut kind_code = file::code_for_kind(&entry.kind).unwrap_or(0);
     let mut kind = entry.kind;
     if kind_code != 0 {
         if let Some(&(_, code)) = ICON_KIND_CODES.iter().find(|(i, _)| *i == icon) {
@@ -168,7 +165,7 @@ pub(super) async fn info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     let path = FilePath::decode(payload).map_err(invalid)?;
     let store = store(ctx)?;
-    check(ctx, &user, parent(&path.0), Access::Read)?;
+    check(ctx, &user, parent(&path.0), FolderRight::Read)?;
     let base = base(ctx, &store, &user).await?;
     let names = path.0.clone();
     let entry = blocking(move || {
@@ -221,7 +218,7 @@ pub(super) async fn create_folder(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     if name.is_empty() {
         name = path.0.pop().ok_or(Refusal(code::BAD_NAME))?;
     }
-    check(ctx, &user, &path.0, Access::CreateFolders)?;
+    check(ctx, &user, &path.0, FolderRight::CreateFolders)?;
     let reserved =
         files::extension(&name).is_some_and(|e| e.eq_ignore_ascii_case(RESERVED_EXTENSION));
     let tagged = folder_access::bracket(&name).is_some_and(|text| !text.is_empty());
@@ -259,8 +256,8 @@ pub(super) async fn create_folder(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 async fn sent_items(
     ctx: &Ctx<'_>,
     payload: &[u8],
-    into: Access,
-    out_of: Access,
+    into: FolderRight,
+    out_of: FolderRight,
 ) -> Result<(User, MoveItems), Refusal> {
     let user = requester(ctx)?;
     if payload.len() < 6 {
@@ -274,7 +271,8 @@ async fn sent_items(
 
 /// 403 Create Alias: a link in the destination to each item, named ` alias` if its name is taken.
 pub(super) async fn create_alias(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
-    let (user, sent) = sent_items(ctx, payload, Access::AliasIn, Access::AliasOut).await?;
+    let (user, sent) =
+        sent_items(ctx, payload, FolderRight::AliasIn, FolderRight::AliasOut).await?;
     if !user.can(Privilege::ModifyFolderAccess) {
         let items = items(ctx);
         if sent
@@ -315,7 +313,7 @@ pub(super) async fn move_to_trash(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         return Err(Refusal(code::INVALID_VALUE));
     }
     let sent = MoveToTrash::decode(payload).map_err(|_| Refusal(code::CORRUPT))?;
-    check(ctx, &user, &sent.folder.0, Access::Delete)?;
+    check(ctx, &user, &sent.folder.0, FolderRight::Delete)?;
     let store = store(ctx)?;
     let base = base(ctx, &store, &user).await?;
     let folder = sent.folder.0.clone();
@@ -346,7 +344,7 @@ pub(super) async fn move_to_trash(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 407 Move File/Folder: unless an item in the destination has its name.
 pub(super) async fn move_items(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
-    let (user, sent) = sent_items(ctx, payload, Access::MoveIn, Access::MoveOut).await?;
+    let (user, sent) = sent_items(ctx, payload, FolderRight::MoveIn, FolderRight::MoveOut).await?;
     let store = store(ctx)?;
     let base = base(ctx, &store, &user).await?;
     blocking(move || {
@@ -385,7 +383,7 @@ pub(super) async fn set_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let folder = parent(&sent.path.0);
     if sent.flags & SetFileInfo::RENAME != 0 {
         let allowed = user.can(Privilege::Rename)
-            && folder_access::allows(&items(ctx), &user, folder, Access::Rename);
+            && folder_access::allows(&items(ctx), &user, folder, FolderRight::Rename);
         let Some(old) = sent.path.0.last().filter(|_| allowed) else {
             return Err(Refusal(code::ACCESS_DENIED));
         };
@@ -405,7 +403,7 @@ pub(super) async fn set_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     }
     if sent.flags & SET_ATTRIBUTES != 0
         && !(user.can(Privilege::SetAttributes)
-            && folder_access::allows(&items(ctx), &user, folder, Access::SetAttributes))
+            && folder_access::allows(&items(ctx), &user, folder, FolderRight::SetAttributes))
     {
         return Err(Refusal(code::ACCESS_DENIED));
     }

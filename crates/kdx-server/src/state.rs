@@ -14,7 +14,7 @@ use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
 use tokio::sync::{broadcast, watch};
 
-use crate::config::ServerConfig;
+use crate::config::{ConfigError, ServerConfig};
 use crate::event::ServerEvent;
 use crate::history::History;
 use crate::limits::{self, ConnectionFlood, Rejection};
@@ -27,6 +27,7 @@ use crate::queue::{self, Outgoing};
 /// A connection joins the list when it connects, before its handshake, and
 /// leaves it when it closes.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct User {
     /// User ID.
     pub user_id: u32,
@@ -49,13 +50,27 @@ pub struct User {
     /// When the user last sent a request that counts as activity.
     pub active: SystemTime,
     /// The key that transfer connections log in with.
-    pub session_key: AccountKey,
-    /// The value of 118: 1 if the client says it is registered, 2 if not, 0 before.
-    pub registration: u8,
+    pub(crate) session_key: AccountKey,
+    /// What the client said in 118 about its registration.
+    pub registration: Registration,
     /// The flood protection of the account's class: how many requests start the warnings, or 0 for no limit.
     pub flood_limit: u8,
     /// The download speed limit of the account's class in KiB per second, or 0 for none.
+    ///
+    /// The server's total limit, [`ServerConfig::speed_limit`], is in bytes per second.
     pub speed_limit: u16,
+}
+
+/// What a client said in 118 about its registration.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Registration {
+    /// The client has not sent 118.
+    #[default]
+    Unknown,
+    /// The client says it is registered.
+    Registered,
+    /// The client says it is not registered.
+    Unregistered,
 }
 
 impl User {
@@ -83,7 +98,7 @@ impl User {
             connected: now,
             active: now,
             session_key: AccountKey([0; AccountKey::LEN]),
-            registration: 0,
+            registration: Registration::Unknown,
             flood_limit: limits::DEFAULT_FLOOD_LIMIT,
             speed_limit: 0,
         }
@@ -339,8 +354,13 @@ impl SharedState {
     }
 
     /// Replaces the settings; new logins see them at once.
-    pub fn set_config(&self, config: ServerConfig) {
+    ///
+    /// Refuses settings whose name, description, or address is longer than
+    /// its limit, so that every login still gets 105 Server Info.
+    pub fn set_config(&self, config: ServerConfig) -> Result<(), ConfigError> {
+        config.check()?;
         *self.config.write().unwrap_or_else(|e| e.into_inner()) = config;
+        Ok(())
     }
 
     /// Changes the settings in place, and returns them as changed.

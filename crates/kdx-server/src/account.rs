@@ -64,7 +64,9 @@ pub fn merged_privileges(class: Option<&AccountClass>, account: &Account) -> Pri
 }
 
 /// A user's privileges: [`merged_privileges`], then Override, which grants
-/// every bit except bit 2 and [`OVERRIDE_KEEPS`].
+/// every bit except bit 2 and the ones a user keeps: Color Overrides Class,
+/// See All Volumes, Has Custom Base Folder, See All Bases, Ignore Speed
+/// Limits, Join Chat On Connect, and Don't Show Greeting.
 pub fn effective_privileges(class: Option<&AccountClass>, account: &Account) -> Privileges {
     let bits = merged_privileges(class, account);
     if !bits.contains(Privilege::Override) {

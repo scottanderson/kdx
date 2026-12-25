@@ -78,10 +78,10 @@ async fn main() -> Result<()> {
 
     let mut listeners = Vec::new();
     let mut ports = vec![config.port];
-    match u16::try_from(config.file_transfer_port) {
-        Ok(0) | Err(_) => {}
-        Ok(port) if port == config.port => {}
-        Ok(port) => ports.push(port),
+    match config.file_transfer_port {
+        0 => {}
+        port if port == config.port => {}
+        port => ports.push(port),
     }
     for port in ports {
         let addr = SocketAddr::new(args.address, port);

@@ -27,9 +27,6 @@ const UNKNOWN: &[u8] = b"?";
 /// How long the server waits after 174 Shutdown Server before it closes every connection.
 pub(crate) const SHUTDOWN_DELAY: Duration = Duration::from_secs(5);
 
-/// The error of 175 Upgrade Server Software: the new program is missing.
-const FILE_MISSING: u32 = 0x3_0067;
-
 /// 140 Open Connection Monitor.
 pub(super) fn open_monitor(ctx: &Ctx<'_>) -> Reply {
     if ctx.state.set_monitoring(ctx.user_id, true) {
@@ -214,7 +211,7 @@ pub(super) fn get_settings(ctx: &Ctx<'_>) -> Handled {
         c.address_rules
             .retain(|r| r.expires == 0 || r.expires >= now);
     });
-    let blob = config.settings().encode()?;
+    let blob = config.to_settings().encode()?;
     ctx.record(MessageType::GET_SERVER_SETTINGS, &[]);
     Ok(Reply::Message(MessageType::SERVER_SETTINGS_INFO, blob))
 }
@@ -282,7 +279,7 @@ pub(super) fn shutdown(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 175 Upgrade Server Software, which this server refuses as Server 1.620 does without a new program.
 pub(super) const fn upgrade() -> Handled {
-    Err(Refusal(FILE_MISSING))
+    Err(Refusal(code::FILE_MISSING))
 }
 
 /// 180 Server History Join.

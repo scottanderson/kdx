@@ -8,7 +8,10 @@ use kdx_proto::msg::news::NewsMessage;
 use crate::error::StoreError;
 
 /// A newsgroup with its messages.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// The default is a group as Server 1.620 makes one: an archive size of 50
+/// KiB, and a last message ID of 1, so that the first post gets ID 2.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Newsgroup {
     /// Newsgroup ID.
     pub group_id: u32,
@@ -30,6 +33,23 @@ pub struct Newsgroup {
     pub messages: Vec<NewsMessage>,
     /// The ID of the last message posted; the next post gets the one after it.
     pub last_message_id: u32,
+}
+
+impl Default for Newsgroup {
+    fn default() -> Self {
+        Self {
+            group_id: 0,
+            time: 0,
+            read_classes: 0,
+            post_classes: 0,
+            classes_20: [0; 4],
+            size_limit_kib: 50,
+            name: Vec::new(),
+            description: Vec::new(),
+            messages: Vec::new(),
+            last_message_id: 1,
+        }
+    }
 }
 
 /// Keeps the newsgroups from one run of the server to the next.

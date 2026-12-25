@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::sync::RwLock;
 
 use async_trait::async_trait;
-use kdx_proto::msg::admin::FolderAccess;
+use kdx_proto::msg::admin::{FolderAccess, FolderRight};
 use kdx_proto::msg::Privilege;
 
 use crate::error::StoreError;
@@ -18,34 +18,6 @@ const MAX_NAME: usize = 0x3f;
 
 /// The rule index of a user whose login is the item's owner.
 const OWNER: usize = 0x20;
-
-/// A permission bit of a folder access rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub(crate) enum Access {
-    /// See Folder Content: list the folder.
-    SeeContent = 1,
-    /// Read/Download Files.
-    Read = 2,
-    /// Create/Upload Files.
-    CreateFiles = 3,
-    /// Create/Upload Folders.
-    CreateFolders = 4,
-    /// Move In.
-    MoveIn = 5,
-    /// Move Out.
-    MoveOut = 6,
-    /// Alias In.
-    AliasIn = 7,
-    /// Alias Out.
-    AliasOut = 8,
-    /// Delete Items.
-    Delete = 11,
-    /// Rename.
-    Rename = 12,
-    /// Set Item Attributes.
-    SetAttributes = 13,
-}
 
 /// Keeps the folder access items from one run of the server to the next.
 ///
@@ -179,9 +151,8 @@ fn rule(item: &FolderAccess, user: &User, owner: &[u8]) -> u32 {
 }
 
 /// Whether `rule` allows Can See Folder and `access`.
-const fn grants(rule: u32, access: u8) -> bool {
-    let bits = rule >> 16;
-    bits & 0x8000 != 0 && bits & (0x8000 >> access) != 0
+const fn grants(rule: u32, access: FolderRight) -> bool {
+    FolderRight::SeeFolder.in_rule(rule) && access.in_rule(rule)
 }
 
 /// Whether `user` may do `access` in the folder at `path`.
@@ -192,18 +163,17 @@ pub(crate) fn allows(
     items: &[FolderAccess],
     user: &User,
     path: &[Vec<u8>],
-    access: Access,
+    access: FolderRight,
 ) -> bool {
     if user.can(Privilege::Override) {
         return true;
     }
-    governing(items, path)
-        .is_some_and(|(item, owner)| grants(rule(item, user, &owner), access as u8))
+    governing(items, path).is_some_and(|(item, owner)| grants(rule(item, user, &owner), access))
 }
 
 /// Whether `user` may see the folder that names `item` in a listing.
 pub(crate) fn shows(item: &FolderAccess, user: &User, owner: &[u8]) -> bool {
-    user.can(Privilege::Override) || rule(item, user, owner) & 0x8000_0000 != 0
+    user.can(Privilege::Override) || FolderRight::SeeFolder.in_rule(rule(item, user, owner))
 }
 
 #[cfg(test)]
@@ -249,10 +219,10 @@ mod tests {
 
     #[test]
     fn a_rule_needs_can_see_folder_too() {
-        assert!(grants(0xe0a0_0000, Access::SeeContent as u8));
-        assert!(grants(0xe0a0_0000, Access::Read as u8));
-        assert!(!grants(0xe0a0_0000, Access::Delete as u8));
-        assert!(!grants(0x6000_0000, Access::SeeContent as u8));
-        assert!(grants(0xfffe_0000, Access::SetAttributes as u8));
+        assert!(grants(0xe0a0_0000, FolderRight::SeeContent));
+        assert!(grants(0xe0a0_0000, FolderRight::Read));
+        assert!(!grants(0xe0a0_0000, FolderRight::Delete));
+        assert!(!grants(0x6000_0000, FolderRight::SeeContent));
+        assert!(grants(0xfffe_0000, FolderRight::SetAttributes));
     }
 }

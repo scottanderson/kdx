@@ -364,3 +364,40 @@ where
         .await
         .map_err(|err| err.to_string().into())
 }
+
+#[cfg(test)]
+mod tests {
+    use kdx_client::{Client, Connection, Login};
+    use kdx_proto::Story;
+    use tokio::net::TcpListener;
+
+    use crate::{Providers, Server, ServerConfig};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_transfer_needs_a_user_who_sent_their_identity() {
+        let table = kdx_test_tables::table(Story::Kdx);
+        let server = Server::new(ServerConfig::default(), Providers::kdx(b""), table.clone());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let running = server.clone();
+        tokio::spawn(async move { running.run_on(listener).await });
+        let guest = Login {
+            name: b"guest".to_vec(),
+            password: Vec::new(),
+        };
+        let _quiet = Connection::connect(addr, &guest, &table).await.unwrap();
+        let visitor = Client::login(addr, &guest, &Default::default(), table.clone())
+            .await
+            .unwrap();
+        let quiet_id = visitor
+            .users
+            .iter()
+            .map(|u| u.user_id)
+            .find(|&id| id != visitor.info.user_id)
+            .expect("the quiet connection is in the user list");
+        let key = server.state().user(quiet_id).unwrap().session_key;
+        assert!(Connection::attach(addr, quiet_id, key.0, &table)
+            .await
+            .is_err());
+    }
+}
