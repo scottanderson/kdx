@@ -410,7 +410,7 @@ impl ChatProvider for FileChats {
     }
 }
 
-/// Folder access items in a file: tag `F` for an item as in 1101 Folder Access Info.
+/// Folder access items in a file: tag `F` for an item as in 1104 Folder Access Info.
 #[derive(Debug)]
 pub struct FileFolderAccess(Kept<FolderAccess>);
 
