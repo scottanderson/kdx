@@ -67,7 +67,7 @@ async fn start(dir: &Path, config: ServerConfig, speed_limit: u16) -> SocketAddr
         ("viewer", &[Privilege::CanLogin][..]),
     ] {
         let account = Account {
-            key: AccountKey::from_password(b"pw").0,
+            key: Some(AccountKey::from_password(b"pw")),
             privileges: Privileges::of(own),
             privilege_mask: Privileges::decode([0xff; Privileges::LEN]),
             class_index: 1,

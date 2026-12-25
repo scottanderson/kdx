@@ -166,7 +166,7 @@ async fn accounts() {
     assert!(!admin.account_classes().await.unwrap().is_empty());
     let own = Privileges::of(&[Privilege::CanLogin, Privilege::ChangeOwnPassword]);
     let account = Account {
-        key: AccountKey::from_password(b"pw").0,
+        key: Some(AccountKey::from_password(b"pw")),
         privileges: own,
         privilege_mask: own,
         class_index: 1,
@@ -187,7 +187,8 @@ async fn accounts() {
     assert_eq!(changed.name, b"Member");
     changed.name = b"Renamed".to_vec();
     changed.editor = b"member".to_vec();
-    changed.key = [0; AccountKey::LEN]; // keeps the password
+    assert!(changed.has_password);
+    assert_eq!(changed.key, None, "so 511 keeps the password");
     admin.set_account(&changed).await.unwrap();
     assert_eq!(admin.account(b"member").await.unwrap().name, b"Renamed");
 

@@ -282,22 +282,22 @@ impl Client {
         Ok(AccountListEntry::decode_list(&reply)?)
     }
 
-    /// 509 Get Account; byte 0 of the key says whether the account has a password.
+    /// 509 Get Account. The reply has `has_password` in place of the key.
     pub async fn account(&mut self, login: &[u8]) -> Result<Account> {
         let reply = self.request(MessageType::GET_ACCOUNT, login).await?;
-        Ok(Account::decode(&reply)?)
+        Ok(Account::decode_info(&reply)?)
     }
 
-    /// 507 Create Account.
+    /// 507 Create Account; it needs a key, such as [`AccountKey::EMPTY_PASSWORD`] for no password.
     pub async fn create_account(&mut self, account: &Account) -> Result<()> {
-        self.request(MessageType::CREATE_ACCOUNT, &account.encode()?)
+        self.request(MessageType::CREATE_ACCOUNT, &account.encode_create()?)
             .await?;
         Ok(())
     }
 
-    /// 511 Set Account; `account.editor` names the account to change, and a key of all zeros keeps its password.
+    /// 511 Set Account; `account.editor` names the account to change, and a key of `None` keeps its password.
     pub async fn set_account(&mut self, account: &Account) -> Result<()> {
-        self.request(MessageType::SET_ACCOUNT, &account.encode()?)
+        self.request(MessageType::SET_ACCOUNT, &account.encode_set()?)
             .await?;
         Ok(())
     }

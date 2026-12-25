@@ -189,7 +189,7 @@ impl FileAccounts {
         let (mut accounts, mut classes) = (Vec::new(), Vec::new());
         for (tag, bytes) in records {
             match tag {
-                b'A' => accounts.push(Account::decode(&bytes).map_err(Error::decode(path))?),
+                b'A' => accounts.push(Account::decode_create(&bytes).map_err(Error::decode(path))?),
                 b'C' => {
                     classes.push(AccountClass::decode_info(&bytes).map_err(Error::decode(path))?)
                 }
@@ -265,7 +265,7 @@ fn account_records(
         records.push((b'C', class.encode_info()?));
     }
     for account in accounts {
-        records.push((b'A', account.encode()?));
+        records.push((b'A', account.encode_create()?));
     }
     Ok(records)
 }

@@ -266,7 +266,8 @@ fn stored(sent: Account, requester: &User) -> Account {
 /// 507 Create Account.
 pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let (_changing, user) = begin(ctx, MessageType::CREATE_ACCOUNT).await?;
-    let sent = Account::decode(&without_editor(payload, ACCOUNT_EDITOR_LEN_AT)).map_err(invalid)?;
+    let sent =
+        Account::decode_create(&without_editor(payload, ACCOUNT_EDITOR_LEN_AT)).map_err(invalid)?;
     let accounts = &ctx.state.providers().accounts;
     let class = accounts.class(sent.class_index).await?;
     check_grant(&user, merged_privileges(class.as_ref(), &sent))?;
@@ -313,7 +314,7 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 509 Get Account.
 ///
-/// The reply never holds the key: byte 0 of it says whether the account has a password.
+/// The reply never holds the key, only whether the account has a password.
 pub(super) async fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let AccountLogin(login) = AccountLogin::decode(payload).map_err(invalid)?;
     let mut account = match login.is_empty() {
@@ -321,12 +322,13 @@ pub(super) async fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         false => ctx.state.providers().accounts.account(&login).await?,
     }
     .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
-    let has_password = account.key != AccountKey::EMPTY_PASSWORD.0;
-    account.key = [0; AccountKey::LEN];
-    account.key[0] = u8::from(has_password);
+    account.has_password = account.key != Some(AccountKey::EMPTY_PASSWORD);
     account.padding.clear();
     ctx.record(MessageType::GET_ACCOUNT, &login);
-    Ok(Reply::Message(MessageType::ACCOUNT_INFO, account.encode()?))
+    Ok(Reply::Message(
+        MessageType::ACCOUNT_INFO,
+        account.encode_info()?,
+    ))
 }
 
 /// 511 Set Account.
@@ -334,7 +336,7 @@ pub(super) async fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 /// The editor field names the account to change, and the login field its new login.
 pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let (_changing, user) = begin(ctx, MessageType::SET_ACCOUNT).await?;
-    let sent = Account::decode(payload).map_err(invalid)?;
+    let sent = Account::decode_set(payload).map_err(invalid)?;
     let accounts = &ctx.state.providers().accounts;
     let class = accounts.class(sent.class_index).await?;
     check_grant(&user, merged_privileges(class.as_ref(), &sent))?;
@@ -356,11 +358,7 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             return Err(Refusal(ErrorCode::EXISTS));
         }
     }
-    let key = if sent.key == [0; AccountKey::LEN] {
-        old.key
-    } else {
-        sent.key
-    };
+    let key = sent.key.clone().or(old.key);
     let login = sent.login.clone();
     let account = Account {
         key,
@@ -438,7 +436,7 @@ pub(super) async fn change_own_password(ctx: &Ctx<'_>, payload: &[u8]) -> Handle
         .account(&user.login)
         .await?
         .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
-    account.key = key.0;
+    account.key = Some(key);
     accounts.update(&user.login, account).await?;
     ctx.record(MessageType::CHANGE_OWN_PASSWORD, &[]);
     Ok(Reply::Message(
@@ -505,7 +503,7 @@ mod tests {
         account.editor = b"guest".to_vec();
         account.privileges.insert(Privilege::IgnoreSpeedLimits);
         account.privilege_mask.insert(Privilege::IgnoreSpeedLimits);
-        let changed = account.encode().unwrap();
+        let changed = account.encode_set().unwrap();
         let reply = dispatch(&ctx, MessageType::SET_ACCOUNT, &changed).await;
         assert!(matches!(reply, Some(Ok(Reply::Success(_)))));
         assert_eq!(state.download_limit(own), 0);

@@ -5,6 +5,7 @@ use std::time::Duration;
 use kdx_proto::msg::admin::{Account, AccountClass};
 use kdx_proto::msg::news::NewsMessage;
 use kdx_proto::msg::server_info::AddressRule;
+use kdx_proto::AccountKey;
 use kdx_server::error::{StartError, StoreError};
 use kdx_server::{Server, ServerConfig};
 
@@ -27,6 +28,7 @@ async fn changes_survive_a_reopen() {
     assert_eq!(providers.settings.load(new.clone()).unwrap(), new);
     assert!(dir.path().join("files/Default/Uploads [UL]").is_dir());
     let alice = Account {
+        key: Some(AccountKey::EMPTY_PASSWORD),
         class_index: 1,
         login: b"alice".to_vec(),
         name: b"Alice".to_vec(),
@@ -134,6 +136,7 @@ async fn a_failed_write_leaves_the_accounts_as_they_were() {
     std::fs::create_dir(&blocker).unwrap();
 
     let alice = Account {
+        key: Some(AccountKey::EMPTY_PASSWORD),
         login: b"alice".to_vec(),
         ..Account::default()
     };

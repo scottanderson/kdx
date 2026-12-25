@@ -901,16 +901,22 @@ impl AccountClass {
 }
 
 /// An account record: the request of 507 Create Account and 511 Set Account, and 510 Account Info.
-#[derive(Clone, Default, PartialEq, Eq)]
+///
+/// The layout is the same in all three, but the key field differs, so each has its own functions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Account {
     /// Values of the privileges set in the mask.
     pub privileges: Privileges,
     /// Privileges the account sets itself, overriding its class.
     pub privilege_mask: Privileges,
-    /// The account key; all zero in 511 to keep the current one.
+    /// The key of a new account in 507, or the new key in 511, where `None` keeps the current one.
     ///
-    /// 510 Account Info never holds the key: byte 0 is 1 if the account has a password.
-    pub key: [u8; 32],
+    /// 510 never holds the key, so [`Self::decode_info`] gives `None`.
+    pub key: Option<AccountKey>,
+    /// In 510, whether the account has a password; 507 and 511 leave it out.
+    pub has_password: bool,
+    /// Bytes 0x21 to 0x3f of 510, where 507 and 511 have the rest of the key; 0 as sent.
+    pub ignored_21: [u8; 0x1f],
     /// Creation time in milliseconds; the server sets it.
     pub created: u64,
     /// Modification time in milliseconds; the server sets it.
@@ -937,39 +943,69 @@ pub struct Account {
     pub padding: Vec<u8>,
 }
 
-impl std::fmt::Debug for Account {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Account")
-            .field("privileges", &self.privileges)
-            .field("privilege_mask", &self.privilege_mask)
-            .field("key", &"..")
-            .field("created", &self.created)
-            .field("modified", &self.modified)
-            .field("last_login", &self.last_login)
-            .field("ignored_58", &self.ignored_58)
-            .field("class_index", &self.class_index)
-            .field("color", &self.color)
-            .field("ignored_7e", &self.ignored_7e)
-            .field("login", &self.login)
-            .field("name", &self.name)
-            .field("comments", &self.comments)
-            .field("editor", &self.editor)
-            .field("padding", &self.padding)
-            .finish()
-    }
-}
-
 impl Account {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x80;
 
-    /// Whether 510 Account Info says the account has a password.
-    pub const fn has_password(&self) -> bool {
-        self.key[0] != 0
+    /// Decodes 507 Create Account.
+    pub fn decode_create(buf: &[u8]) -> Result<Self, DecodeError> {
+        let (key, account) = Self::read(buf)?;
+        Ok(Self {
+            key: Some(AccountKey(key)),
+            ..account
+        })
     }
 
-    /// Decodes the payload.
-    pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
+    /// Decodes 510 Account Info.
+    pub fn decode_info(buf: &[u8]) -> Result<Self, DecodeError> {
+        let ([has_password, ignored_21 @ ..], account) = Self::read(buf)?;
+        Ok(Self {
+            has_password: has_password != 0,
+            ignored_21,
+            ..account
+        })
+    }
+
+    /// Decodes 511 Set Account, where a key of all zeros keeps the current one.
+    pub fn decode_set(buf: &[u8]) -> Result<Self, DecodeError> {
+        let (key, account) = Self::read(buf)?;
+        Ok(Self {
+            key: (key != [0; AccountKey::LEN]).then_some(AccountKey(key)),
+            ..account
+        })
+    }
+
+    /// Encodes 507 Create Account; fails if there is no key.
+    pub fn encode_create(&self) -> Result<Vec<u8>, EncodeError> {
+        let key = self
+            .key
+            .as_ref()
+            .ok_or(EncodeError::Invalid("account key"))?;
+        self.write(&key.0)
+    }
+
+    /// Encodes 510 Account Info, which leaves out the key.
+    pub fn encode_info(&self) -> Result<Vec<u8>, EncodeError> {
+        let mut field = [0; AccountKey::LEN];
+        let [has_password, ignored_21 @ ..] = &mut field;
+        *has_password = u8::from(self.has_password);
+        *ignored_21 = self.ignored_21;
+        self.write(&field)
+    }
+
+    /// Encodes 511 Set Account; `editor` names the account to change. Fails if the key is all
+    /// zeros, which would keep the current one.
+    pub fn encode_set(&self) -> Result<Vec<u8>, EncodeError> {
+        const KEEP: [u8; AccountKey::LEN] = [0; AccountKey::LEN];
+        match &self.key {
+            None => self.write(&KEEP),
+            Some(AccountKey(KEEP)) => Err(EncodeError::Invalid("account key")),
+            Some(key) => self.write(&key.0),
+        }
+    }
+
+    /// Reads the record, and gives its key field as it is.
+    fn read(buf: &[u8]) -> Result<([u8; AccountKey::LEN], Self), DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         let privileges = Privileges::read(&mut r)?;
@@ -984,10 +1020,9 @@ impl Account {
         let [login, name, comments, editor] = r.at(0x7a).array::<4>()?.map(usize::from);
         let ignored_7e = r.array()?;
         r.at(Self::HEADER_LEN);
-        Ok(Self {
+        let account = Self {
             privileges,
             privilege_mask,
-            key,
             created,
             modified,
             last_login,
@@ -1000,15 +1035,17 @@ impl Account {
             comments: r.vec(comments)?,
             editor: r.vec(editor)?,
             padding: r.rest().to_vec(),
-        })
+            ..Self::default()
+        };
+        Ok((key, account))
     }
 
-    /// Encodes the payload, padded to 4 with zeros past the stored padding.
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
+    /// Writes the record with `key` as its key field, padded to 4 with zeros past the stored padding.
+    fn write(&self, key: &[u8; AccountKey::LEN]) -> Result<Vec<u8>, EncodeError> {
         Ok(Writer::new()
             .bytes(&self.privileges.encode())
             .bytes(&self.privilege_mask.encode())
-            .bytes(&self.key)
+            .bytes(key)
             .u64(self.created)
             .u64(self.modified)
             .u64(self.last_login)

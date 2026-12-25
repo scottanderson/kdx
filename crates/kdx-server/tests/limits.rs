@@ -162,7 +162,7 @@ async fn linux_request_flood() {
     class.flood_protection = 0x14;
     providers.accounts.set_class(class).await.unwrap();
     let account = Account {
-        key: AccountKey::from_password(PEER_PASSWORD).0,
+        key: Some(AccountKey::from_password(PEER_PASSWORD)),
         privileges: Privileges::of(&[Privilege::CanLogin]),
         privilege_mask: Privileges::NONE,
         class_index: 1,
@@ -244,7 +244,7 @@ async fn a_class_or_account_change_sets_the_flood_limit() {
     .await
     .unwrap();
     let account = Account {
-        key: AccountKey::from_password(PEER_PASSWORD).0,
+        key: Some(AccountKey::from_password(PEER_PASSWORD)),
         privileges: Privileges::of(&[Privilege::CanLogin]),
         privilege_mask: Privileges::NONE,
         class_index: 1,
@@ -281,7 +281,7 @@ async fn a_class_or_account_change_sets_the_flood_limit() {
     let moved = Account {
         class_index: 0,
         editor: b"peer".to_vec(),
-        key: [0; 32],
+        key: None,
         ..account
     };
     boss.set_account(&moved).await.unwrap();

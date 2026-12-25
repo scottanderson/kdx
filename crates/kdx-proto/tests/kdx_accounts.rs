@@ -1,7 +1,7 @@
 //! Checks against `captures/kdx-accounts.pcapng`: the `kdx` CLI managing accounts on Server 1.620.
 
 use kdx_proto::msg::admin::{Account, AccountListEntry};
-use kdx_proto::msg::Status;
+use kdx_proto::msg::{EncodeError, Status};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, ErrorCode};
 
@@ -37,12 +37,12 @@ fn success(messages: &[(Header, Vec<u8>)]) -> u32 {
 fn create() {
     let session = connection!("58284");
     let (_, wire) = one(&session, MessageType::CREATE_ACCOUNT);
-    let account = Account::decode(wire).unwrap();
+    let account = Account::decode_create(wire).unwrap();
     assert_eq!(account.login, b"rs-test");
     assert_eq!(account.name, b"RS Test");
     assert_eq!(account.class_index, 1);
-    assert_eq!(account.key, AccountKey::from_password(b"rs-test-pw").0);
-    assert_eq!(account.encode().unwrap(), wire);
+    assert_eq!(account.key, Some(AccountKey::from_password(b"rs-test-pw")));
+    assert_eq!(account.encode_create().unwrap(), wire);
     // The success value is the request's type.
     assert_eq!(success(&session), 507);
 }
@@ -51,34 +51,70 @@ fn create() {
 fn account_info() {
     let session = connection!("58290");
     let (_, wire) = one(&session, MessageType::ACCOUNT_INFO);
-    let account = Account::decode(wire).unwrap();
+    let account = Account::decode_info(wire).unwrap();
     assert_eq!(account.login, b"rs-test");
     assert_eq!(account.editor, b"admin");
-    assert!(account.has_password());
-    assert_eq!(account.key[1..], [0; 31]);
+    assert!(account.has_password);
+    assert_eq!(account.key, None);
+    assert_eq!(account.ignored_21, [0; 31]);
     assert_eq!(account.created, account.modified);
     assert_eq!(account.last_login, 0);
-    assert_eq!(account.encode().unwrap(), wire);
+    assert_eq!(account.encode_info().unwrap(), wire);
 
     let session = connection!("50184");
     let (_, wire) = one(&session, MessageType::ACCOUNT_INFO);
-    let account = Account::decode(wire).unwrap();
+    let account = Account::decode_info(wire).unwrap();
     assert_eq!(account.login, b"rs-nopw");
-    assert!(!account.has_password());
+    assert!(!account.has_password);
     // The server leaves the padding uninitialized; the codec keeps it.
     assert!(account.padding.iter().any(|&b| b != 0));
-    assert_eq!(account.encode().unwrap(), wire);
+    assert_eq!(account.encode_info().unwrap(), wire);
+}
+
+#[test]
+fn a_key_and_a_password_flag_stay_apart() {
+    let key = AccountKey::from_password(b"pw");
+    let mut account = Account {
+        key: Some(key.clone()),
+        has_password: true,
+        ..Account::default()
+    };
+    let wire = account.encode_info().unwrap();
+    assert_eq!(wire[0x20], 1);
+    assert_eq!(wire[0x21..0x40], [0; 31], "510 leaves the key out");
+    assert_eq!(Account::decode_info(&wire).unwrap().key, None);
+    let wire = account.encode_set().unwrap();
+    let sent = Account::decode_set(&wire).unwrap();
+    assert_eq!((sent.key, sent.has_password), (Some(key), false));
+
+    account.key = None;
+    let wire = account.encode_set().unwrap();
+    assert_eq!(wire[0x20..0x40], [0; 32], "511 keeps the key");
+    assert_eq!(
+        account.encode_create(),
+        Err(EncodeError::Invalid("account key"))
+    );
+    // 507 has no such meaning for zeros: they are the key.
+    let made = Account::decode_create(&wire).unwrap();
+    assert_eq!(made.encode_create().unwrap(), wire);
+
+    // Zeros would keep the current key without a word.
+    account.key = Some(AccountKey([0; AccountKey::LEN]));
+    assert!(matches!(
+        account.encode_set(),
+        Err(EncodeError::Invalid("account key"))
+    ));
 }
 
 #[test]
 fn rename() {
     let session = connection!("47988");
     let (_, wire) = one(&session, MessageType::SET_ACCOUNT);
-    let account = Account::decode(wire).unwrap();
+    let account = Account::decode_set(wire).unwrap();
     assert_eq!(account.editor, b"rs-test");
     assert_eq!(account.login, b"rs-test2");
-    assert_eq!(account.key, [0; 32]);
-    assert_eq!(account.encode().unwrap(), wire);
+    assert_eq!(account.key, None);
+    assert_eq!(account.encode_set().unwrap(), wire);
     assert_eq!(success(&session), 511);
 }
 
@@ -131,7 +167,7 @@ fn account_list() {
     // The first time is the modification time, not the creation time.
     let session = connection!("47992");
     let (_, wire) = one(&session, MessageType::ACCOUNT_INFO);
-    let account = Account::decode(wire).unwrap();
+    let account = Account::decode_info(wire).unwrap();
     assert_eq!(account.login, b"rs-test2");
     assert!(account.modified > account.created);
     let session = connection!("46880");

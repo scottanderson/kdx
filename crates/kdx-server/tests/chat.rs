@@ -61,7 +61,7 @@ async fn admin_and_member(addr: SocketAddr) -> (Client, Client) {
         Privilege::SetChatTopic,
     ]);
     let account = Account {
-        key: AccountKey::from_password(b"pw").0,
+        key: Some(AccountKey::from_password(b"pw")),
         privileges: own,
         privilege_mask: own,
         class_index: 1,

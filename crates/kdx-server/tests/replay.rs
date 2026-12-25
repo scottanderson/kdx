@@ -51,12 +51,12 @@ fn normalize(kind: MessageType, payload: &[u8]) -> String {
             format!("{list:?}")
         }
         MessageType::ACCOUNT_INFO => {
-            let mut account = Account::decode(payload).unwrap();
+            let mut account = Account::decode_info(payload).unwrap();
             account.created = 0;
             account.modified = 0;
             account.last_login = 0;
             account.padding.clear();
-            format!("{account:?} key {:?}", account.key)
+            format!("{account:?}")
         }
         MessageType::ACCOUNT_LIST => {
             let mut list = AccountListEntry::decode_list(payload).unwrap();
@@ -211,7 +211,7 @@ async fn linux_accounts_folder_access() {
     user.editor = b"admin".to_vec();
     providers.accounts.set_class(user).await.unwrap();
     let peer = Account {
-        key: AccountKey::from_password(b"lab-peer-pw!1").0,
+        key: Some(AccountKey::from_password(b"lab-peer-pw!1")),
         class_index: 1,
         login: b"peer".to_vec(),
         ..defaults::guest(0)

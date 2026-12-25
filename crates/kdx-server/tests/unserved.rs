@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 async fn start() -> SocketAddr {
     let now = time::now();
     let owner = Account {
-        key: AccountKey::from_password(b"pw").0,
+        key: Some(AccountKey::from_password(b"pw")),
         privileges: Privileges::of(&[
             Privilege::CanLogin,
             Privilege::SeeAllVolumes,

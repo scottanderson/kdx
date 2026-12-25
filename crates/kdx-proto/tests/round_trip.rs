@@ -62,7 +62,7 @@ fn reencode(kind: MessageType, p: &[u8]) -> Option<Vec<u8>> {
         M::FILE_LIST => FileListEntry::encode_list(&FileListEntry::decode_list(p).unwrap()),
         M::FILE_FOLDER_INFO => FileInfo::decode(p).unwrap().encode(),
         M::ACCOUNT_CLASS_INFO => AccountClass::decode_info(p).unwrap().encode_info(),
-        M::ACCOUNT_INFO => Account::decode(p).unwrap().encode(),
+        M::ACCOUNT_INFO => Account::decode_info(p).unwrap().encode_info(),
         M::ACCOUNT_LIST => {
             AccountListEntry::encode_list(&AccountListEntry::decode_list(p).unwrap())
         }
@@ -465,13 +465,13 @@ fn nonzero_gaps_round_trip() {
         login: a(),
         ..Account::default()
     }
-    .encode()
+    .encode_info()
     .unwrap();
     gaps(
         "510",
         wire,
-        &[0x58..0x76, 0x77..0x7a, 0x7e..0x80, 0x81..0x84],
-        |p| Account::decode(p).unwrap().encode().unwrap(),
+        &[0x21..0x40, 0x58..0x76, 0x77..0x7a, 0x7e..0x80, 0x81..0x84],
+        |p| Account::decode_info(p).unwrap().encode_info().unwrap(),
     );
     let wire = AccountListEntry::encode_list(&[AccountListEntry {
         login: a(),

@@ -656,11 +656,7 @@ async fn account_command(client: &mut Client, action: AccountAction) -> Result<(
             println!("class:      {}", account.class_index);
             println!(
                 "password:   {}",
-                if account.has_password() {
-                    "set"
-                } else {
-                    "none"
-                }
+                if account.has_password { "set" } else { "none" }
             );
             println!("saved by:   {}", text(&account.editor));
             println!(
@@ -676,7 +672,9 @@ async fn account_command(client: &mut Client, action: AccountAction) -> Result<(
             new_password,
         } => {
             let account = Account {
-                key: AccountKey::from_password(new_password.unwrap_or_default().as_bytes()).0,
+                key: Some(AccountKey::from_password(
+                    new_password.unwrap_or_default().as_bytes(),
+                )),
                 class_index: class,
                 name: name.unwrap_or_else(|| login.clone()).into_bytes(),
                 login: login.into_bytes(),
@@ -692,9 +690,7 @@ async fn account_command(client: &mut Client, action: AccountAction) -> Result<(
             new_password,
         } => {
             let mut account = client.account(login.as_bytes()).await?;
-            // 510 holds a password flag where 511 takes a key; zero keeps the key.
-            account.key =
-                new_password.map_or([0; 32], |p| AccountKey::from_password(p.as_bytes()).0);
+            account.key = new_password.map(|p| AccountKey::from_password(p.as_bytes()));
             account.editor = login.into_bytes();
             if let Some(rename) = rename {
                 account.login = rename.into_bytes();

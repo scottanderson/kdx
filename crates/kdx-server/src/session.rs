@@ -167,7 +167,7 @@ where
         })),
     };
     let key = match &target {
-        Ok(Some(Target::Account(found))) => Ok(Some(AccountKey(found.0.key))),
+        Ok(Some(Target::Account(found))) => Ok(found.0.key.clone()),
         Ok(Some(Target::Transfer { key, .. })) => Ok(Some(key.clone())),
         Ok(None) => Ok(None),
         Err(status) => Err(*status),
@@ -248,7 +248,7 @@ async fn target(ctx: &Ctx<'_>, name: &[u8]) -> std::result::Result<Option<Target
 async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
     let _changing = ctx.state.changing_accounts.lock().await;
     let (account, class) = match target(ctx, name).await {
-        Ok(Some(Target::Account(found))) if found.0.key == key.0 => *found,
+        Ok(Some(Target::Account(found))) if found.0.key.as_ref() == Some(key) => *found,
         Ok(_) => {
             tracing::info!("{}: the account changed during the login", ctx.peer);
             return false;
@@ -258,7 +258,7 @@ async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
             return false;
         }
     };
-    let mut session_key = AccountKey(account.key);
+    let mut session_key = key.clone();
     match random::<{ AccountKey::LEN / 2 }>() {
         Ok(half) => session_key.0[AccountKey::LEN / 2..].copy_from_slice(&half),
         Err(err) => {

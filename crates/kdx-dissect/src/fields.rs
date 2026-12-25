@@ -194,6 +194,16 @@ impl std::ops::Deref for AccountClassListEntry {
     }
 }
 
+/// 510 Account Info, which has the has-password flag where 507 and 511 have the key.
+pub struct AccountInfo(pub Account);
+
+impl std::ops::Deref for AccountInfo {
+    type Target = Account;
+    fn deref(&self) -> &Account {
+        &self.0
+    }
+}
+
 /// A value that prints inside a one-line list.
 trait Inline {
     fn inline(&self) -> String;
@@ -509,6 +519,11 @@ fields! {
     }
     Account {
         privileges, privilege_mask, key, created as time, modified as time,
+        last_login as time, ignored_58, class_index, color, ignored_7e, login, name, comments,
+        editor, padding as blob,
+    }
+    AccountInfo {
+        privileges, privilege_mask, has_password, ignored_21, created as time, modified as time,
         last_login as time, ignored_58, class_index, color, ignored_7e, login, name, comments,
         editor, padding as blob,
     }

@@ -57,7 +57,7 @@ async fn member(boss: &mut Client, addr: SocketAddr, name: &[u8], own: &[Privile
     let mut privileges = vec![Privilege::CanLogin];
     privileges.extend_from_slice(own);
     let account = Account {
-        key: AccountKey::from_password(b"pw").0,
+        key: Some(AccountKey::from_password(b"pw")),
         privileges: Privileges::of(&privileges),
         privilege_mask: Privileges::decode([0xff; Privileges::LEN]),
         class_index: 1,

@@ -11,7 +11,8 @@ use crate::error::StoreError;
 /// Storage for accounts and account classes.
 ///
 /// The server checks privileges and fills in times and editors; a provider
-/// only stores the records. Logins compare as bytes.
+/// only stores the records. Logins compare as bytes. The server gives each
+/// account that it creates a key, and nobody can log in to one without.
 ///
 /// A read that fails returns its error, never an empty answer, so the server
 /// refuses the request instead of acting on accounts that it did not read.

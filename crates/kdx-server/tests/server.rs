@@ -576,7 +576,7 @@ async fn a_login_keeps_an_account_change_made_during_the_handshake() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_password_change_during_the_handshake_refuses_the_login() {
     let (guest, _, changed, kept) =
-        change_during_login(|guest| guest.key = AccountKey::from_password(b"new").0).await;
+        change_during_login(|guest| guest.key = Some(AccountKey::from_password(b"new"))).await;
     assert!(guest.is_err());
     assert_eq!(kept, changed);
 }

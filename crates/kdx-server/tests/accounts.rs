@@ -71,7 +71,7 @@ async fn event(client: &mut Client, kind: MessageType) -> Vec<u8> {
 /// An account in the User class with `password`, which sets `own` itself.
 fn member(login: &[u8], password: &[u8], own: &[Privilege]) -> Account {
     Account {
-        key: AccountKey::from_password(password).0,
+        key: Some(AccountKey::from_password(password)),
         privileges: Privileges::of(own),
         privilege_mask: Privileges::of(own),
         class_index: USER_CLASS,
@@ -95,8 +95,9 @@ async fn accounts_can_be_made_changed_and_deleted() {
     assert_eq!(code(&err), ErrorCode::EXISTS);
 
     let stored = boss.account(b"alice").await.unwrap();
-    assert_eq!(stored.key[0], 1, "the key is a has-password flag");
-    assert_eq!(stored.key[1..], [0; 31]);
+    assert!(stored.has_password);
+    assert_eq!(stored.key, None, "510 never holds the key");
+    assert_eq!(stored.ignored_21, [0; 31]);
     assert_eq!(stored.editor, b"admin");
     assert_eq!(stored.name, b"Alice", "the name is filtered");
     assert_eq!(stored.created, stored.modified);
@@ -118,7 +119,7 @@ async fn accounts_can_be_made_changed_and_deleted() {
     let renamed = Account {
         login: b"alicia".to_vec(),
         editor: b"alice".to_vec(),
-        key: [0; 32],
+        key: None,
         ..account.clone()
     };
     tokio::time::sleep(Duration::from_millis(5)).await;
@@ -296,7 +297,7 @@ async fn a_renamed_account_keeps_its_users() {
     let renamed = Account {
         login: b"pal".to_vec(),
         editor: b"peer".to_vec(),
-        key: [0; 32],
+        key: None,
         ..member(b"peer", b"", &[Privilege::ChangeOwnPassword])
     };
     boss.set_account(&renamed).await.unwrap();
@@ -310,7 +311,7 @@ async fn a_renamed_account_keeps_its_users() {
 async fn create_and_set_class_ignore_the_editor_length() {
     let addr = start().await;
     let mut boss = admin(addr).await;
-    let mut account = member(b"short", b"pw", &[]).encode().unwrap();
+    let mut account = member(b"short", b"pw", &[]).encode_create().unwrap();
     account[0x7d] = 0xff;
     boss.request(MessageType::CREATE_ACCOUNT, &account)
         .await
@@ -480,7 +481,7 @@ async fn two_changes_to_one_account_at_once_both_stay() {
     let mut boss = admin(addr).await;
     let mut user = login(addr, b"alice", b"pw").await.unwrap();
     let renamed = Account {
-        key: [0; AccountKey::LEN],
+        key: None,
         name: b"Alice B".to_vec(),
         editor: b"alice".to_vec(),
         ..alice
@@ -490,5 +491,22 @@ async fn two_changes_to_one_account_at_once_both_stay() {
     password.unwrap();
     let kept = accounts.0.account(b"alice").await.unwrap().unwrap();
     assert_eq!(kept.name, b"Alice B");
-    assert_eq!(kept.key, AccountKey::from_password(b"new").0);
+    assert_eq!(kept.key, Some(AccountKey::from_password(b"new")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_with_no_key_can_not_log_in() {
+    let bob = Account {
+        key: None,
+        ..member(b"bob", b"", &[])
+    };
+    let accounts = vec![member(b"alice", b"", &[]), bob];
+    let accounts = InMemoryAccountProvider::new(accounts, defaults::classes(0));
+    let addr = start_with(Providers {
+        accounts: Arc::new(accounts),
+        ..Providers::kdx(ADMIN_PASSWORD)
+    })
+    .await;
+    login(addr, b"alice", b"").await.unwrap();
+    assert!(login(addr, b"bob", b"").await.is_err());
 }

@@ -57,7 +57,7 @@ pub fn admin(key: &AccountKey, time: u64) -> Account {
     Account {
         privileges: own,
         privilege_mask: own,
-        key: key.0,
+        key: Some(key.clone()),
         created: time,
         modified: time,
         class_index: 0,
@@ -70,7 +70,7 @@ pub fn admin(key: &AccountKey, time: u64) -> Account {
 /// The `guest` account, in the Guest class, with no password.
 pub fn guest(time: u64) -> Account {
     Account {
-        key: AccountKey::EMPTY_PASSWORD.0,
+        key: Some(AccountKey::EMPTY_PASSWORD),
         created: time,
         modified: time,
         class_index: 2,

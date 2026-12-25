@@ -371,14 +371,14 @@ fn accounts() {
 
     let session = connection!("59006");
     let wire = one(&session, MessageType::ACCOUNT_INFO);
-    let account = Account::decode(wire).unwrap();
+    let account = Account::decode_info(wire).unwrap();
     assert_eq!(account.login, b"admin");
     assert_eq!(account.name, b"Administrator");
     assert_eq!(account.privilege_mask, account.privileges);
-    assert!(account.has_password());
+    assert!(account.has_password);
     assert_eq!(account.class_index, 0);
     assert!(account.editor.is_empty());
-    assert_eq!(account.encode().unwrap(), wire);
+    assert_eq!(account.encode_info().unwrap(), wire);
 }
 
 #[test]
