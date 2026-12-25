@@ -12,12 +12,15 @@ use crate::error::StoreError;
 ///
 /// The server checks privileges and fills in times and editors; a provider
 /// only stores the records. Logins compare as bytes.
+///
+/// A read that fails returns its error, never an empty answer, so the server
+/// refuses the request instead of acting on accounts that it did not read.
 #[async_trait]
 pub trait AccountProvider: Send + Sync {
-    /// The account with `login`.
-    async fn account(&self, login: &[u8]) -> Option<Account>;
+    /// The account with `login`, or `None` if there is none.
+    async fn account(&self, login: &[u8]) -> Result<Option<Account>, StoreError>;
     /// Every account.
-    async fn accounts(&self) -> Vec<Account>;
+    async fn accounts(&self) -> Result<Vec<Account>, StoreError>;
     /// Adds an account; [`StoreError::Exists`] if its login is taken.
     async fn create(&self, account: Account) -> Result<(), StoreError>;
     /// Replaces the account `login`, and renames it if `account.login` differs.
@@ -25,14 +28,30 @@ pub trait AccountProvider: Send + Sync {
     /// Removes the account `login` and returns it.
     async fn delete(&self, login: &[u8]) -> Result<Account, StoreError>;
     /// Every class, in index order.
-    async fn classes(&self) -> Vec<AccountClass>;
+    async fn classes(&self) -> Result<Vec<AccountClass>, StoreError>;
     /// Replaces the class with `class.index`.
     async fn set_class(&self, class: AccountClass) -> Result<(), StoreError>;
 
-    /// The class with `index`.
-    async fn class(&self, index: u8) -> Option<AccountClass> {
-        self.classes().await.into_iter().find(|c| c.index == index)
+    /// The class with `index`, or `None` if there is none.
+    async fn class(&self, index: u8) -> Result<Option<AccountClass>, StoreError> {
+        let classes = self.classes().await?;
+        Ok(classes.into_iter().find(|c| c.index == index))
     }
+}
+
+/// The account with `login` and its class.
+///
+/// A class that can't be read is an error, not a missing class, which would
+/// let the account set every privilege.
+pub(crate) async fn account_with_class(
+    accounts: &dyn AccountProvider,
+    login: &[u8],
+) -> Result<Option<(Account, Option<AccountClass>)>, StoreError> {
+    let Some(account) = accounts.account(login).await? else {
+        return Ok(None);
+    };
+    let class = accounts.class(account.class_index).await?;
+    Ok(Some((account, class)))
 }
 
 /// The privileges that Override does not grant: a user keeps their own value of each.
@@ -119,16 +138,13 @@ impl InMemoryAccountProvider {
 
 #[async_trait]
 impl AccountProvider for InMemoryAccountProvider {
-    async fn account(&self, login: &[u8]) -> Option<Account> {
-        self.read()
-            .accounts
-            .iter()
-            .find(|a| a.login == login)
-            .cloned()
+    async fn account(&self, login: &[u8]) -> Result<Option<Account>, StoreError> {
+        let inner = self.read();
+        Ok(inner.accounts.iter().find(|a| a.login == login).cloned())
     }
 
-    async fn accounts(&self) -> Vec<Account> {
-        self.read().accounts.clone()
+    async fn accounts(&self) -> Result<Vec<Account>, StoreError> {
+        Ok(self.read().accounts.clone())
     }
 
     async fn create(&self, account: Account) -> Result<(), StoreError> {
@@ -164,8 +180,8 @@ impl AccountProvider for InMemoryAccountProvider {
         Ok(inner.accounts.remove(at))
     }
 
-    async fn classes(&self) -> Vec<AccountClass> {
-        self.read().classes.clone()
+    async fn classes(&self) -> Result<Vec<AccountClass>, StoreError> {
+        Ok(self.read().classes.clone())
     }
 
     async fn set_class(&self, class: AccountClass) -> Result<(), StoreError> {
