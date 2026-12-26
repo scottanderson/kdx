@@ -2,10 +2,15 @@
 //!
 //! Prints each UDP registration sent to the tracker port. Then, for each TCP connection
 //! to the client, server, tracker, or GConsole port, prints both handshakes, finds the
-//! account key from the candidate passwords, then decrypts and dumps every session message
-//! in capture order.
+//! account key from the candidate passwords, then decrypts every session message in
+//! capture order and prints the fields of its payload. A payload gets a hex dump only when
+//! no codec reproduces it.
 
-mod audit;
+mod fields;
+mod payload;
+
+#[cfg(test)]
+mod doc_tables;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -16,37 +21,8 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use etherparse::{NetSlice, SlicedPacket, TransportSlice};
 use kdx_proto::handshake::{compute_auth, Hello, Proof, SUB_PROTOCOL_GCONSOLE};
-use kdx_proto::msg::admin::{
-    Account, AccountClass, AccountClassIndex, AccountListEntry, AccountLogin, ChangeOwnPassword,
-    DisconnectMessage, DisconnectUser, ExitTerminateProcess, ExtraServerInfo, FolderAccess,
-    FolderAccessItem, GetFolderAccessList, HistoryList, HistoryRecord, MonitoredConnection,
-    ProcessList, RcvBroadcast, SendBroadcast, ShutdownServer, YourAddress,
-};
-use kdx_proto::msg::chat::{
-    ChatDeleted, ChatId, ChatInvitation, ChatInvite, ChatListEntry, ChatRecord, ChatText,
-    ChatTopicChanged, ChatUserChange, ChatWindowInfo, DccAddress, JoinChat, SetChatTopic,
-};
-use kdx_proto::msg::dcc::{Skpk, StartVoiceReply, VoiceFormat};
-use kdx_proto::msg::file::{
-    CatalogStatus, CreateFolder, FileInfo, FileListEntry, FileSearch, FileSearchEntry,
-    GenerateCatalog, LaunchFile, MoveItems, MoveToTrash, SetFileInfo, SetVolumeInfo, VolumeInfo,
-};
-use kdx_proto::msg::gconsole::{Draw, DrawRecord, Key, Mouse, OpenWindow, Point, Rect};
-use kdx_proto::msg::news::{
-    NewsMessage, NewsMessageChange, NewsMessageId, NewsMessages, NewsgroupEntry, NewsgroupId,
-    NewsgroupInfo, PostNewsMessage,
-};
-use kdx_proto::msg::server_info::{ServerGreeting, ServerIcon, ServerSettings};
-use kdx_proto::msg::tracker::{
-    GetServerList, GroupListEntry, ServerListEntry, TrackerSettings, TrackerStats,
-};
-use kdx_proto::msg::transfer::{
-    DownloadFile, DownloadInfo, NotifySpeedLimit, UploadFile, UploadReply,
-};
-use kdx_proto::msg::user::{MiniUserIcon, MiniUserIconChanged, RegistrationNotice, UserDeparted};
-use kdx_proto::msg::user_info::GetUserInfo;
-use kdx_proto::msg::{FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord};
-use kdx_proto::registration::Registration;
+use kdx_proto::msg::dcc::Skpk;
+use kdx_proto::msg::{FilePath, ServerInfo};
 use kdx_proto::session::{Header, Scramble, SessionCipher};
 use kdx_proto::{AccountKey, MessageType};
 use pcap_file::pcap::PcapReader;
@@ -71,9 +47,6 @@ struct Args {
     /// Write each connection's reassembled streams to DIR as `<source port>.c2s.bin` and `.s2c.bin`.
     #[arg(long, value_name = "DIR")]
     export: Option<PathBuf>,
-    /// After each payload, say whether its `kdx-proto` codec re-encodes it byte for byte.
-    #[arg(long)]
-    audit: bool,
     /// Print only a fenced inventory: one line per hello, proof, message and
     /// registration, in frame order, as the capture notes carry it.
     #[arg(long)]
@@ -271,7 +244,7 @@ fn main() -> Result<()> {
         let mut found = Vec::new();
         for (_, streams, output, _) in pending.iter_mut().filter(|(_, _, o, _)| o.is_none()) {
             let mut items = Vec::new();
-            if let Some(new_keys) = dissect(streams, &keys, args.audit, &mut items) {
+            if let Some(new_keys) = dissect(streams, &keys, &mut items) {
                 found.extend(new_keys);
                 *output = Some(items);
             }
@@ -285,7 +258,7 @@ fn main() -> Result<()> {
     for (index, (title, streams, output, conn)) in pending.into_iter().enumerate() {
         let items = output.unwrap_or_else(|| {
             let mut items = Vec::new();
-            dissect(&streams, &keys, args.audit, &mut items);
+            dissect(&streams, &keys, &mut items);
             let (frame, dir) = items
                 .last()
                 .map_or_else(|| (0, Dir::ClientToServer), |item| (item.frame, item.dir));
@@ -333,13 +306,13 @@ struct Item {
     frame: usize,
     dir: Dir,
     what: What,
-    /// The summary, audit and dump lines under the item in the full output.
+    /// The field, problem and dump lines under the item in the full output.
     detail: String,
 }
 
 enum What {
-    Hello(String),
-    Proof(String),
+    Hello,
+    Proof,
     /// The key that matched the proofs; it has no frame of its own.
     Key(String),
     Message {
@@ -358,8 +331,8 @@ impl Item {
     /// The `what` column of `--inventory`, or `None` for a line it leaves out.
     fn inventory(&self) -> Option<String> {
         Some(match &self.what {
-            What::Hello(_) => "hello".to_owned(),
-            What::Proof(_) => "proof".to_owned(),
+            What::Hello => "hello".to_owned(),
+            What::Proof => "proof".to_owned(),
             What::Key(_) => return None,
             What::Message { kind, len, .. } if is_data(*kind) => {
                 format!("{kind} data header, {len} bytes")
@@ -379,8 +352,8 @@ impl Item {
     fn write_text(&self, out: &mut String) {
         let Self { frame, dir, .. } = self;
         match &self.what {
-            What::Hello(text) => writeln!(out, "  [{frame}] {dir} hello: {text}"),
-            What::Proof(text) => writeln!(out, "  [{frame}] {dir} proof: {text}"),
+            What::Hello => writeln!(out, "  [{frame}] {dir} hello"),
+            What::Proof => writeln!(out, "  [{frame}] {dir} proof"),
             What::Key(text) => writeln!(out, "  key: {text}"),
             What::Message {
                 txid,
@@ -414,7 +387,6 @@ const fn is_data(kind: MessageType) -> bool {
 fn dissect(
     streams: &[Stream; 2],
     keys: &[(String, AccountKey)],
-    audit: bool,
     items: &mut Vec<Item>,
 ) -> Option<Vec<(String, AccountKey)>> {
     let item = |frame, dir, what| Item {
@@ -445,16 +417,10 @@ fn dissect(
                 return Some(Vec::new());
             }
         };
-        let text = format!(
-            "sub-protocol {} version {} sub-version {:#04x} challenge {} nonce {} name {}",
-            quoted(&hello.sub_protocol),
-            hello.version,
-            hello.sub_version,
-            hello.challenge,
-            hex::encode(hello.nonce),
-            quoted(&hello.name)
-        );
-        items.push(item(frame, dir, What::Hello(text)));
+        items.push(Item {
+            detail: field_lines(&hello),
+            ..item(frame, dir, What::Hello)
+        });
         hellos.push((hello, len));
     }
 
@@ -470,13 +436,10 @@ fn dissect(
                 return Some(Vec::new());
             }
         };
-        let text = format!(
-            "status {:?} auth {} response {}",
-            proof.status,
-            hex::encode(proof.auth),
-            quoted(&proof.response)
-        );
-        items.push(item(frame, dir, What::Proof(text)));
+        items.push(Item {
+            detail: field_lines(&proof),
+            ..item(frame, dir, What::Proof)
+        });
         proofs.push(proof);
     }
 
@@ -561,28 +524,8 @@ fn dissect(
                         ));
                     }
                 }
-                match summary(header.kind, &payload) {
-                    Ok(Some(text)) => writeln!(out, "      = {text}").unwrap(),
-                    Ok(None) => {}
-                    Err(err) => writeln!(out, "      ! {err}").unwrap(),
-                }
-                if audit {
-                    match audit::roundtrip(header.kind, &payload) {
-                        audit::Outcome::Same | audit::Outcome::Undecodable => {}
-                        audit::Outcome::NoCodec if payload.is_empty() => {}
-                        audit::Outcome::NoCodec => writeln!(out, "      ~ no codec").unwrap(),
-                        audit::Outcome::Trailing(n) => {
-                            writeln!(out, "      ~ trailing: {n} bytes after the message").unwrap();
-                        }
-                        audit::Outcome::Mismatch(how) => {
-                            writeln!(out, "      ~ mismatch: {how}").unwrap();
-                        }
-                    }
-                }
-                out.push_str(&hexdump(&payload[..payload.len().min(MAX_DUMP)], "      "));
-                if payload.len() > MAX_DUMP {
-                    writeln!(out, "      … {} more bytes", payload.len() - MAX_DUMP).unwrap();
-                }
+                let report = payload::describe(header.kind, &payload, "      ");
+                write_report(&mut out, report, &payload, "      ");
                 items.push(Item {
                     frame,
                     dir,
@@ -601,939 +544,41 @@ fn dissect(
     Some(new_keys)
 }
 
+/// The fields of a handshake struct, one per line under its item.
+fn field_lines(value: &impl fields::Fields) -> String {
+    let mut out = fields::Out::new("      ");
+    value.fields(&mut out);
+    out.finish()
+}
+
 /// Describes a registration datagram, or why the tracker would drop it.
 fn registration(frame: usize, src: SocketAddr, dst: SocketAddr, datagram: &[u8]) -> String {
     let mut out = format!(
         "[{frame}] registration {src} -> {dst} len {}\n",
         datagram.len()
     );
-    let r = match Registration::decode(datagram) {
-        Ok(r) => r,
-        Err(err) => {
-            writeln!(out, "    ! {err}").unwrap();
-            out.push_str(&hexdump(datagram, "    "));
-            return out;
-        }
-    };
-    write!(
-        out,
-        "    = checksum ok, flags {:#x} server id {} server port {} users {} login {} name {} description {}",
-        r.flags,
-        hex(&r.server_id),
-        r.server_port,
-        r.users,
-        quoted(&r.login),
-        quoted(&r.name),
-        quoted(&r.description)
-    )
-    .unwrap();
-    for (label, s) in [
-        ("ignored_33", &r.ignored_33),
-        ("ignored_37", &r.ignored_37),
-        ("ignored_3e", &r.ignored_3e),
-        ("ignored_3f", &r.ignored_3f),
-    ] {
-        if !s.is_empty() {
-            write!(out, " {label} {}", quoted(s)).unwrap();
-        }
-    }
-    let groups: Vec<String> = r
-        .groups
-        .iter()
-        .filter(|g| !g.is_empty())
-        .map(|g| quoted(g))
-        .collect();
-    write!(out, " groups [{}]", groups.join(", ")).unwrap();
-    if r.padding.iter().any(|&b| b != 0) {
-        write!(out, " padding {}", hex(&r.padding)).unwrap();
-    }
-    out.push('\n');
+    let report = payload::registration(datagram, "    ");
+    write_report(&mut out, report, datagram, "    ");
     out
 }
 
-/// Describes a payload whose layout `kdx_proto::msg` knows.
-fn summary(kind: MessageType, payload: &[u8]) -> Result<Option<String>> {
-    let user = |u: &UserRecord| {
-        format!(
-            "user {} {} mini icon {} flags {:#04x} icon {} bytes info {}",
-            u.user_id,
-            quoted(&u.nick),
-            u.mini_icon,
-            u.flags,
-            u.icon.len(),
-            quoted(&u.info)
-        )
+/// Appends a payload's fields, then the reason and a hex dump if they don't tell all of it.
+fn write_report(out: &mut String, report: payload::Report, payload: &[u8], indent: &str) {
+    use payload::Outcome;
+    out.push_str(&report.fields);
+    let why = match report.outcome {
+        Outcome::Same => return,
+        Outcome::NoCodec if payload.is_empty() => return,
+        Outcome::NoCodec => "~ no codec".to_owned(),
+        Outcome::Undecodable(err) => format!("! {err}"),
+        Outcome::Trailing(n) => format!("~ trailing: {n} bytes after the message"),
+        Outcome::Mismatch(how) => format!("~ mismatch: {how}"),
     };
-    let class = |c: &AccountClass| {
-        format!(
-            "class {} {} privileges {}",
-            c.index,
-            quoted(&c.name),
-            hex(&c.privileges.encode())
-        )
-    };
-    let history = |r: &HistoryRecord| {
-        let mut text = format!(
-            "time {} kind {} user {} {} login {} from {}",
-            r.time,
-            r.kind,
-            r.user_id,
-            quoted(&r.nick),
-            quoted(&r.login),
-            quoted(&r.address)
-        );
-        if !r.detail.is_empty() {
-            text += &format!(" detail {}", quoted(&r.detail));
-        }
-        if !r.path.0.is_empty() {
-            text += &format!(" path {}", path(&r.path));
-        }
-        text
-    };
-    let text = match kind {
-        MessageType::STATUS => match Status::decode(payload)? {
-            Status::Success { value } => format!("success {value:#x}"),
-            Status::Error {
-                code,
-                request,
-                module,
-                line,
-                extra,
-                ..
-            } => format!(
-                "error {code:#x} for {request} at module {module:#x} line {line} extra {extra:#x}"
-            ),
-            Status::TrackerError { code, request } => format!("error {code:#x} for {request}"),
-        },
-        MessageType::SET_IDENTITY | MessageType::USER_CHANGED | MessageType::USER_JOINED => {
-            user(&UserRecord::decode(payload)?.0)
-        }
-        MessageType::USER_LIST => UserRecord::decode_list(payload)?
-            .iter()
-            .map(user)
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::USER_DEPARTED => {
-            let departed = UserDeparted::decode(payload)?;
-            format!("user {} kind {}", departed.user_id, departed.kind)
-        }
-        MessageType::SERVER_INFO => {
-            let info = ServerInfo::decode(payload)?;
-            format!(
-                "you are user {}, server {} version {} name {} description {}",
-                info.user_id,
-                info.file_transfer_port,
-                info.version,
-                quoted(&info.name),
-                quoted(&info.description)
-            )
-        }
-        MessageType::SERVER_ICON => format!("{} bytes", ServerIcon::decode(payload)?.0.len()),
-        MessageType::SERVER_GREETING => quoted(&ServerGreeting::decode(payload)?.text),
-        MessageType::SET_MINI_USER_ICON => {
-            format!("icon {}", MiniUserIcon::decode(payload)?.index)
-        }
-        MessageType::MINI_USER_ICON_CHANGED => {
-            let changed = MiniUserIconChanged::decode(payload)?;
-            format!("user {} icon {}", changed.user_id, changed.icon.index)
-        }
-        MessageType::REGISTRATION_NOTICE => {
-            let notice = RegistrationNotice::decode(payload)?;
-            format!(
-                "value {} ({})",
-                notice.certificate_len,
-                if notice.is_registered() {
-                    "registered"
-                } else {
-                    "unregistered"
-                }
-            )
-        }
-        MessageType::SEND_PRIVATE_MESSAGE | MessageType::INCOMING_PRIVATE_MESSAGE => {
-            let message = PrivateMessage::decode(payload)?;
-            format!("user {} text {}", message.user_id, quoted(&message.text))
-        }
-        MessageType::GET_FILE_LIST | MessageType::GET_FILE_FOLDER_INFO => {
-            path(&FilePath::decode(payload)?)
-        }
-        MessageType::DISCONNECT_USER => {
-            let request = DisconnectUser::decode(payload)?;
-            format!(
-                "user {} ban {} s options {:#x} message {}",
-                request.user_id,
-                request.ban_seconds,
-                request.options,
-                quoted(&request.message)
-            )
-        }
-        MessageType::DISCONNECT_MESSAGE => {
-            let notice = DisconnectMessage::decode(payload)?;
-            format!(
-                "from user {} {} flags {:#x} message {}",
-                notice.user_id,
-                quoted(&notice.name),
-                notice.flags,
-                quoted(&notice.message)
-            )
-        }
-        MessageType::GET_USER_INFO => format!("user {}", GetUserInfo::decode(payload)?.user_id),
-        MessageType::USER_INFO => {
-            let info = UserInfo::decode(payload)?;
-            format!(
-                "user {} {} login {} from {}",
-                info.user_id,
-                quoted(&info.nick),
-                quoted(&info.login),
-                quoted(&info.address)
-            )
-        }
-        MessageType::DELETE_CHAT
-        | MessageType::LEAVE_CHAT
-        | MessageType::GET_CHAT
-        | MessageType::GET_CHAT_DCC_ADDRESSES => format!("chat {}", ChatId::decode(payload)?.0),
-        MessageType::SEND_BROADCAST_MESSAGE => {
-            let broadcast = SendBroadcast::decode(payload)?;
-            format!(
-                "relayed {:#x} text {}",
-                broadcast.relayed,
-                quoted(&broadcast.text)
-            )
-        }
-        MessageType::RCV_BROADCAST_MESSAGE => {
-            let broadcast = RcvBroadcast::decode(payload)?;
-            format!(
-                "from user {} relayed {:#x} text {}",
-                broadcast.user_id,
-                broadcast.relayed,
-                quoted(&broadcast.text)
-            )
-        }
-        MessageType::SHUTDOWN_SERVER => {
-            let request = ShutdownServer::decode(payload)?;
-            format!(
-                "mode {:#x} message {}",
-                request.mode,
-                quoted(&request.message)
-            )
-        }
-        MessageType::JOIN_CHAT => {
-            let join = JoinChat::decode(payload)?;
-            format!("chat {} key {:#x}", join.chat_id, join.key)
-        }
-        MessageType::CHAT_WINDOW_INFO | MessageType::CREATE_PRIVATE_CHAT_REPLY => {
-            let window = ChatWindowInfo::decode(payload)?;
-            format!(
-                "chat {} {} members {:?}",
-                window.chat_id,
-                quoted(&window.name),
-                window.members
-            )
-        }
-        MessageType::CHAT_USER_JOINED | MessageType::CHAT_USER_DEPARTED => {
-            let change = ChatUserChange::decode(payload)?;
-            format!("chat {} user {}", change.chat_id, change.user_id)
-        }
-        MessageType::SEND_CHAT_TEXT | MessageType::RECEIVE_CHAT_TEXT => {
-            let chat = ChatText::decode(payload)?;
-            format!(
-                "chat {} user {} text {}",
-                chat.chat_id,
-                chat.user_id,
-                quoted(&chat.text)
-            )
-        }
-        MessageType::SET_CHAT_TOPIC => {
-            let set = SetChatTopic::decode(payload)?;
-            format!("chat {} topic {}", set.chat_id, quoted(&set.topic))
-        }
-        MessageType::CHAT_TOPIC_CHANGED => {
-            let topic = ChatTopicChanged::decode(payload)?;
-            format!(
-                "chat {} topic {} by {} {}",
-                topic.chat_id,
-                quoted(&topic.topic),
-                topic.user_id,
-                quoted(&topic.nick)
-            )
-        }
-        MessageType::CHAT_INVITE => {
-            let invite = ChatInvite::decode(payload)?;
-            format!(
-                "chat {} users {:?} message {}",
-                invite.chat_id,
-                invite.user_ids,
-                quoted(&invite.message)
-            )
-        }
-        MessageType::CHAT_INVITATION => {
-            let invitation = ChatInvitation::decode(payload)?;
-            format!(
-                "chat {} {} key {:#x} from user {} message {}",
-                invitation.chat_id,
-                quoted(&invitation.name),
-                invitation.key,
-                invitation.user_id,
-                quoted(&invitation.message)
-            )
-        }
-        MessageType::CHAT_LIST => ChatListEntry::decode_list(payload)?
-            .iter()
-            .map(|c| {
-                format!(
-                    "chat {} {} ({} members)",
-                    c.chat_id,
-                    quoted(&c.name),
-                    c.member_count
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::CHAT_DCC_ADDRESSES => DccAddress::decode_list(payload)?
-            .iter()
-            .map(|d| format!("user {} {}", d.user_id, quoted(&d.address)))
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::CREATE_CHAT | MessageType::CHAT_INFO | MessageType::SET_CHAT => {
-            let chat = ChatRecord::decode(payload)?;
-            format!(
-                "chat {} {} {} flags {:#x}",
-                chat.chat_id,
-                quoted(&chat.name),
-                quoted(&chat.description),
-                chat.flags
-            )
-        }
-        MessageType::CHAT_DELETED => {
-            let deleted = ChatDeleted::decode(payload)?;
-            format!("chat {} by user {}", deleted.chat_id, deleted.user_id)
-        }
-        MessageType::FILE_LIST => FileListEntry::decode_list(payload)?
-            .iter()
-            .map(|e| {
-                if e.is_folder() {
-                    format!("{}/", quoted(&e.name))
-                } else {
-                    format!("{} {} bytes", quoted(&e.name), e.size)
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::FILE_FOLDER_INFO => {
-            let info = FileInfo::decode(payload)?;
-            format!(
-                "{} kind {} size {}",
-                quoted(&info.name),
-                quoted(&info.kind),
-                info.size
-            )
-        }
-        MessageType::CREATE_FOLDER => {
-            let create = CreateFolder::decode(payload)?;
-            format!(
-                "{} in {} access {} owner {}",
-                quoted(&create.name),
-                path(&create.path),
-                quoted(&create.access),
-                quoted(&create.owner)
-            )
-        }
-        MessageType::CREATE_ALIAS | MessageType::MOVE_FILE_FOLDER => {
-            let request = MoveItems::decode(payload)?;
-            format!(
-                "{} from {} to {}",
-                names(&request.names),
-                path(&request.source),
-                path(&request.destination)
-            )
-        }
-        MessageType::MOVE_TO_TRASH => {
-            let request = MoveToTrash::decode(payload)?;
-            format!("{} in {}", names(&request.names), path(&request.folder))
-        }
-        MessageType::SET_FILE_FOLDER_INFO => {
-            let set = SetFileInfo::decode(payload)?;
-            format!(
-                "{} flags {:#x} name {}",
-                path(&set.path),
-                set.flags,
-                quoted(&set.name)
-            )
-        }
-        MessageType::VOLUME_INFO => {
-            let volume = VolumeInfo::decode(payload)?;
-            format!(
-                "{} format {} comments {} disk type {} icon {:#x} flags {:#x} of {:#x}",
-                quoted(&volume.name),
-                quoted(&volume.format),
-                quoted(&volume.comments),
-                volume.disk_type,
-                volume.icon,
-                volume.flags,
-                volume.flags_mask
-            )
-        }
-        MessageType::SET_VOLUME_INFO => {
-            let set = SetVolumeInfo::decode(payload)?;
-            format!(
-                "{} flags {:#x} new name {} comments {}",
-                quoted(&set.name),
-                set.flags,
-                quoted(&set.new_name),
-                quoted(&set.comments)
-            )
-        }
-        MessageType::DOWNLOAD_FILE => {
-            let request = DownloadFile::decode(payload)?;
-            format!(
-                "{} from {} options {:#x}",
-                path(&request.path),
-                request.data_offset,
-                request.options
-            )
-        }
-        MessageType::DOWNLOAD_FILE_REPLY => {
-            let info = DownloadInfo::decode(payload)?;
-            format!(
-                "{} data {} bytes rsrc {} bytes",
-                quoted(&info.strings.name),
-                info.data_size,
-                info.rsrc_size
-            )
-        }
-        MessageType::UPLOAD_FILE => {
-            let request = UploadFile::decode(payload)?;
-            format!(
-                "{} into {} data {} bytes options {:#x}",
-                quoted(&request.strings.name),
-                path(&request.folder),
-                request.data_size,
-                request.options
-            )
-        }
-        MessageType::UPLOAD_FILE_REPLY => {
-            let reply = UploadReply::decode(payload)?;
-            format!("send data from {}", reply.data_offset)
-        }
-        MessageType::LAUNCH_FILE => path(&LaunchFile::decode(payload)?.path),
-        MessageType::GENERATE_CATALOG => {
-            let catalog = GenerateCatalog::decode(payload)?;
-            if catalog.flags & GenerateCatalog::CANCEL != 0 {
-                "cancel".to_owned()
-            } else {
-                format!("start, flags {:#x}", catalog.flags)
-            }
-        }
-        MessageType::GENERATE_CATALOG_STATUS => {
-            let status = CatalogStatus::decode(payload)?;
-            let done = if status.is_done() { ", done" } else { "" };
-            format!("{} items{done}", status.items)
-        }
-        MessageType::FILE_SEARCH => {
-            format!("query {}", quoted(&FileSearch::decode(payload)?.query))
-        }
-        MessageType::FILE_SEARCH_REPLY => FileSearchEntry::decode_list(payload)?
-            .iter()
-            .map(|e| format!("{} {} bytes", path(&e.path), e.size))
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::NOTIFY_SPEED_LIMIT => format!(
-            "{} B/s",
-            NotifySpeedLimit::decode(payload)?.bytes_per_second
-        ),
-        MessageType::NEWSGROUP_LIST => NewsgroupEntry::decode_list(payload)?
-            .iter()
-            .map(|g| {
-                format!(
-                    "group {} {} ({} messages)",
-                    g.group_id,
-                    quoted(&g.name),
-                    g.message_count
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::DELETE_NEWSGROUP
-        | MessageType::GET_NEWSGROUP
-        | MessageType::GET_NEWS_MESSAGES => format!("group {}", NewsgroupId::decode(payload)?.0),
-        MessageType::GET_NEWS_MESSAGE | MessageType::DELETE_NEWS_MESSAGE => {
-            let id = NewsMessageId::decode(payload)?;
-            format!("group {} message {}", id.group_id, id.message_id)
-        }
-        MessageType::NEWS_MESSAGE => {
-            let (m, _) = NewsMessage::decode(payload)?;
-            format!(
-                "group {} message {} {} by {} login {}, {} bytes",
-                m.group_id,
-                m.message_id,
-                quoted(&m.subject),
-                quoted(&m.poster),
-                quoted(&m.login),
-                m.body.len()
-            )
-        }
-        MessageType::POST_NEWS_MESSAGE => {
-            let post = PostNewsMessage::decode(payload)?;
-            format!(
-                "group {} subject {} body {}",
-                post.group_id,
-                quoted(&post.subject),
-                quoted(&post.body)
-            )
-        }
-        MessageType::NEWS_MESSAGE_POSTED | MessageType::NEWS_MESSAGE_DELETED => {
-            let change = NewsMessageChange::decode(payload)?;
-            format!(
-                "group {} message {}, {} messages now",
-                change.group_id, change.message_id, change.message_count
-            )
-        }
-        MessageType::NEWS_MESSAGES => {
-            let news = NewsMessages::decode(payload)?;
-            let subjects: Vec<String> = news
-                .messages
-                .iter()
-                .map(|m| {
-                    format!(
-                        "{} {} by {}",
-                        m.message_id,
-                        quoted(&m.subject),
-                        quoted(&m.poster)
-                    )
-                })
-                .collect();
-            format!(
-                "group {} permissions {:#x}: {}",
-                news.group_id,
-                news.permissions,
-                subjects.join("; ")
-            )
-        }
-        MessageType::CREATE_NEWSGROUP
-        | MessageType::NEWSGROUP_INFO
-        | MessageType::SET_NEWSGROUP => {
-            let group = NewsgroupInfo::decode(payload)?;
-            format!(
-                "group {} {} ({} messages, limit {} KiB) read {:#010x} post {:#010x}",
-                group.group_id,
-                quoted(&group.name),
-                group.message_count,
-                group.size_limit_kib,
-                group.read_classes,
-                group.post_classes
-            )
-        }
-        MessageType::EXTRA_SERVER_INFO => {
-            let info = ExtraServerInfo::decode(payload)?;
-            format!("uptime {} s, os {}", info.uptime, quoted(&info.os))
-        }
-        MessageType::SERVER_SETTINGS_INFO | MessageType::SET_SERVER_SETTINGS => {
-            let settings = ServerSettings::decode(payload)?;
-            format!(
-                "version {} name {} greeting {} ({}) speed limit {} B/s icon {} bytes",
-                settings.version,
-                quoted(settings.name()),
-                settings
-                    .greeting()
-                    .map_or_else(|| "none".to_owned(), |g| quoted(&g.text)),
-                if settings.greeting_enabled() {
-                    "enabled"
-                } else {
-                    "disabled"
-                },
-                settings.speed_limit(),
-                settings.icon().len()
-            )
-        }
-        MessageType::YOUR_ADDRESS => quoted(&YourAddress::decode(payload)?.0),
-        MessageType::CONNECTION_MONITOR_INFO => MonitoredConnection::decode_list(payload)?
-            .iter()
-            .map(|c| match c.transfer_id {
-                0 => format!(
-                    "user {} {} login {} from {}",
-                    c.user_id,
-                    quoted(&c.nick),
-                    quoted(&c.login),
-                    quoted(&c.address)
-                ),
-                id => format!(
-                    "transfer {id} of user {} {}: {}/{} bytes at {} B/s, {} s left, request {}",
-                    c.user_id,
-                    path(&c.path),
-                    c.bytes_done,
-                    c.bytes_total,
-                    c.rate,
-                    c.seconds_left,
-                    c.request_type
-                ),
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::GET_ACCOUNT_CLASS => {
-            format!("class {}", AccountClassIndex::decode(payload)?.0)
-        }
-        MessageType::SERVER_HISTORY_JOIN_REPLY => HistoryList::decode(payload)?
-            .records
-            .iter()
-            .map(history)
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::SERVER_HISTORY_ADDED => history(&HistoryRecord::decode_added(payload)?),
-        MessageType::ACCOUNT_CLASS_INFO => class(&AccountClass::decode_info(payload)?),
-        MessageType::SET_ACCOUNT_CLASS => class(&AccountClass::decode_set(payload)?),
-        MessageType::ACCOUNT_CLASS_LIST => AccountClass::decode_list(payload)?
-            .iter()
-            .map(class)
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::ACCOUNT_INFO | MessageType::CREATE_ACCOUNT | MessageType::SET_ACCOUNT => {
-            let account = Account::decode(payload)?;
-            // The key is the account's secret; show only whether one is set.
-            let key = if account.key == [0; 32] {
-                "none"
-            } else if kind == MessageType::ACCOUNT_INFO {
-                "flag set"
-            } else {
-                "given"
-            };
-            format!(
-                "login {} name {} class {} key {key} editor {} privileges {} of {}",
-                quoted(&account.login),
-                quoted(&account.name),
-                account.class_index,
-                quoted(&account.editor),
-                hex(&account.privileges.encode()),
-                hex(&account.privilege_mask.encode())
-            )
-        }
-        MessageType::GET_ACCOUNT | MessageType::DELETE_ACCOUNT | MessageType::ACCOUNT_DELETED => {
-            format!("login {}", quoted(&AccountLogin::decode(payload)?.0))
-        }
-        MessageType::CHANGE_OWN_PASSWORD => {
-            format!(
-                "new key, {} bytes",
-                ChangeOwnPassword::decode(payload)?.0 .0.len()
-            )
-        }
-        MessageType::ACCOUNT_LIST => AccountListEntry::decode_list(payload)?
-            .iter()
-            .map(|a| {
-                format!(
-                    "login {} name {} class {}",
-                    quoted(&a.login),
-                    quoted(&a.name),
-                    a.class_index
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::PROCESS_LIST => ProcessList::decode(payload)?
-            .processes
-            .iter()
-            .map(|p| {
-                format!(
-                    "pid {} user {} {}",
-                    p.pid,
-                    quoted(&p.user),
-                    quoted(&p.command)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::EXIT_TERMINATE_PROCESS => {
-            let request = ExitTerminateProcess::decode(payload)?;
-            format!("pid {} flags {:#x}", request.pid, request.flags)
-        }
-        MessageType::FOLDER_ACCESS_LIST => FolderAccessItem::decode_list(payload)?
-            .iter()
-            .map(|i| {
-                format!(
-                    "item {} icon {:#x} flags {:#x} {}",
-                    quoted(&i.name),
-                    i.icon,
-                    i.flags,
-                    quoted(&i.description)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::GET_FOLDER_ACCESS_LIST => GetFolderAccessList::decode(payload)?
-            .flags
-            .map_or_else(String::new, |flags| format!("flags {flags:#010x}")),
-        MessageType::DELETE_FOLDER_ACCESS
-        | MessageType::FOLDER_ACCESS_DELETED
-        | MessageType::GET_FOLDER_ACCESS => format!("item {}", quoted(payload)),
-        MessageType::CREATE_FOLDER_ACCESS
-        | MessageType::FOLDER_ACCESS_INFO
-        | MessageType::SET_FOLDER_ACCESS => {
-            let item = FolderAccess::decode(payload)?;
-            let mut text = format!(
-                "item {} owner {} icon {:#x} flags {:#x} {}",
-                quoted(&item.name),
-                quoted(&item.owner),
-                item.icon,
-                item.flags,
-                quoted(&item.description)
-            );
-            if !item.current_name.is_empty() {
-                write!(text, " was {}", quoted(&item.current_name))?;
-            }
-            text
-        }
-        MessageType::TRACKER_GROUP_LIST => GroupListEntry::decode_list(payload)?
-            .iter()
-            .map(|g| {
-                let mut text = format!("{} ({} servers)", quoted(&g.name), g.servers);
-                if !g.description.is_empty() {
-                    write!(text, " {}", quoted(&g.description)).unwrap();
-                }
-                text
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::GET_TRACKER_SERVER_LIST => {
-            format!("group {}", quoted(&GetServerList::decode(payload)?.group))
-        }
-        MessageType::TRACKER_SERVER_LIST if payload.is_empty() => String::new(),
-        MessageType::TRACKER_SERVER_LIST => ServerListEntry::decode_list(payload)?
-            .iter()
-            .map(|s| {
-                let mut text = format!(
-                    "{} {} at {} users {} flags {:#x} first seen {}",
-                    quoted(&s.name),
-                    quoted(&s.description),
-                    s.socket_addr(),
-                    s.users,
-                    s.flags,
-                    time_1900(s.first_seen)
-                );
-                if !s.extra.is_empty() {
-                    write!(text, " extra {}", hex(&s.extra)).unwrap();
-                }
-                text
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        MessageType::TRACKERSERV_SETTINGS_INFO | MessageType::SET_TRACKERSERV_SETTINGS => {
-            tracker_settings(&TrackerSettings::decode(payload)?)?
-        }
-        MessageType::TRACKERSERV_STATISTICS => {
-            let stats = TrackerStats::decode(payload)?;
-            format!(
-                "started {}, {} hours; {} connections accepted, {} open; {} datagrams; {} servers",
-                time_1900(stats.start_time),
-                stats.hours,
-                stats.connections_accepted,
-                stats.connections,
-                stats.datagrams_received,
-                stats.servers
-            )
-        }
-        MessageType::GCONSOLE_OPEN_WINDOW => {
-            let open = OpenWindow::decode(payload)?;
-            format!("window {}x{} color {}", open.width, open.height, open.color)
-        }
-        MessageType::GCONSOLE_DRAW => Draw::decode(payload)?
-            .records
-            .iter()
-            .map(draw_record)
-            .collect::<Vec<_>>()
-            .join("\n      = "),
-        MessageType::GCONSOLE_KEY => {
-            let key = Key::decode(payload)?;
-            let action = match key.kind {
-                1 => "down",
-                2 => "up",
-                _ => "kind",
-            };
-            let mut text = format!(
-                "key {action} usage {:#04x} character {:#x} modifiers {:#x} time {}",
-                key.usage, key.character, key.modifiers, key.time
-            );
-            if !matches!(key.kind, 1 | 2) {
-                write!(text, " kind {}", key.kind).unwrap();
-            }
-            if key.value_0f != 0 {
-                write!(text, " byte 0x0f {:#04x}", key.value_0f).unwrap();
-            }
-            text
-        }
-        MessageType::START_VOICE_REPLY => match StartVoiceReply::decode(payload)? {
-            reply if reply.accepted() => "accepted".to_owned(),
-            reply => format!("refused {:#010x}", reply.result),
-        },
-        MessageType::SET_VOICE_FORMAT => {
-            let format = VoiceFormat::decode(payload)?;
-            format!(
-                "codec {} {} Hz {} channel {} bits buffer {} ms",
-                quoted(&format.codec),
-                format.sample_rate,
-                format.channels,
-                format.bits_per_sample,
-                format.buffer_ms
-            )
-        }
-        MessageType::GCONSOLE_MOUSE => {
-            let mouse = Mouse::decode(payload)?;
-            let action = match mouse.kind {
-                5 => "down".to_owned(),
-                6 => "up".to_owned(),
-                10 => format!("wheel {}", mouse.wheel),
-                kind => format!("kind {kind}"),
-            };
-            let mut text = format!(
-                "mouse {action} button {} at ({}, {}) time {}",
-                mouse.button, mouse.x, mouse.y, mouse.time
-            );
-            if mouse.value_04 != 0 {
-                write!(text, " value {:#x}", mouse.value_04).unwrap();
-            }
-            text
-        }
-        _ => return Ok(None),
-    };
-    if text.is_empty() {
-        return Ok(Some("(empty)".to_owned()));
+    writeln!(out, "{indent}{why}").unwrap();
+    out.push_str(&hexdump(&payload[..payload.len().min(MAX_DUMP)], indent));
+    if payload.len() > MAX_DUMP {
+        writeln!(out, "{indent}… {} more bytes", payload.len() - MAX_DUMP).unwrap();
     }
-    Ok(Some(text))
-}
-
-/// Describes one record of 4001.
-fn draw_record(record: &DrawRecord) -> String {
-    let point = |p: &Point| format!("({}, {})", p.x, p.y);
-    let rect = |r: &Rect| format!("({}, {})-({}, {})", r.left, r.top, r.right, r.bottom);
-    match record {
-        DrawRecord::Create {
-            rect: r,
-            value_08,
-            id,
-            flags,
-            value_10,
-            object_type,
-            value_13,
-        } => format!(
-            "create object {id} at {} flags {flags:#06x} type {object_type} values {value_08:#x} {value_10:#x} {value_13:#x}",
-            rect(r)
-        ),
-        DrawRecord::Delete { id } => format!("delete object {id}"),
-        DrawRecord::Move { id, to } => format!("move object {id} to {}", point(to)),
-        DrawRecord::Fill {
-            id,
-            value_02,
-            rect: r,
-            color,
-        } => format!("object {id}: fill {} {color} value {value_02}", rect(r)),
-        DrawRecord::Gradient {
-            id,
-            value_02,
-            rect: r,
-            from,
-            to,
-        } => format!(
-            "object {id}: gradient {} {from} to {to} value {value_02}",
-            rect(r)
-        ),
-        DrawRecord::Frame {
-            id,
-            width,
-            rect: r,
-            color,
-        } => format!("object {id}: frame {} {color} width {width}", rect(r)),
-        DrawRecord::Pixel {
-            id,
-            value_02,
-            at,
-            color,
-        } => format!("object {id}: pixel {} {color} value {value_02}", point(at)),
-        DrawRecord::Line {
-            id,
-            value_02,
-            width,
-            from,
-            to,
-            color,
-        } => format!(
-            "object {id}: line {} to {} {color} width {width} value {value_02}",
-            point(from),
-            point(to)
-        ),
-        DrawRecord::Text {
-            kind,
-            id,
-            value_02,
-            rect: r,
-            value_0c,
-            text,
-        } => format!(
-            "object {id}: text ({kind}) {} {} value {value_02} {}",
-            rect(r),
-            quoted(text),
-            hex(value_0c)
-        ),
-        DrawRecord::Polygon {
-            id,
-            value_02,
-            color,
-            origin,
-            points,
-        } => format!(
-            "object {id}: polygon {color} at {} [{}] value {value_02}",
-            point(origin),
-            points.iter().map(point).collect::<Vec<_>>().join(", ")
-        ),
-        DrawRecord::FloodFill {
-            id,
-            value_02,
-            at,
-            color,
-        } => format!("object {id}: flood fill {} {color} value {value_02}", point(at)),
-        DrawRecord::Copy {
-            id,
-            value_02,
-            to,
-            from,
-            width,
-            height,
-        } => format!(
-            "object {id}: copy {width}x{height} from {} to {} value {value_02}",
-            point(from),
-            point(to)
-        ),
-        DrawRecord::Other { kind, body } => format!("kind {kind} {}", hex(body)),
-    }
-}
-
-/// Describes the sections of 711 or 712 that the tracker reads.
-fn tracker_settings(settings: &TrackerSettings) -> Result<String> {
-    let mut parts = vec![format!(
-        "version {} present {}",
-        settings.version,
-        hex(&settings.present)
-    )];
-    if let Some(general) = settings.general()? {
-        parts.push(format!(
-            "name {} description {} tracker port {} flags {:#x}",
-            quoted(&general.name),
-            quoted(&general.description),
-            general.tracker_port,
-            general.flags
-        ));
-    }
-    if let Some(groups) = settings.groups()? {
-        let groups: Vec<String> = groups
-            .iter()
-            .map(|g| format!("{} {}", quoted(&g.name), quoted(&g.description)))
-            .collect();
-        parts.push(format!("groups [{}]", groups.join(", ")));
-    }
-    if let Some(greeting) = settings.greeting()? {
-        parts.push(format!("greeting {}", quoted(&greeting.text)));
-    }
-    if let Some(admin) = settings.admin()? {
-        // The key is the admin's secret; show only whether one is set.
-        let key = if admin.key.is_some() { "given" } else { "none" };
-        parts.push(format!("admin {} key {key}", quoted(&admin.login)));
-    }
-    Ok(parts.join("; "))
 }
 
 fn read_frames(path: &PathBuf) -> Result<Vec<Frame>> {
@@ -1662,18 +707,6 @@ fn reassemble(flow: &Flow) -> Stream {
 fn path(path: &FilePath) -> String {
     let names: Vec<String> = path.0.iter().map(|n| quoted(n)).collect();
     format!("/{}", names.join("/"))
-}
-
-fn names(names: &[Vec<u8>]) -> String {
-    names
-        .iter()
-        .map(|n| quoted(n))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Formats milliseconds since 1900-01-01 as a UTC time.

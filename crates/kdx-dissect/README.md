@@ -1,17 +1,21 @@
 # kdx-dissect
 
-Decodes KDX connections in a pcap or pcapng capture. It prints the handshakes
-and every session message as a hex dump, with a summary line for the payloads it
-understands. It decrypts file transfer connections with the session keys found
-in the capture, and also reads the tracker's UDP registrations.
+Decodes KDX connections in a pcap or pcapng capture. It prints the handshakes,
+then every session message with each field of its payload on its own line. A
+payload gets a hex dump only when no
+[kdx-proto](https://crates.io/crates/kdx-proto) codec decodes it and
+encodes it back to the same bytes. It decrypts file transfer connections with
+the session keys found in the capture, and also reads the tracker's UDP
+registrations.
 
 ```sh
 kdx-dissect capture.pcapng --password 'account-password'
 ```
 
-`--audit` checks that each payload encodes back to the same bytes with its
-[kdx-proto](https://crates.io/crates/kdx-proto) codec, and `--export DIR` writes
-each connection's streams for use as test fixtures.
+The output shows account keys and session keys, so keep that of a real server
+private.
+
+`--export DIR` writes each connection's streams for use as test fixtures.
 
 See the [kdx-dissect
 guide](https://github.com/scottanderson/kdx/blob/main/docs/dissect/kdx-dissect.md).

@@ -1,4 +1,5 @@
-//! Re-encodes each decoded payload to find message types the codecs don't reproduce.
+//! Decodes each payload with its `kdx-proto` type, prints its fields, and checks that it
+//! encodes back to the same bytes.
 
 use kdx_proto::msg::admin::{
     Account, AccountClass, AccountClassIndex, AccountListEntry, AccountLogin, ChangeOwnPassword,
@@ -32,9 +33,13 @@ use kdx_proto::msg::user_info::GetUserInfo;
 use kdx_proto::msg::view_display::{
     ViewDisplayKeyboard, ViewDisplayMouse, ViewDisplayParams, ViewDisplayUpdate,
 };
-use kdx_proto::msg::{DecodeError, EncodeError};
-use kdx_proto::msg::{FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord};
+use kdx_proto::msg::{
+    DecodeError, EncodeError, FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord,
+};
+use kdx_proto::registration::Registration;
 use kdx_proto::MessageType;
+
+use crate::fields::{AccountClassInfo, AccountClassListEntry, Fields, Out};
 
 /// How a payload fared when decoded and encoded again.
 #[derive(Debug, PartialEq, Eq)]
@@ -43,12 +48,19 @@ pub enum Outcome {
     Same,
     /// No `kdx-proto` type decodes this message type.
     NoCodec,
-    /// The decoder failed; `summary` reports why.
-    Undecodable,
+    /// The decoder failed, for this reason.
+    Undecodable(String),
     /// The encoder gave back the payload, which has this many more bytes after it.
     Trailing(usize),
     /// The bytes that came back differ, which is a codec bug.
     Mismatch(String),
+}
+
+/// A decoded payload's fields, and how it re-encoded.
+pub struct Report {
+    /// One line for each field, or nothing if the payload did not decode.
+    pub fields: String,
+    pub outcome: Outcome,
 }
 
 /// Encoder results of any shape, as bytes.
@@ -74,21 +86,35 @@ impl<T: Bytes> Bytes for Result<T, EncodeError> {
     }
 }
 
-/// Decodes `payload` as `kind`, encodes it again, and compares.
-pub fn roundtrip(kind: MessageType, payload: &[u8]) -> Outcome {
-    match reencode(kind, payload) {
-        None => Outcome::NoCodec,
-        Some(Err(Fault::Decode)) => Outcome::Undecodable,
-        Some(Err(Fault::Encode(err))) => Outcome::Mismatch(format!("encode failed: {err}")),
-        Some(Ok(out)) => {
-            if out == payload {
-                Outcome::Same
-            } else if let Some(rest) = payload.strip_prefix(out.as_slice()) {
-                Outcome::Trailing(rest.len())
-            } else {
-                Outcome::Mismatch(difference(payload, &out))
+/// Prints the fields of `decoded` at `indent`, then encodes it and compares with `wire`.
+fn check<T: Fields>(
+    wire: &[u8],
+    indent: &str,
+    decoded: Result<T, DecodeError>,
+    encode: impl FnOnce(&T) -> Result<Vec<u8>, EncodeError>,
+) -> Report {
+    let value = match decoded {
+        Ok(value) => value,
+        Err(err) => {
+            return Report {
+                fields: String::new(),
+                outcome: Outcome::Undecodable(err.to_string()),
             }
         }
+    };
+    let mut out = Out::new(indent);
+    value.fields(&mut out);
+    let outcome = match encode(&value) {
+        Err(err) => Outcome::Mismatch(format!("encode failed: {err}")),
+        Ok(again) if again == wire => Outcome::Same,
+        Ok(again) => match wire.strip_prefix(again.as_slice()) {
+            Some(rest) => Outcome::Trailing(rest.len()),
+            None => Outcome::Mismatch(difference(wire, &again)),
+        },
+    };
+    Report {
+        fields: out.finish(),
+        outcome,
     }
 }
 
@@ -103,43 +129,40 @@ fn difference(wire: &[u8], out: &[u8]) -> String {
     how
 }
 
-/// Why a payload has no re-encoded form.
-enum Fault {
-    Decode,
-    Encode(EncodeError),
+/// Decodes a UDP registration datagram and prints its fields at `indent`.
+pub fn registration(datagram: &[u8], indent: &str) -> Report {
+    check(
+        datagram,
+        indent,
+        Registration::decode(datagram),
+        Registration::encode,
+    )
 }
 
-impl From<DecodeError> for Fault {
-    fn from(_: DecodeError) -> Self {
-        Self::Decode
-    }
-}
-
-impl From<EncodeError> for Fault {
-    fn from(err: EncodeError) -> Self {
-        Self::Encode(err)
-    }
-}
-
-/// The re-encoded payload, or `None` without a codec for `kind`.
-fn reencode(kind: MessageType, p: &[u8]) -> Option<Result<Vec<u8>, Fault>> {
+/// Decodes payload `p` of type `kind` and prints its fields at `indent`.
+pub fn describe(kind: MessageType, p: &[u8], indent: &str) -> Report {
     macro_rules! one {
         ($t:ty) => {
-            (|| Ok(<$t>::decode(p)?.encode().bytes()?))()
+            check(p, indent, <$t>::decode(p), |v| v.encode().bytes())
         };
     }
     macro_rules! list {
         ($t:ty) => {
-            (|| Ok(<$t>::encode_list(&<$t>::decode_list(p)?).bytes()?))()
+            check(p, indent, <$t>::decode_list(p), |v| {
+                <$t>::encode_list(v).bytes()
+            })
         };
     }
     type M = MessageType;
-    let out: Result<Vec<u8>, Fault> = match kind {
+    match kind {
         M::STATUS => one!(Status),
-        M::SET_IDENTITY | M::USER_CHANGED | M::USER_JOINED => {
-            (|| Ok(UserRecord::decode(p)?.0.encode()?))()
-        }
-        M::USER_LIST => (|| Ok(UserRecord::encode_list(&UserRecord::decode_list(p)?)?))(),
+        M::SET_IDENTITY | M::USER_CHANGED | M::USER_JOINED => check(
+            p,
+            indent,
+            UserRecord::decode(p).map(|(record, _)| record),
+            UserRecord::encode,
+        ),
+        M::USER_LIST => list!(UserRecord),
         M::USER_DEPARTED => one!(UserDeparted),
         M::SERVER_INFO => one!(ServerInfo),
         M::SERVER_ICON => one!(ServerIcon),
@@ -197,7 +220,12 @@ fn reencode(kind: MessageType, p: &[u8]) -> Option<Result<Vec<u8>, Fault>> {
         M::DELETE_NEWSGROUP | M::GET_NEWSGROUP | M::GET_NEWS_MESSAGES => one!(NewsgroupId),
         M::GET_NEWS_MESSAGE | M::DELETE_NEWS_MESSAGE => one!(NewsMessageId),
         M::NEWSGROUP_LIST => list!(NewsgroupEntry),
-        M::NEWS_MESSAGE => (|| Ok(NewsMessage::decode(p)?.0.encode()?))(),
+        M::NEWS_MESSAGE => check(
+            p,
+            indent,
+            NewsMessage::decode(p).map(|(message, _)| message),
+            NewsMessage::encode,
+        ),
         M::POST_NEWS_MESSAGE => one!(PostNewsMessage),
         M::NEWS_MESSAGE_POSTED | M::NEWS_MESSAGE_DELETED => one!(NewsMessageChange),
         M::NEWS_MESSAGES => one!(NewsMessages),
@@ -207,10 +235,34 @@ fn reencode(kind: MessageType, p: &[u8]) -> Option<Result<Vec<u8>, Fault>> {
         M::YOUR_ADDRESS => one!(YourAddress),
         M::CONNECTION_MONITOR_INFO => list!(MonitoredConnection),
         M::SERVER_HISTORY_JOIN_REPLY => one!(HistoryList),
-        M::SERVER_HISTORY_ADDED => (|| Ok(HistoryRecord::decode_added(p)?.encode_added()?))(),
-        M::ACCOUNT_CLASS_INFO => (|| Ok(AccountClass::decode_info(p)?.encode_info()?))(),
-        M::SET_ACCOUNT_CLASS => (|| Ok(AccountClass::decode_set(p)?.encode_set()?))(),
-        M::ACCOUNT_CLASS_LIST => list!(AccountClass),
+        M::SERVER_HISTORY_ADDED => check(
+            p,
+            indent,
+            HistoryRecord::decode_added(p),
+            HistoryRecord::encode_added,
+        ),
+        M::ACCOUNT_CLASS_INFO => check(
+            p,
+            indent,
+            AccountClass::decode_info(p).map(AccountClassInfo),
+            |v| v.encode_info(),
+        ),
+        M::SET_ACCOUNT_CLASS => check(
+            p,
+            indent,
+            AccountClass::decode_set(p).map(AccountClassInfo),
+            |v| v.encode_set(),
+        ),
+        M::ACCOUNT_CLASS_LIST => check(
+            p,
+            indent,
+            AccountClass::decode_list(p)
+                .map(|list| list.into_iter().map(AccountClassListEntry).collect()),
+            |v: &Vec<AccountClassListEntry>| {
+                let list: Vec<AccountClass> = v.iter().map(|e| e.0.clone()).collect();
+                AccountClass::encode_list(&list)
+            },
+        ),
         M::ACCOUNT_INFO | M::CREATE_ACCOUNT | M::SET_ACCOUNT => one!(Account),
         M::ACCOUNT_LIST => list!(AccountListEntry),
         M::PROCESS_LIST => one!(ProcessList),
@@ -236,9 +288,11 @@ fn reencode(kind: MessageType, p: &[u8]) -> Option<Result<Vec<u8>, Fault>> {
         M::GCONSOLE_DRAW => one!(Draw),
         M::GCONSOLE_KEY => one!(Key),
         M::GCONSOLE_MOUSE => one!(Mouse),
-        _ => return None,
-    };
-    Some(out)
+        _ => Report {
+            fields: String::new(),
+            outcome: Outcome::NoCodec,
+        },
+    }
 }
 
 #[cfg(test)]
@@ -247,11 +301,13 @@ mod tests {
 
     #[test]
     fn bytes_after_the_message_are_trailing() {
-        let outcome = roundtrip(MessageType::GET_NEWSGROUP, &[0, 0, 0, 2, 0xee]);
-        assert_eq!(outcome, Outcome::Trailing(1));
-        let outcome = roundtrip(MessageType::GET_NEWSGROUP, &[0, 0, 0, 2]);
-        assert_eq!(outcome, Outcome::Same);
-        let outcome = roundtrip(MessageType::DELETE_NEWS_MESSAGE, &[0, 0, 0, 1, 0, 0, 0]);
-        assert_eq!(outcome, Outcome::Undecodable);
+        let report = describe(MessageType::GET_NEWSGROUP, &[0, 0, 0, 2, 0xee], "");
+        assert_eq!(report.outcome, Outcome::Trailing(1));
+        assert_eq!(report.fields, "group_id             2\n");
+        let report = describe(MessageType::GET_NEWSGROUP, &[0, 0, 0, 2], "");
+        assert_eq!(report.outcome, Outcome::Same);
+        let report = describe(MessageType::DELETE_NEWS_MESSAGE, &[0, 0, 0, 1, 0, 0, 0], "");
+        assert!(matches!(report.outcome, Outcome::Undecodable(_)));
+        assert!(report.fields.is_empty());
     }
 }

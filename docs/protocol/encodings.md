@@ -14,7 +14,7 @@ to a multiple of 4. The padding bytes are uninitialized memory, so ignore them,
 such as the `86 ab` at the end of the first entry in the [401 File
 List](messages/files.md#m401) example. <!-- [O] --> `kdx-proto` still keeps
 them, with any other bytes that it does not model, and writes them back, so a
-decoded payload encodes to the same bytes. <!-- [O] kdx-dissect --audit over
+decoded payload encodes to the same bytes. <!-- [O] kdx-dissect over
 every capture -->
 
 Text is UTF-8 in the 1.6 builds, but the Linux server passes file names through
