@@ -221,7 +221,7 @@ pub(crate) async fn dispatch(ctx: &Ctx<'_>, kind: MessageType, payload: &[u8]) -
         T::UPGRADE_SERVER_SOFTWARE => admin::upgrade(),
         T::SERVER_HISTORY_JOIN => admin::join_history(ctx),
         T::SERVER_HISTORY_LEAVE => Ok(admin::leave_history(ctx)),
-        T::UNNAMED_118 => user::registration(ctx, payload),
+        T::REGISTRATION_NOTICE => user::registration(ctx, payload),
         T::GET_ACCOUNT_CLASS => accounts::get_class(ctx, payload).await,
         T::SET_ACCOUNT_CLASS => accounts::set_class(ctx, payload).await,
         T::GET_ACCOUNT_CLASS_LIST => accounts::class_list(ctx).await,

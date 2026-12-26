@@ -113,7 +113,7 @@ async fn admin_gets_the_user_list_and_server_info() {
     let (_server, addr) = start().await;
     let mut boss = admin(addr).await;
     assert_eq!(boss.info.version, 1620);
-    assert_eq!(boss.info.value_46, 2);
+    assert_eq!(boss.info.compat_level, 2);
     assert_eq!(boss.info.can_modify_settings, 1);
     assert_eq!(boss.info.name, b"New Server");
     assert_eq!(boss.users.len(), 1);
@@ -293,7 +293,7 @@ async fn a_mini_user_icon_change_goes_to_everyone() {
     let mut visitor = guest(addr, b"visitor").await;
     let id = visitor.info.user_id;
     let away = MiniUserIcon {
-        status: 1,
+        index: 1,
         ..MiniUserIcon::default()
     };
     visitor
@@ -628,4 +628,16 @@ async fn a_mapped_address_counts_as_its_ipv4_address() {
     assert!(futures_util::poll!(&mut serving).is_pending());
     let users = server.state().users();
     assert_eq!(users[0].address, "192.0.2.1:5".parse().unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_session_key_keeps_half_of_the_account_key() {
+    let (_server, addr) = start().await;
+    let first = admin(addr).await.info.session_key;
+    let second = admin(addr).await.info.session_key;
+    let half = AccountKey::LEN / 2;
+    let account = AccountKey::from_password(ADMIN_PASSWORD);
+    assert_eq!(first[..half], account.0[..half]);
+    assert_eq!(second[..half], account.0[..half]);
+    assert_ne!(first[half..], second[half..]);
 }

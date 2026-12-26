@@ -114,8 +114,8 @@ strike it here.
 
 | Issue | Where | One says | The other says |
 |---|---|---|---|
-| 03 | [105 Server Info](../../docs/protocol/messages/session.md#m105) 0x00 | Session table: "probably a session ID for transfer connections" <!-- [I] --> | Transfer connections: the account key for an attached login |
-| 03 | [105 Server Info](../../docs/protocol/messages/session.md#m105) 0x20 | Session table: File Transfer port <!-- [S client `FUN_08052cc0`] --> | `ServerInfo::server_value`: "unknown meaning" |
+| ~~03~~ | ~~[105 Server Info](../../docs/protocol/messages/session.md#m105) 0x00~~ | ~~Session table: "probably a session ID for transfer connections"~~ | ~~Transfer connections: the account key for an attached login~~; both say the transfer key now |
+| ~~03~~ | ~~[105 Server Info](../../docs/protocol/messages/session.md#m105) 0x20~~ | ~~Session table: File Transfer port~~ | ~~`ServerInfo::server_value`: "unknown meaning"~~; renamed `file_transfer_port` |
 | 06 | chat record 0x04..0x13 | Chat record table: key at 0x04, then 0xc bytes at 0x08 | [217 Create Chat](../../docs/protocol/messages/chat.md#m217) table: 0x10 bytes of 0 at 0x04 |
 | 06 | chat record 0x2c..0x2d | Chat record table: IRC server and channel lengths | [217 Create Chat](../../docs/protocol/messages/chat.md#m217) table: a u32 0 |
 | 07 | [412 Download File](../../docs/protocol/messages/files.md#m412) options | [412 Download File](../../docs/protocol/messages/files.md#m412): privilege bits 25 and 65 <!-- [I] --> | Access Privileges table: Allow Simultaneous Downloads (25) and Disable Encryption (65) |

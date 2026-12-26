@@ -255,8 +255,8 @@ async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
         return false;
     };
     let privileges = effective_privileges(class.as_ref(), &account);
-    let mut session_key = AccountKey([0; AccountKey::LEN]);
-    getrandom::fill(&mut session_key.0).expect("system random source");
+    let mut session_key = AccountKey(account.key);
+    getrandom::fill(&mut session_key.0[AccountKey::LEN / 2..]).expect("system random source");
     let record = UserRecord {
         account_color: account_color(class.as_ref(), &account),
         ..before.record

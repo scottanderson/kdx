@@ -78,3 +78,11 @@ blob that `ServerSettings` can't decode as a whole changes no setting, even if
 only one section is bad. Server 1.620 reads each section on its own, at its
 table offset and length, and takes the ones it can (`FUN_08060268`).
 [Issue 17](17-settings-sections.md) is to do the same.
+
+Server 1.620 keeps the 4 bytes before the greeting text as the last
+[172 Set Server Settings](../../../docs/protocol/messages/administration.md#m172)
+sent them, and sends them back in
+[107 Server Greeting](../../../docs/protocol/messages/session.md#m107) and
+[171 Server Settings Info](../../../docs/protocol/messages/administration.md#m171)
+(`FUN_0804b738`). Our server keeps only the text and sends 0 there.
+[Issue 20](20-greeting-bytes.md) is to keep them.

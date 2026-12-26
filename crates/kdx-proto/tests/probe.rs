@@ -173,6 +173,25 @@ fn download_data(session: &[(Header, Vec<u8>)]) -> Vec<&[u8]> {
     payloads(session, MessageType::DOWNLOAD_FILE_DATA)
 }
 
+/// 105 Server Info 0x00: the account key's first half, then a random half for each login.
+#[test]
+fn session_key() {
+    let account = AccountKey::from_password(common::PASSWORD);
+    let keys = [
+        connection!("33068"),
+        connection!("53514"),
+        connection!("56346"),
+    ]
+    .map(|session| ServerInfo::decode(one(&session, MessageType::SERVER_INFO)).unwrap())
+    .map(|info| info.session_key);
+    for key in &keys {
+        assert_eq!(key[..16], account.0[..16]);
+        assert_ne!(key[16..], account.0[16..]);
+    }
+    assert_ne!(keys[0][16..], keys[1][16..]);
+    assert_ne!(keys[1][16..], keys[2][16..]);
+}
+
 #[test]
 fn downloads() {
     let probe_dl = FilePath::new(["probe-dl.bin"]);
@@ -414,9 +433,9 @@ fn greeting_and_registration() {
     assert_eq!(greeting.encode(), wire);
 
     // Frame 165.
-    let wire = one(&session, MessageType::UNNAMED_118);
+    let wire = one(&session, MessageType::REGISTRATION_NOTICE);
     let notice = RegistrationNotice::decode(wire).unwrap();
-    assert_eq!(notice.value, 1);
+    assert_eq!(notice.certificate_len, 1);
     assert!(notice.is_registered());
     assert_eq!(notice.encode(), wire);
 }

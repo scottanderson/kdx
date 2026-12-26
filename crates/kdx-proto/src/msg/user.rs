@@ -185,13 +185,20 @@ impl UserDeparted {
 /// 110 Set Mini User Icon.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MiniUserIcon {
-    /// Status: 1 after `/away`, 0 after `/back`.
-    pub status: u8,
-    /// Bytes 0x01 to 0x03; meaning unknown.
+    /// Index of the mini icon, 0 to 0x13, such as [`Self::AWAY`].
+    pub index: u8,
+    /// Bytes 0x01 to 0x03; 0 as sent, and the server ignores them.
     pub ignored: [u8; 3],
 }
 
 impl MiniUserIcon {
+    /// No mini icon; what `/back` restores after `/away` or `/afk`.
+    pub const NONE: u8 = 0;
+    /// The icon that `/away` sets.
+    pub const AWAY: u8 = 1;
+    /// The icon that `/afk` sets.
+    pub const AFK: u8 = 0x12;
+
     /// Payload length.
     pub const LEN: usize = 4;
 
@@ -200,7 +207,7 @@ impl MiniUserIcon {
         let mut r = Reader::new(buf);
         r.need(Self::LEN)?;
         Ok(Self {
-            status: r.u8()?,
+            index: r.u8()?,
             ignored: r.array()?,
         })
     }
@@ -208,14 +215,14 @@ impl MiniUserIcon {
     /// Encodes the payload.
     pub const fn encode(&self) -> [u8; Self::LEN] {
         let [a, b, c] = self.ignored;
-        [self.status, a, b, c]
+        [self.index, a, b, c]
     }
 }
 
 /// 111 Mini User Icon Changed: a user ID, then that user's 110 payload.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MiniUserIconChanged {
-    /// The user whose status changed.
+    /// The user whose mini icon changed.
     pub user_id: u32,
     /// The 110 payload.
     pub icon: MiniUserIcon,
@@ -248,7 +255,7 @@ impl MiniUserIconChanged {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RegistrationNotice {
     /// The length of the client's purchase certificate; 0 without one.
-    pub value: u32,
+    pub certificate_len: u32,
 }
 
 impl RegistrationNotice {
@@ -257,18 +264,20 @@ impl RegistrationNotice {
 
     /// Whether the server counts the client as registered.
     pub const fn is_registered(&self) -> bool {
-        self.value != 0
+        self.certificate_len != 0
     }
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::LEN)?;
-        Ok(Self { value: r.u32()? })
+        Ok(Self {
+            certificate_len: r.u32()?,
+        })
     }
 
     /// Encodes the payload.
     pub const fn encode(&self) -> [u8; Self::LEN] {
-        self.value.to_be_bytes()
+        self.certificate_len.to_be_bytes()
     }
 }

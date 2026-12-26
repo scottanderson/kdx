@@ -154,12 +154,16 @@ fn mini_user_icon() {
     let sets: Vec<_> = all(&session, MessageType::SET_MINI_USER_ICON);
     let changes: Vec<_> = all(&session, MessageType::MINI_USER_ICON_CHANGED);
     assert_eq!((sets.len(), changes.len()), (2, 2));
-    for ((set, changed), status) in sets.into_iter().zip(changes).zip([1, 0]) {
+    for ((set, changed), index) in sets
+        .into_iter()
+        .zip(changes)
+        .zip([MiniUserIcon::AWAY, MiniUserIcon::NONE])
+    {
         let icon = MiniUserIcon::decode(set).unwrap();
         assert_eq!(
             icon,
             MiniUserIcon {
-                status,
+                index,
                 ..MiniUserIcon::default()
             }
         );

@@ -118,6 +118,7 @@ libraries do the work, and the programs only configure them:
 - [Take each section of 172 Set Server Settings on its own](issues/17-settings-sections.md)
 - [Find what happens when a file gets shorter during a download](issues/18-shorter-download.md)
 - [Make the hello nonce as the original does](issues/19-hello-nonce.md)
+- [Keep the 4 bytes before the greeting text](issues/20-greeting-bytes.md)
 - [Serve the catalog and file search](issues/21-catalog-search.md)
 - [Serve plain transfers](issues/22-plain-transfers.md)
 - [Serve the process list](issues/23-process-list.md)

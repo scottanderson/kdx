@@ -143,7 +143,7 @@ fn reencode(kind: MessageType, p: &[u8]) -> Option<Result<Vec<u8>, Fault>> {
         M::SERVER_GREETING => one!(ServerGreeting),
         M::SET_MINI_USER_ICON => one!(MiniUserIcon),
         M::MINI_USER_ICON_CHANGED => one!(MiniUserIconChanged),
-        M::UNNAMED_118 => one!(RegistrationNotice),
+        M::REGISTRATION_NOTICE => one!(RegistrationNotice),
         M::SKPK => one!(Skpk),
         M::SEND_PRIVATE_MESSAGE | M::INCOMING_PRIVATE_MESSAGE => one!(PrivateMessage),
         M::GET_FILE_LIST | M::GET_FILE_FOLDER_INFO => one!(FilePath),

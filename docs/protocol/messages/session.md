@@ -163,26 +163,44 @@ Struct `ServerInfo` (dynamic):<a id="sServerInfo"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 32 | `u8[32]` | `session_key` | The key that the user's transfer connections log in with; see [transfers.md](../transfers.md#connecting). <!-- [S `FUN_0805270c`] --> |
+| 0x00 | 32 | `u8[32]` | `session_key` | The key for [transfer connections](../transfers.md#connecting); see below. |
 | 0x20 | 4 | `u32` | `file_transfer_port` | The optional File Transfer port (settings +0x260), or 0. If not 0, the client opens transfer connections to it. <!-- [S client `FUN_08052cc0`] --> |
 | 0x24 | 4 | `u32` | `user_id` | 7 and 8 in two probes, one after the other. <!-- [O] --> |
 | 0x28 | 2 | `u16` | `version` | 0x0654 = 1620 |
 | 0x2a | 2 | `u16` | `can_modify_settings` | 1 with Modify Server Settings. |
 | 0x2c | 26 | `u8[26]` | `ignored_2c` | 0 as sent. <!-- [S `FUN_0804b114`] --> |
-| 0x46 | 2 | `u16` | `value_46` | 2. Other values make the client check the version; see below. <!-- [S] --> |
+| 0x46 | 2 | `u16` | `compat_level` | 2. Other values make the client check the version; see below. <!-- [S client `FUN_08052cc0`] --> |
 | 0x48 | 1 | `u8` | `name_len` |  |
 | 0x49 | 1 | `u8` | `description_len` |  |
 | 0x4a | 1 | `u8` | `address_len` |  |
-| 0x4b | 1 | `u8` | `ignored_4b` |  |
+| 0x4b | 1 | `u8` | `ignored_4b` | 0 as sent. The client does not read it. <!-- [S `FUN_0804b114`, client `FUN_08052cc0`] --> |
 | 0x4c | `name_len` | `str` | `name` | "New Server". <!-- [O] --> At most 0x3f bytes. |
 |  | `description_len` | `str` | `description` | At most 0xff bytes. |
 |  | `address_len` | `str` | `address` | At most 0x7f bytes. The address in the server settings (+0x1d8); see below. <!-- [S `FUN_0804b114`] --> |
 
 The whole message is at most 0x400 bytes.
 
-If `value_46` is not 2, the client compares the version, and warns about an
-older or newer server. <!-- [S] --> Server 1.620 always sends 2, so the warning
-never shows.
+`session_key` is the key that a transfer connection logs in with, in place of
+the account key. The server copies it from the user, where bytes 0x00 to 0x0f
+are the first 16 bytes of the account key, and bytes 0x10 to 0x1f are four
+random u32 values. The server picks two of them when it accepts the connection,
+and two at login. <!-- [S `FUN_0804b114`, `FUN_08052ad0`, `FUN_0805270c`,
+`FUN_08054900`] --> So the second half changes with each login. In the probe
+connections 33068, 53514, and 56346, all as admin, the first half is the same as
+the account key's, and the second half differs (test `session_key`).
+<!-- [O `captures/probe.pcapng` frames 257, 337, 372] -->
+The client stores all 32 bytes, and uses them as the key of its transfer
+connections. <!-- [S client `FUN_08052cc0`, client `FUN_080771cc`] -->
+
+If `compat_level` is not 2, the client compares `version` with its own, and
+warns about an older or newer server. <!-- [S client `FUN_08052cc0`] --> Server
+1.600 and Server 1.620 for Linux always send 2, so the warning never shows.
+Server 1.520 for Linux does not set the field and sends 0, so a newer client
+warns. <!-- [S `FUN_0804b114`, server `FUN_0804b0cc`, server `FUN_0804b0b8`]
+in Server 1.620, 1.600, and 1.520 for Linux --> Client 1.520 for Windows has no
+such check: it warns whenever the version is not its own. Client 1.600 for
+Windows checks `compat_level` as Client 1.620 beta 5 does. <!-- [S client
+`FUN_00434e40`, client `FUN_00435bd0`] in Client 1.520 and 1.600 for Windows -->
 
 If `address` is empty, the client uses the address it connected to. The client
 drops a final `:10700` and shows the rest in the server info window and in a new
@@ -215,7 +233,7 @@ Struct `ServerGreeting` (dynamic):<a id="sServerGreeting"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 4 | `u8[4]` | `ignored` | 0 as sent. |
+| 0x00 | 4 | `u8[4]` | `ignored` | 0 as sent. The client skips them. <!-- [S client `FUN_0808df2c`; O] --> |
 | 0x04 | rest | `str` | `text` | To the end of the payload. |
 
 At login, the server sends the greeting only if it has one and it is enabled;
@@ -228,6 +246,15 @@ the text is `(Greeting disabled.)`. <!-- [O
 1 of byte 0x93 of the settings blob.
 `kdx_proto::msg::server_info::ServerGreeting` encodes frames 46, 62, and 82
 again byte for byte (test `linux_server_settings`).
+
+The server sends the greeting section of its settings as it is, so bytes 0x00 to
+0x03 are what the last [172 Set Server Settings](administration.md#m172) put
+there. The two built-in texts have 0 there, and the server uses `(No
+greeting.)` when the section is shorter than 5 bytes. <!-- [S `FUN_0804b738`] -->
+Client 1.620 beta 5 puts 0 there. <!-- [O
+`captures/linux-server-settings.pcapng` frames 46, 62, 82] --> The client shows
+the text only if the payload is longer than 4 bytes. <!-- [S client
+`FUN_0808df2c`] -->
 
 ## <a id="m108"></a>108 Ping
 Initiator: Client. The dispatcher handles it itself. <!-- [S] -->
@@ -246,6 +273,19 @@ sequenceDiagram
 No payload.
 
 Ping does not reset the idle timer.
+
+Client 1.620 beta 5 sends it only when a preference is on, probably Regularly
+Ping Servers. <!-- [I] --> Then a timer runs every 300 s. At each tick, the
+client sends [108 Ping](#m108) on each server connection that has no ping
+waiting. If a ping has waited more than 298 s, the client shows "Server failed
+to respond to KDX ping." and closes the connection. [109 Pong](#m109) ends the
+wait. <!-- [S client `FUN_0804e554`, client `FUN_0804e490`, client
+`FUN_08053984`, client `FUN_0804c550`] --> Client A of `linux-dcc-voice-failed`
+sent one 300.0 s after its hello, and the server replied at once. <!-- [O
+`captures/linux-dcc-voice-failed.pcapng` frames 50, 169, 170] --> The GUI
+session on port 42252 of `linux-tracker` stays open 725 s and sends none, <!--
+[O `captures/linux-tracker.pcapng` frames 1 to 93] --> so the preference is
+probably off by default. <!-- [I] -->
 
 ## <a id="m109"></a>109 Pong
 Initiator: Server. Reply to [108 Ping](#m108). <!-- [S] -->
@@ -272,10 +312,31 @@ Struct `MiniUserIcon` (4 bytes):<a id="sMiniUserIcon"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 1 | `u8` | `status` | 1 after `/away`, and 0 after `/back`. <!-- [O] --> |
-| 0x01 | 3 | `u8[3]` | `ignored` | 0 as sent. The payload must be at least 4 bytes. |
+| 0x00 | 1 | `u8` | `index` | The mini icon, 0 to 0x13; see below. 1 after `/away`, and 0 after `/back`. <!-- [O] --> |
+| 0x01 | 3 | `u8[3]` | `ignored` | 0 as sent. The server ignores them. The payload must be at least 4 bytes. <!-- [S `FUN_0804b6d4`] --> |
 
-There is no reply.
+There is no reply. The server stores `index`, and sends [111 Mini User Icon
+Changed](#m111) only if it changed. <!-- [S `FUN_0804b6d4`] -->
+
+The client sends [110 Set Mini User Icon](#m110) to each server connection when
+the user's mini icon changes, and these chat commands change it: <!-- [S client
+`FUN_08080a88`, client `FUN_08065e00`] -->
+
+- `/away` sets 1, and `/afk` sets 0x12.
+- `/back` restores the icon from before `/away` or `/afk`. If that was 1 or
+  0x12, it sets 0.
+- `/xicon <word>` sets the index of the word in a table of 20. With no word,
+  it looks up `default`, so it sets 0. With a word that is not in the table, it
+  sends nothing.
+
+The client finds commands by the SHA-1 of the word, and the words of `/xicon`
+by a 32-bit FNV-1 hash with seed 0, so the binary holds no word as text.
+Hashing candidate words finds 15 of the 20 indexes: `default` 0, `sleep` 1,
+`bomb` 3, `loves` 5, `moon` 6, `grrr` 7, `smiley` 8, `grin` 9, `cool` 0xa,
+`evil` 0xb, `roll` 0xc, `shock` 0xd, `wink` 0xf, `nuke` 0x10, and `afk` 0x12.
+Index 2 has the hash 0, which probably no word gives. <!-- [S client
+`FUN_08080a88`, client `0x0812efe0`] --> The words of 4, 0xe, 0x11, and 0x13
+are not known.
 
 ## <a id="m111"></a>111 Mini User Icon Changed
 Initiator: Server.
@@ -288,7 +349,7 @@ Struct `MiniUserIconChanged` (8 bytes):<a id="sMiniUserIconChanged"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `user_id` |  |
-| 0x04 | 4 | [`MiniUserIcon`](#sMiniUserIcon) | `icon` | The payload of [110 Set Mini User Icon](#m110). |
+| 0x04 | 4 | [`MiniUserIcon`](#sMiniUserIcon) | `icon` | The new `index`. The server sends 0 in `ignored`, not the bytes it got. <!-- [S `FUN_0804b6d4`] --> |
 
 For user 3, `/away` sent `01 00 00 00`, and the peer got `00 00 00 03 01 00 00
 00`. <!-- [O `captures/linux-server-settings.pcapng` frames 210, 211, 213] -->
@@ -301,7 +362,14 @@ Initiator: Client. <!-- [S `FUN_0804b738`; O] -->
 No payload.
 
 The server answers with [107 Server Greeting](#m107) as a new message, with its
-own txid, not as a reply. The client uses this to get the greeting again.
+own txid, not as a reply. The client uses this to get the greeting again: the
+Show Greeting menu item (command 0x32f) sends it. <!-- [S client
+`FUN_0804e6b8`, client `FUN_0808e70c`] -->
+
+The type has no name. The name tables of Server 1.620 and Client 1.620 beta 5
+for Linux, and of Server 1.600 and Client 1.600 for Windows, give "Unknown!"
+for it, so the name here stays provisional. <!-- [S `FUN_08049d14`, client
+`0x08126aac`, server `FUN_004170a0`, client `FUN_00401000`] -->
 
 ## <a id="m113"></a>113 Get Extra Server Info
 Initiator: Client. <!-- [S `FUN_080619d8`; O] -->
@@ -419,17 +487,21 @@ Struct `RegistrationNotice` (4 bytes):<a id="sRegistrationNotice"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 4 | `u32` | `value` |  |
+| 0x00 | 4 | `u32` | `certificate_len` |  |
 
-There is no reply. The server stores 1 at user +0x3b if the value is not 0, and
-2 if it is 0. The probe sent `00 00 00 01` and got no reply. <!-- [O] -->
+There is no reply. The server stores 1 at user +0x3b if `certificate_len` is not
+0, and 2 if it is 0. The probe sent `00 00 00 01` and got no reply. <!-- [O] -->
 `kdx_proto::msg::user::RegistrationNotice` encodes it again.
 
 The client sends it on a timer, 9000000 ms after login, plus a random 0 to
-0x4fffff ms. <!-- [S client `FUN_0804c01c`] --> The value is the length of the
-client's stored purchase certificate, or 0 if it has none. <!-- [S client
+0x4fffff ms. <!-- [S client `FUN_0804c01c`] --> `certificate_len` is the length
+of the client's stored purchase certificate, or 0 if it has none. <!-- [S client
 `FUN_08107e04`] --> So it probably tells the server if the client is
-registered. <!-- [I] -->
+registered. <!-- [I] --> No build names the type: the name tables of Server
+1.620 and Client 1.620 beta 5 for Linux, and of Server 1.600 and Client 1.600
+for Windows, give "Unknown!" for it, so the name stays provisional. <!-- [S
+`FUN_08049d14`, client `0x08126aac`, server `FUN_004170a0`, client
+`FUN_00401000`] -->
 
 The server acts on it. <!-- [S `FUN_0804b7c8`] --> Every 900000 ms, plus a
 random 0 to 0x8ffff ms, it sends [155 Rcv Broadcast
