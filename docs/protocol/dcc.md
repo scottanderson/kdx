@@ -59,7 +59,21 @@ messages: <!-- [S] -->
 | [1 Status](messages/status.md#m1) | status |
 | [100 Set Identity](messages/session.md#m100) | the peer's nick, icon, and info <!-- [S `FUN_0808fbc0`] --> |
 | [117 SKPK](messages/session.md#m117) | see [117 SKPK](messages/session.md#m117) <!-- [S `FUN_0808ff64`] --> |
-| [300 Send Private Message](messages/private-messages.md#m300) | a chat line: a u32, 12 bytes, then the text, more than 0x10 bytes in all |
+| [300 Send Private Message](messages/private-messages.md#m300) | a chat line: a user ID, 12 bytes, then the text, more than 0x10 bytes in all |
+
+[300 Send Private Message](messages/private-messages.md#m300) has the layout
+that it has on a server connection, with these values: <!-- [S `FUN_0807d9b0`,
+`FUN_0807dcf0`, `FUN_0808f3e0`] -->
+
+- `user_id` is the peer's user ID, which is always 1 on a DCC connection. Each
+  side gives its peer ID 1 when it opens or accepts the connection. <!-- [S
+  `FUN_0808ee24`, `FUN_0808f77c`] --> The receiver looks up the user by this ID,
+  and drops the message if it is not 1. <!-- [S `FUN_08055694`, `FUN_0807d1f8`]
+  -->
+- The 12 bytes at 0x04 are unused. The senders write 0, and the receiver does
+  not read them.
+- The text is at most 0x4000 bytes as sent. The receiver ignores line feeds at
+  its end. <!-- [S `FUN_0807d1f8`] -->
 
 The [300 Send Private Message](messages/private-messages.md#m300) in frame 28 is
 u32 1, 12 zero bytes, and then "dcc message body". <!-- [O] -->
@@ -78,12 +92,24 @@ sequenceDiagram
     C->>P: 300 Send Private Message
 ```
 
-A user opens a primary connection from the Connect dialog, with Type "Client".
-When a user joins a voice chat, the client also opens one to each address in
-[223 Chat DCC Addresses](messages/chat.md#m223): the member who joins calls the
-members who are already there (frames 108 to 123). If the user joins again while
-those connections are open, the client opens none (frames 148 to 155). <!-- [O]
---> The listener of the user who joins is not needed.
+A client opens a primary connection in one of two ways:
+
+- **From the Connect dialog.** Its user picks Type "Client" and gives the
+  peer's address. <!-- [S `FUN_0804bac0`; O frames 13 to 28] -->
+- **When it joins a voice chat.** For each address in
+  [223 Chat DCC Addresses](messages/chat.md#m223), the client opens a primary
+  connection unless it already has one to that address. <!-- [S `FUN_08084b28`,
+  `FUN_0808fa98`; O frames 108 to 123] --> After the peer's
+  [100 Set Identity](messages/session.md#m100), it opens the voice connection;
+  see [Voice](#voice). <!-- [S `FUN_0808fbc0`; O frames 125 to 135] -->
+
+So the member who joins calls the members who are already there. They get no
+message when a member joins, and do not connect back, so the listener of the
+user who joins is not needed. <!-- [I; O frames 71, 72, 108 to 141] --> If the
+user joins again while those connections are open, the client opens none.
+<!-- [O frames 148 to 155] --> The menu of a primary connection also has a Voice
+Chat item, which opens a voice connection to that peer. <!-- [S `FUN_08054850`,
+`FUN_0804d27c`; O frames 30 to 42] -->
 
 ## Voice
 
@@ -97,11 +123,16 @@ The caller opens a secondary connection to the peer's DCC port. The login is
 (0x24), with the peer's key K. <!-- [S `FUN_08092240`] --> After the login:
 
 1. The caller sends [1000 Start Voice](messages/voice.md#m1000).
-2. The peer answers with [1001 Start Voice (R)](messages/voice.md#m1001).
+2. The peer answers with [1001 Start Voice (R)](messages/voice.md#m1001), or
+   with an error [1 Status](messages/status.md#m1) if it cannot take the call.
 3. If the value in [1001 Start Voice (R)](messages/voice.md#m1001) is 0, both
    sides send [1002 Set Voice Format](messages/voice.md#m1002). If not, the
    caller stops.
 4. Both sides send [1003 Voice Data](messages/voice.md#m1003) while they record.
+
+When a voice message fails, the receiver answers it with an 8-byte error
+[1 Status](messages/status.md#m1): the error code, then the type of the message
+that failed. <!-- [S `FUN_0808f1ac`, `FUN_080eb324`; O frames 139, 141] -->
 
 ```mermaid
 %%{init: {"sequence": {"mirrorActors": false}}}%%

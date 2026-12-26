@@ -13,7 +13,7 @@ use kdx_proto::msg::chat::{
     ChatInvitation, ChatInvite, ChatListEntry, ChatRecord, ChatText, ChatTopicChanged,
     ChatUserChange, ChatWindowInfo, SetChatTopic,
 };
-use kdx_proto::msg::dcc::Skpk;
+use kdx_proto::msg::dcc::{Skpk, VoiceFormat};
 use kdx_proto::msg::file::{
     CreateFolder, FileInfo, FileListEntry, FileSearch, FileSearchEntry, LaunchFile, SetFileInfo,
     SetVolumeInfo, VolumeInfo,
@@ -273,6 +273,12 @@ fn nonzero_gaps_round_trip() {
     gaps("117", skpk.encode(), &[0x2a..0x30], |p| {
         Skpk::decode(p).unwrap().encode()
     });
+    gaps(
+        "1002",
+        VoiceFormat::default().encode().to_vec(),
+        &[0..0x0c],
+        |p| VoiceFormat::decode(p).unwrap().encode().to_vec(),
+    );
 
     // Status and server information.
     let error = Status::Error {

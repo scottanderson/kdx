@@ -26,7 +26,7 @@ use kdx_proto::msg::chat::{
     ChatDeleted, ChatId, ChatInvitation, ChatInvite, ChatListEntry, ChatRecord, ChatText,
     ChatTopicChanged, ChatUserChange, ChatWindowInfo, DccAddress, JoinChat, SetChatTopic,
 };
-use kdx_proto::msg::dcc::Skpk;
+use kdx_proto::msg::dcc::{Skpk, StartVoiceReply, VoiceFormat};
 use kdx_proto::msg::file::{
     CatalogStatus, CreateFolder, FileInfo, FileListEntry, FileSearch, FileSearchEntry,
     GenerateCatalog, LaunchFile, MoveItems, MoveToTrash, SetFileInfo, SetVolumeInfo, VolumeInfo,
@@ -1356,6 +1356,21 @@ fn summary(kind: MessageType, payload: &[u8]) -> Result<Option<String>> {
                 write!(text, " byte 0x0f {:#04x}", key.value_0f).unwrap();
             }
             text
+        }
+        MessageType::START_VOICE_REPLY => match StartVoiceReply::decode(payload)? {
+            reply if reply.accepted() => "accepted".to_owned(),
+            reply => format!("refused {:#010x}", reply.result),
+        },
+        MessageType::SET_VOICE_FORMAT => {
+            let format = VoiceFormat::decode(payload)?;
+            format!(
+                "codec {} {} Hz {} channel {} bits buffer {} ms",
+                quoted(&format.codec),
+                format.sample_rate,
+                format.channels,
+                format.bits_per_sample,
+                format.buffer_ms
+            )
         }
         MessageType::GCONSOLE_MOUSE => {
             let mouse = Mouse::decode(payload)?;

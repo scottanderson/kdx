@@ -71,8 +71,13 @@ byte for byte. <!-- [O] -->
 
 ### Client to client
 
-A DCC primary connection handles 1 as a status reply. Nothing more is known
-about it; see [dcc.md](../dcc.md#primary-connection). <!-- [S] -->
+A DCC primary connection handles 1 as a status reply; see
+[dcc.md](../dcc.md#primary-connection). <!-- [S] --> On a voice connection,
+the client's error Status is 8 bytes, the same as the tracker form: the error
+code, then the type of the message that failed. <!-- [S `FUN_080eb324`] -->
+In `captures/linux-dcc-voice-failed.pcapng`, frames 139 and 141 are
+`00010004 000003ea`, 0x10004 for [1002 Set Voice Format](voice.md#m1002). <!--
+[O] -->
 
 ## Error codes
 
@@ -150,3 +155,16 @@ at 0x080b1dc0, text pointers at 0x080b1f00 --> The high 16 bits give the class.
 Some codes are not in the table. [507 Create Account](accounts.md#m507) and [511
 Set Account](accounts.md#m511) give 0x640005 if the account would get a
 privilege that the requester does not have. <!-- [S `FUN_080551b0`] -->
+
+The client has its own text for the codes in class 0x64: <!-- [S client
+`FUN_0804c550`] -->
+
+| Code | Meaning |
+|---|---|
+| 0x640001 | no file catalog on the server yet |
+| 0x640002 | the server did not answer a KDX ping |
+| 0x640003 | downloads must be queued |
+| 0x640004 | flooding |
+| 0x640005 | more access than the requester has |
+| 0x640006 | View Display failed, maybe because no user is logged in at the server's computer |
+| 0x640007 | Voice Controls not shown; see [1001 Start Voice (R)](voice.md#m1001) |

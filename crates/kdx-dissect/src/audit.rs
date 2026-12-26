@@ -10,7 +10,7 @@ use kdx_proto::msg::chat::{
     ChatDeleted, ChatId, ChatInvitation, ChatInvite, ChatListEntry, ChatRecord, ChatText,
     ChatTopicChanged, ChatUserChange, ChatWindowInfo, DccAddress, JoinChat, SetChatTopic,
 };
-use kdx_proto::msg::dcc::Skpk;
+use kdx_proto::msg::dcc::{Skpk, StartVoiceReply, VoiceFormat};
 use kdx_proto::msg::file::{
     CatalogStatus, CreateFolder, FileData, FileInfo, FileListEntry, FileSearch, FileSearchEntry,
     GenerateCatalog, LaunchFile, MoveItems, MoveToTrash, SetFileInfo, SetVolumeInfo, VolumeInfo,
@@ -148,6 +148,8 @@ fn reencode(kind: MessageType, p: &[u8]) -> Option<Result<Vec<u8>, Fault>> {
         M::MINI_USER_ICON_CHANGED => one!(MiniUserIconChanged),
         M::REGISTRATION_NOTICE => one!(RegistrationNotice),
         M::SKPK => one!(Skpk),
+        M::START_VOICE_REPLY => one!(StartVoiceReply),
+        M::SET_VOICE_FORMAT => one!(VoiceFormat),
         M::SEND_PRIVATE_MESSAGE | M::INCOMING_PRIVATE_MESSAGE => one!(PrivateMessage),
         M::GET_FILE_LIST | M::GET_FILE_FOLDER_INFO => one!(FilePath),
         M::GET_ACCOUNT_CLASS => one!(AccountClassIndex),

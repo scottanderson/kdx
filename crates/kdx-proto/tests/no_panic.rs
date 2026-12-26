@@ -62,6 +62,8 @@ fn decode_all(buf: &[u8]) {
         ChatRecord::decode_with_len,
         ChatDeleted::decode,
         Skpk::decode,
+        StartVoiceReply::decode,
+        VoiceFormat::decode,
         FileData::decode,
         FileListEntry::decode_list,
         FileInfo::decode,

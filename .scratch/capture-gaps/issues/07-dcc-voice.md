@@ -3,7 +3,10 @@
 Status: ready-for-human
 Scenario: `linux-dcc-voice`
 Targets: [1000 to 1003](../../../docs/protocol/messages/voice.md), and what the
-clients send each other on TCP 10600
+clients send each other on TCP 10600:
+[1003 Voice Data](../../../docs/protocol/messages/voice.md#m1003) from 0x00, and
+[1002 Set Voice Format](../../../docs/protocol/messages/voice.md#m1002) again
+during a call
 
 Two copies of Client 1.620 beta 5 (Linux) run at once: one listens on TCP 10600,
 and the other connects to it. `kdx-lab client linux2` runs the second copy with
@@ -60,3 +63,23 @@ manually, as the capture `linux-dcc-voice`.
 Microphone included, so
 [1003 Voice Data](../../../docs/protocol/messages/voice.md#m1003) needs a
 capture by a human outside the lab. Files over a DCC connection were not tried.
+
+2026-12-24 (message-formats 14): The static gaps are closed; see
+`docs/protocol/messages/voice.md`. A `linux-dcc-voice` capture outside the lab,
+with working sound on both sides, should show:
+
+- [1003 Voice Data](../../../docs/protocol/messages/voice.md#m1003): the
+  payload starts with the first ADPCM byte, with no header, and decodes to
+  four times its size in bytes. Speak, then stay silent: no
+  [1003 Voice Data](../../../docs/protocol/messages/voice.md#m1003) while the
+  level is below the threshold. <!-- [I] -->
+- [1002 Set Voice Format](../../../docs/protocol/messages/voice.md#m1002) sent
+  again during the call when one user changes the sample rate, and again when
+  that user changes the buffer. <!-- [I] -->
+- Optionally, a second call to a peer that is already in a call: the peer
+  should answer
+  [1000 Start Voice](../../../docs/protocol/messages/voice.md#m1000) with an
+  8-byte error [1 Status](../../../docs/protocol/messages/status.md#m1)
+  (0x40074 and 0x3e8) in place of
+  [1001 Start Voice (R)](../../../docs/protocol/messages/voice.md#m1001).
+  <!-- [I] -->
