@@ -57,7 +57,8 @@ Disassembly explains *why* and finds messages the GUI rarely triggers.
    later phase and the first consumer of the `kdx-proto` crate.
 
 ### Phase 2: Static mapping (Ghidra)
-- Ghidra 12.1.4 runs headless in Docker (`re/ghidra`; see `re/README.md`).
+- Ghidra 12.1.4 runs headless in Docker (`re/ghidra`) or without it
+  (`re/ghidra-native`); see `re/README.md`.
   Server 1.620 is imported and analyzed. The handshake and login are done
   and verified against traffic: `docs/protocol/handshake.md`.
 - Start with the Linux ELF builds, which are the easiest to load. Also load the
@@ -96,7 +97,7 @@ which build introduced it:
 
 Status (2026-10-12). "Client works" means the `kdx` CLI did it against Server
 1.620 or Tracker 1.110 in the lab (`captures/kdx-cli.md`,
-`captures/kdx-cli-tracker.md`):
+`captures/kdx-accounts.md`, `captures/kdx-cli-tracker.md`):
 
 | Area | Documented | Codec tested on a capture | Client works |
 |---|---|---|---|
@@ -105,9 +106,9 @@ Status (2026-10-12). "Client works" means the `kdx` CLI did it against Server
 | 3. Chat, private messages | yes; [200 to 223](protocol/messages/chat.md) captured (`linux-chat-admin`, `linux-chat-rooms`, `kdx-cli`); [223 Chat DCC Addresses](protocol/messages/chat.md#m223) with one entry | yes | join, say, listen, msg |
 | 4. News | yes; [600 Create Newsgroup](protocol/messages/news.md#m600), [601 Delete Newsgroup](protocol/messages/news.md#m601), [604 Set Newsgroup](protocol/messages/news.md#m604) captured (`linux-accounts-news`) | yes | read, post, delete |
 | 5. Files | yes; see below | yes | ls, get, put |
-| 6. Accounts, admin | yes, with every privilege bit named; see below | yes | account list, show, add, set, rm; passwd |
-| 7. Tracker | yes; see below | yes; [115 Get My Address](protocol/messages/session.md#m115) and [116 Your Address](protocol/messages/session.md#m116) not captured | groups, servers, stats |
-| 8. Voice, view display | yes; view display [900 to 905](protocol/messages/view-display.md) captured from a Windows server (`win-view-display`); voice statically only (`protocol/dcc.md`) | no | no |
+| 6. Accounts, admin | yes, with every privilege bit named; see below | yes | account classes, list, show, add, set, rm; passwd |
+| 7. Tracker | yes; see below | yes; [115 Get My Address](protocol/messages/session.md#m115) and [116 Your Address](protocol/messages/session.md#m116) not captured from a tracker | groups, servers, stats |
+| 8. Voice, view display | yes; view display [900 to 905](protocol/messages/view-display.md) captured from a Windows server (`win-view-display`); voice statically only (`protocol/dcc.md`) | view display: yes; voice: no | no |
 
 Notes on the table:
 
@@ -157,11 +158,11 @@ Notes on the table:
   connection setup and TCP framing, and `protocol/udp.md` the tracker's
   datagram. Add a page when an area outgrows its current one, and link it from
   the map in `protocol/README.md`.
-- Each field or message gets an evidence tag, written in bold. **Observed**
-  means a capture file and frame number. **Static** means a binary, build,
-  and address. **Inferred** means a guess not yet verified. The goal is to
-  turn every Inferred tag into one of the other two.
-- Byte layouts use tables with offset, size, type, and meaning.
+- Each claim gets an evidence tag in an HTML comment. `[O]` cites a capture
+  file and frame number, `[S]` a function address, and `[I]` marks a guess not
+  yet verified. The goal is to turn every `[I]` into one of the other two.
+- Each payload has struct tables in the shape that the
+  [conventions](protocol/README.md#conventions) give.
 
 ### Validation (connects the spec to the Rust code)
 - Capture fixtures become `kdx-proto` tests: decode, re-encode, and compare
@@ -203,36 +204,18 @@ it does async I/O.
 |---|---|---|
 | `kdx-proto` | library | framing, crypto, message types; no I/O |
 | `kdx-codec` | library | tokio codecs for the handshake and session |
-| `kdx-client` | library | for writing KDX clients (`Connection`, `Client`) |
+| `kdx-client` | library | for writing KDX clients (`Connection`, `Client`, `TrackerClient`) |
 | `kdx-table` | library | finds, downloads, and caches the challenge tables; blocking |
 | `kdx-cli` | programs | `kdx`, the command-line client, and `kdx-probe` |
 | `kdx-server` | library | for writing KDX servers; so far, the session, accounts, chat, news, files, transfers, administration, and limits |
 | `kdx-daemon` | program, with a library | the server built on `kdx-server`; the library keeps its records on disk for any app that runs the server |
 | `kdx-tracker` | library, with its own program | the tracker; the program is small, so it stays in the library's crate |
 | `kdx-dissect` | program | pcap to text |
+| `kdx-test-tables` | library, not published | the challenge tables for the tests |
 
-`kdx-proto::msg` has codecs for the payloads in areas 1 to 5, and in area 6
-for the account messages,
-[114 Extra Server Info](protocol/messages/session.md#m114),
-[116 Your Address](protocol/messages/session.md#m116),
-[143 Connection Monitor Info](protocol/messages/monitoring.md#m143),
-[150 Disconnect User](protocol/messages/administration.md#m150) to
-[152 Get User Info](protocol/messages/administration.md#m152),
-[154 Send Broadcast Message](protocol/messages/administration.md#m154),
-[155 Rcv Broadcast Message](protocol/messages/administration.md#m155),
-[171 Server Settings Info](protocol/messages/administration.md#m171) and
-[172 Set Server Settings](protocol/messages/administration.md#m172) (the named
-fields, with the rest kept as raw bytes),
-[174 Shutdown Server](protocol/messages/administration.md#m174),
-[181 Server History Join (R)](protocol/messages/administration.md#m181),
-[183 Server History Added](protocol/messages/administration.md#m183),
-[803 Process List](protocol/messages/processes.md#m803),
-[804 Exit/Terminate Process](protocol/messages/processes.md#m804),
-[1107 Folder Access List](protocol/messages/folder-access.md#m1107), and the
-folder access record of
-[1100 Create Folder Access](protocol/messages/folder-access.md#m1100),
-[1104 Folder Access Info](protocol/messages/folder-access.md#m1104), and
-[1105 Set Folder Access](protocol/messages/folder-access.md#m1105).
+`kdx-proto::msg` has a codec for every message type that has a payload in the
+captures. `NO_CODEC` in `crates/kdx-dissect/tests/captures.rs` lists the types
+without one, which is none now, and the test fails when the list changes.
 
 ## Open decisions
 - None currently.

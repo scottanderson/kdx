@@ -1,9 +1,9 @@
 //! The challenge tables for the workspace's tests.
 //!
 //! The stories are Haxial's text, so they are not in the repository. [`table()`]
-//! reads one from an environment variable (base64, which CI sets from a secret
-//! of the same name), the lab binaries in `vendor/haxial/`, or the `kdx table
-//! fetch` cache, and panics without all three.
+//! reads one from an environment variable (base64), the lab binaries in
+//! `vendor/haxial/`, or the `kdx table fetch` cache, which CI fills from secrets,
+//! and panics without all three.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;

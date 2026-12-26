@@ -21,7 +21,7 @@ you already have. See [challenge tables](../setup/challenge-tables.md).
 | `who` | List the users online |
 | `chats` | List the chats |
 | `ls` | List a folder; `/` separates names and `\xNN` gives a raw byte |
-| `get` | Download a file, resuming a partial one |
+| `get` | Download a file; `--resume` continues a partial one |
 | `put` | Upload a file into a folder |
 | `news` | Read news |
 | `post` | Post a news message; the body is read from standard input if omitted |

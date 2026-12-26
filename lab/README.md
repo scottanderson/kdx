@@ -41,14 +41,18 @@ Fetch the binaries first with `vendor/fetch` (see `vendor/MANIFEST.md`).
 
 ```sh
 lab/kdx-lab setup            # once: fetch + checksum the i386 libstdc++.so.5 from archive.debian.org
+lab/kdx-lab status           # whether the lab is up and what it is capturing; run this first
 lab/kdx-lab up login-guest   # start the network and capture to captures/login-guest.pcapng
 lab/kdx-lab server           # foreground; console accepts: exit, quit, about, info, setport
 lab/kdx-lab server -d        # or detached, logging to lab/run/server.log
 lab/kdx-lab server win -d    # KDX Server 1.600 for Windows under Wine, logging to lab/run/server-win.log
+lab/kdx-lab tracker [-d]     # KDX Tracker 1.110 for Linux; -d logs to lab/run/tracker.log
 lab/kdx-lab client [linux]   # KDX Client 1.620 beta 5 for Linux
 lab/kdx-lab client win       # KDX Client 1.600 under Wine
 lab/kdx-lab client linux2    # a second 1.620 beta 5 with its own state in lab/run/client-linux2/
 lab/kdx-lab shell            # shell inside the lab network (nc, tshark, ss, python3 -I ...)
+lab/kdx-lab run CMD...       # run a trusted host command, such as kdx-probe, inside the lab network
+lab/kdx-lab reset server     # wipe a component's state: server, server-win, tracker, client-win, client-linux[2]
 lab/kdx-lab down             # stop capture, kill everything in the lab network
 ```
 

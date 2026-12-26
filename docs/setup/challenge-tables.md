@@ -7,9 +7,10 @@ not in the repository.
 
 ## For the tools
 
-`kdx` and the other programs keep a copy of each table in `~/.cache/kdx/table/`,
-as `kdx.bin` and `hgc.bin`. A program of your own can share them through the
-[kdx-table](../../crates/kdx-table/README.md) crate.
+`kdx` and the other programs keep a copy of each table in
+`$XDG_CACHE_HOME/kdx/table/`, or `~/.cache/kdx/table/` if that variable is not
+set, as `kdx.bin` and `hgc.bin`. A program of your own can share them through
+the [kdx-table](../../crates/kdx-table/README.md) crate.
 
 ```sh
 kdx table fetch              # download the smallest Haxial archives that hold each table
@@ -25,10 +26,10 @@ holds, unless given `--force`.
 
 The tests that need a table read it through `kdx-test-tables`, from
 `KDX_CHALLENGE_TABLE` or `HGC_CHALLENGE_TABLE` (base64), from `vendor/haxial/`,
-or from the cache above, and fail without all three. CI sets both variables from
-repository secrets of the same names. Pull requests from forks get no secrets,
-so runs on main also save the tables in the Actions cache, and a fork's run
-restores them from there.
+or from the cache above, and fail without all three. CI writes both tables into
+the cache from repository secrets with the variables' names. Pull requests from
+forks get no secrets, so runs on main also save the tables in the Actions cache,
+and a fork's run restores them from there.
 
 Where the Haxial archives come from is in
 [vendor/MANIFEST.md](../../vendor/MANIFEST.md). The legal rules for the tables

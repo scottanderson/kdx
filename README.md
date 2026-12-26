@@ -77,8 +77,8 @@ The crates need Rust 1.96 or newer. What else you need depends on the work:
   tests; see [challenge tables](docs/setup/challenge-tables.md).
 - **Captures in the lab** need the Haxial binaries (`vendor/fetch`) and the
   packages in [lab/README.md](lab/README.md).
-- **Static analysis** needs the binaries, Docker, and Ghidra
-  ([re/README.md](re/README.md)).
+- **Static analysis** needs the binaries and Ghidra, in Docker or installed
+  locally ([re/README.md](re/README.md)).
 
 Running the lab means using Haxial's software, so the Windows client shows its
 license agreement. Whether to accept it is your decision.
