@@ -1,8 +1,8 @@
 //! The records that a new KDX Server 1.620 starts with.
 
-use kdx_proto::msg::admin::{Account, AccountClass, FolderAccess};
-use kdx_proto::msg::chat::ChatRecord;
-use kdx_proto::msg::news::NewsMessage;
+use kdx_proto::msg::admin::{Account, AccountClass, AccountClassIndex, FolderAccess};
+use kdx_proto::msg::chat::{ChatId, ChatRecord};
+use kdx_proto::msg::news::{NewsMessage, NewsgroupId};
 use kdx_proto::msg::{Color, Privilege, Privileges};
 use kdx_proto::AccountKey;
 
@@ -19,7 +19,7 @@ pub fn classes(time: u64) -> Vec<AccountClass> {
         privileges: privileges(bits),
         modified: time,
         flood_protection: flood,
-        index,
+        index: AccountClassIndex(index),
         color,
         name: name.into_bytes(),
         ..AccountClass::default()
@@ -57,10 +57,10 @@ pub fn admin(key: &AccountKey, time: u64) -> Account {
     Account {
         privileges: own,
         privilege_mask: own,
-        key: key.0,
+        key: Some(key.clone()),
         created: time,
         modified: time,
-        class_index: 0,
+        class_index: AccountClassIndex(0),
         login: b"admin".to_vec(),
         name: b"Administrator".to_vec(),
         ..Account::default()
@@ -70,10 +70,10 @@ pub fn admin(key: &AccountKey, time: u64) -> Account {
 /// The `guest` account, in the Guest class, with no password.
 pub fn guest(time: u64) -> Account {
     Account {
-        key: AccountKey::EMPTY_PASSWORD.0,
+        key: Some(AccountKey::EMPTY_PASSWORD),
         created: time,
         modified: time,
-        class_index: 2,
+        class_index: AccountClassIndex(2),
         login: b"guest".to_vec(),
         name: b"Guest".to_vec(),
         ..Account::default()
@@ -83,7 +83,7 @@ pub fn guest(time: u64) -> Account {
 /// Public Chat (1), Voice Chat (2), and Admin Lounge (3), which only the Administrator class may use.
 pub fn chats() -> Vec<ChatRecord> {
     let chat = |chat_id: u32, name: &str, description: &str, classes: u32, flags: u16| ChatRecord {
-        chat_id,
+        chat_id: ChatId(chat_id),
         join_classes: classes,
         send_classes: classes,
         topic_classes: classes,
@@ -122,7 +122,7 @@ An administrator can delete it, and can make other newsgroups.";
 pub fn newsgroups(time: u64) -> Vec<Newsgroup> {
     let welcome = NewsMessage {
         time,
-        group_id: 1,
+        group_id: NewsgroupId(1),
         message_id: 1,
         poster: b"KDX".to_vec(),
         login: b"KDX".to_vec(),
@@ -131,7 +131,7 @@ pub fn newsgroups(time: u64) -> Vec<Newsgroup> {
         ..NewsMessage::default()
     };
     vec![Newsgroup {
-        group_id: 1,
+        group_id: NewsgroupId(1),
         time,
         read_classes: u32::MAX,
         post_classes: u32::MAX,

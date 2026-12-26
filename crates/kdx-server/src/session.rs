@@ -11,6 +11,7 @@ use kdx_codec::{Frame, SessionCodec};
 use kdx_proto::handshake::{Hello, Status, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX};
 use kdx_proto::msg::admin::{Account, AccountClass, RcvBroadcast};
 use kdx_proto::msg::server_info::AddressRule;
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{Privilege, UserRecord};
 use kdx_proto::session::{Header, Incoming, Txids};
 use kdx_proto::{AccountKey, MessageType};
@@ -35,7 +36,7 @@ const LOGIN_FAILED: Status = Status::Other(1);
 /// Takes a connection off the user list when dropped, so a session cut short leaves no user.
 struct Listed {
     state: Arc<SharedState>,
-    user_id: u32,
+    user_id: UserId,
 }
 
 impl Drop for Listed {
@@ -130,13 +131,13 @@ enum Login {
     /// An account: a user in the user list.
     Account,
     /// A transfer connection, attached to the user `parent`, who is logged in.
-    Transfer { parent: u32 },
+    Transfer { parent: UserId },
 }
 
 /// What the login name asks for.
 enum Target {
     Account(Box<(Account, Option<AccountClass>)>),
-    Transfer { parent: u32, key: AccountKey },
+    Transfer { parent: UserId, key: AccountKey },
 }
 
 /// Runs the handshake, and logs the connection in.
@@ -167,7 +168,7 @@ where
         })),
     };
     let key = match &target {
-        Ok(Some(Target::Account(found))) => Ok(Some(AccountKey(found.0.key))),
+        Ok(Some(Target::Account(found))) => Ok(found.0.key.clone()),
         Ok(Some(Target::Transfer { key, .. })) => Ok(Some(key.clone())),
         Ok(None) => Ok(None),
         Err(status) => Err(*status),
@@ -220,7 +221,7 @@ fn refuse(client: &Hello) -> Option<Status> {
 /// name is an account, which must have Can Login.
 async fn target(ctx: &Ctx<'_>, name: &[u8]) -> std::result::Result<Option<Target>, StoreError> {
     if let [0, id @ ..] = name {
-        let user_id = <[u8; 4]>::try_from(id).map_or(0, u32::from_be_bytes);
+        let user_id = UserId(<[u8; 4]>::try_from(id).map_or(0, u32::from_be_bytes));
         let Some(parent) = ctx.state.user(user_id) else {
             return Ok(None);
         };
@@ -248,7 +249,7 @@ async fn target(ctx: &Ctx<'_>, name: &[u8]) -> std::result::Result<Option<Target
 async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
     let _changing = ctx.state.changing_accounts.lock().await;
     let (account, class) = match target(ctx, name).await {
-        Ok(Some(Target::Account(found))) if found.0.key == key.0 => *found,
+        Ok(Some(Target::Account(found))) if found.0.key.as_ref() == Some(key) => *found,
         Ok(_) => {
             tracing::info!("{}: the account changed during the login", ctx.peer);
             return false;
@@ -258,9 +259,9 @@ async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
             return false;
         }
     };
-    let mut session_key = AccountKey(account.key);
+    let mut session_key = *key.as_bytes();
     match random::<{ AccountKey::LEN / 2 }>() {
-        Ok(half) => session_key.0[AccountKey::LEN / 2..].copy_from_slice(&half),
+        Ok(half) => session_key[AccountKey::LEN / 2..].copy_from_slice(&half),
         Err(err) => {
             tracing::warn!("{}: can't make a session key: {err}", ctx.peer);
             return false;
@@ -295,7 +296,7 @@ async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
         login: login.clone(),
         class_index: account.class_index,
         privileges,
-        session_key,
+        session_key: AccountKey::from_bytes(session_key),
         flood_limit: class
             .as_ref()
             .map_or(limits::DEFAULT_FLOOD_LIMIT, |c| c.flood_protection),
@@ -485,7 +486,7 @@ mod tests {
             .find(|&id| id != visitor.info.user_id)
             .expect("the quiet connection is in the user list");
         let key = server.state().user(quiet_id).unwrap().session_key;
-        assert!(Connection::attach(addr, quiet_id, key.0, &table)
+        assert!(Connection::attach(addr, quiet_id, &key, &table)
             .await
             .is_err());
     }

@@ -1,5 +1,6 @@
 //! 152 Get User Info and its reply, 153 User Info.
 
+use super::user::UserId;
 use super::{DecodeError, EncodeError, FilePath};
 use crate::wire::{len_u16, len_u8, Reader, Writer};
 
@@ -7,7 +8,7 @@ use crate::wire::{len_u16, len_u8, Reader, Writer};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct GetUserInfo {
     /// The user to describe.
-    pub user_id: u32,
+    pub user_id: UserId,
 }
 
 impl GetUserInfo {
@@ -18,12 +19,14 @@ impl GetUserInfo {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::LEN)?;
-        Ok(Self { user_id: r.u32()? })
+        Ok(Self {
+            user_id: UserId(r.u32()?),
+        })
     }
 
     /// Encodes the payload.
     pub const fn encode(&self) -> [u8; Self::LEN] {
-        self.user_id.to_be_bytes()
+        self.user_id.0.to_be_bytes()
     }
 }
 
@@ -31,7 +34,7 @@ impl GetUserInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UserInfo {
     /// User ID.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// Bytes 0x04 to 0x07; 0 from the server, and the client never reads them.
     pub ignored_04: [u8; 4],
     /// Login time in milliseconds.
@@ -72,7 +75,7 @@ impl UserInfo {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let user_id = r.u32()?;
+        let user_id = UserId(r.u32()?);
         let ignored_04 = r.array()?;
         let login_time = r.u64()?;
         let last_active = r.u64()?;
@@ -107,7 +110,7 @@ impl UserInfo {
         let transfer_count =
             u8::try_from(self.transfers.len()).map_err(|_| EncodeError::TooLong("transfers"))?;
         let mut w = Writer::new();
-        w.u32(self.user_id)
+        w.u32(self.user_id.0)
             .bytes(&self.ignored_04)
             .u64(self.login_time)
             .u64(self.last_active)

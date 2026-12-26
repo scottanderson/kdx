@@ -7,7 +7,8 @@ use super::{DecodeError, EncodeError, FilePath};
 use crate::wire::{len_u16, len_u8, Reader, Writer};
 
 /// Option bit for a plain (unencrypted) transfer.
-pub const OPTION_PLAIN: u8 = 1;
+#[deprecated(note = "use `DownloadFile::PLAIN` or `UploadFile::PLAIN`")]
+pub const OPTION_PLAIN: u8 = DownloadFile::PLAIN;
 
 /// 412 Download File.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -18,7 +19,7 @@ pub struct DownloadFile {
     pub rsrc_offset: u64,
     /// Bytes 0x10 to 0x16; unused.
     pub ignored: [u8; 7],
-    /// Option bits such as [`OPTION_PLAIN`].
+    /// Option bits such as [`Self::PLAIN`].
     pub options: u8,
     /// The file.
     pub path: FilePath,
@@ -27,6 +28,8 @@ pub struct DownloadFile {
 impl DownloadFile {
     /// Size of the fixed part before the path.
     pub const HEADER_LEN: usize = 0x18;
+    /// In `options`: send the file unencrypted.
+    pub const PLAIN: u8 = 1;
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
@@ -168,7 +171,7 @@ pub struct UploadFile {
     pub rsrc_size: u64,
     /// Bytes 0x10 to 0x16; unused.
     pub ignored_10: [u8; 7],
-    /// Option bits such as [`OPTION_PLAIN`].
+    /// Option bits such as [`Self::PLAIN`].
     pub options: u8,
     /// Creation time in milliseconds, as in 413; the server ignores it.
     pub created: u64,
@@ -191,6 +194,8 @@ pub struct UploadFile {
 impl UploadFile {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x4c;
+    /// In `options`: send the file unencrypted.
+    pub const PLAIN: u8 = 1;
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {

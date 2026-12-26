@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use kdx_client::{Client, Connection, Login, ServerError};
 use kdx_proto::msg::admin::{
-    Account, DisconnectMessage, DisconnectUser, HistoryList, HistoryRecord, MonitoredConnection,
-    ShutdownServer,
+    Account, AccountClassIndex, DisconnectMessage, DisconnectUser, HistoryList, HistoryRecord,
+    MonitoredConnection, ShutdownServer,
 };
 use kdx_proto::msg::news::{NewsgroupId, NewsgroupInfo};
 use kdx_proto::msg::server_info::ServerSettings;
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, ErrorCode, Story};
@@ -57,10 +58,10 @@ async fn member(boss: &mut Client, addr: SocketAddr, name: &[u8], own: &[Privile
     let mut privileges = vec![Privilege::CanLogin];
     privileges.extend_from_slice(own);
     let account = Account {
-        key: AccountKey::from_password(b"pw").0,
+        key: Some(AccountKey::from_password(b"pw")),
         privileges: Privileges::of(&privileges),
         privilege_mask: Privileges::decode([0xff; Privileges::LEN]),
-        class_index: 1,
+        class_index: AccountClassIndex(1),
         login: name.to_vec(),
         name: name.to_vec(),
         ..Account::default()
@@ -111,7 +112,7 @@ async fn closed(client: &mut Client) -> bool {
     .is_ok()
 }
 
-fn disconnect(user_id: u32, ban_seconds: u32, options: u8, message: &[u8]) -> Vec<u8> {
+fn disconnect(user_id: UserId, ban_seconds: u32, options: u8, message: &[u8]) -> Vec<u8> {
     DisconnectUser {
         user_id,
         ban_seconds,
@@ -182,7 +183,10 @@ async fn a_disconnect_needs_the_right_privileges() {
     let mut quiet = login(addr, b"", b"", b"quiet").await;
 
     let unknown = kicker
-        .request(MessageType::DISCONNECT_USER, &disconnect(0xffff, 0, 0, b""))
+        .request(
+            MessageType::DISCONNECT_USER,
+            &disconnect(UserId(0xffff), 0, 0, b""),
+        )
         .await
         .unwrap_err();
     assert_eq!(code(&unknown), ErrorCode::NOT_FOUND);
@@ -354,7 +358,11 @@ async fn the_history_records_logins_departures_and_requests() {
     );
     assert_eq!(failed.kind.0, 191);
     assert_eq!(failed.nick, b"unnamed");
-    assert_eq!(failed.class_index, 0xff, "no class before the login");
+    assert_eq!(
+        failed.class_index,
+        AccountClassIndex(0xff),
+        "no class before the login"
+    );
     assert!(failed.detail.starts_with(b"127.0.0.1:"));
 
     boss.send(MessageType::SERVER_HISTORY_LEAVE, &[])
@@ -465,7 +473,7 @@ async fn shutdown_does_not_wait_for_an_attached_transfer() {
     let (addr, running) = running().await;
     let mut boss = admin(addr).await;
     let table = kdx_test_tables::table(Story::Kdx);
-    let transfer = Connection::attach(addr, boss.info.user_id, boss.info.session_key, &table)
+    let transfer = Connection::attach(addr, boss.info.user_id, &boss.info.session_key, &table)
         .await
         .unwrap();
     shut_down(&mut boss).await;
@@ -475,7 +483,7 @@ async fn shutdown_does_not_wait_for_an_attached_transfer() {
 }
 
 /// The client port of a user, from 152 Get User Info.
-async fn guest_port(boss: &mut Client, user_id: u32) -> String {
+async fn guest_port(boss: &mut Client, user_id: UserId) -> String {
     let info = boss.user_info(user_id).await.unwrap();
     let address = String::from_utf8(info.address).unwrap();
     address.rsplit(':').next().unwrap().to_string()

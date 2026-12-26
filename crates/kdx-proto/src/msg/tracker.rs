@@ -9,6 +9,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use super::server_info::ServerGreeting;
 use super::{DecodeError, EncodeError};
 use crate::handshake::SUB_PROTOCOL_KDX;
+use crate::registration::ServerId;
 use crate::wire::{len_u8, Reader, Writer};
 use crate::AccountKey;
 
@@ -265,8 +266,9 @@ impl TrackerStats {
 /// The `%KDXTSTG` settings of 711 TrackerServ Settings Info and 712 Set TrackerServ Settings.
 ///
 /// Sections are kept as raw bytes, so a decoded blob encodes to the same bytes. The typed
-/// accessors read a section only where the tracker would.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// accessors read a section only where the tracker would. `Debug` shows only the size of each
+/// section, since the trackers and admin sections hold keys.
+#[derive(Clone, PartialEq, Eq)]
 pub struct TrackerSettings {
     /// Version; 1 from Tracker 1.110 and Client 1.620 beta 5.
     pub version: u16,
@@ -276,6 +278,18 @@ pub struct TrackerSettings {
     pub present: [u8; Self::SECTIONS],
     /// Each section's bytes, or `None` for offset and size 0.
     pub sections: [Option<Vec<u8>>; Self::SECTIONS],
+}
+
+impl std::fmt::Debug for TrackerSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let sizes = self.sections.each_ref().map(|s| s.as_ref().map(Vec::len));
+        f.debug_struct("TrackerSettings")
+            .field("version", &self.version)
+            .field("ignored", &self.ignored)
+            .field("present", &self.present)
+            .field("section_sizes", &sizes)
+            .finish()
+    }
 }
 
 impl Default for TrackerSettings {
@@ -438,7 +452,7 @@ pub struct GeneralSettings {
     /// Bytes 0x28 to 0x2b; zero from the tracker and the client, and neither reads them.
     pub ignored_28: [u8; 4],
     /// Server ID for upstream registrations, taken from the settings file only.
-    pub server_id: [u8; 12],
+    pub server_id: ServerId,
     /// Bytes 0x38 to 0x45; zero from the tracker and the client, and neither reads them.
     pub ignored_38: [u8; 0x0e],
     /// Bytes 0x48 to 0x4b; zero from the tracker and the client, and neither reads them.
@@ -468,7 +482,7 @@ impl GeneralSettings {
         let flags = r.at(0x20).u32()?;
         let tracker_port = r.u32()?;
         let ignored_28 = r.array()?;
-        let server_id = r.at(0x2c).array()?;
+        let server_id = ServerId(r.at(0x2c).array()?);
         let ignored_38 = r.at(0x38).array()?;
         let name_len = r.at(0x46).u8()?;
         let description_len = r.u8()?;
@@ -499,7 +513,7 @@ impl GeneralSettings {
             .u32(self.flags)
             .u32(self.tracker_port)
             .bytes(&self.ignored_28)
-            .bytes(&self.server_id)
+            .bytes(&self.server_id.0)
             .bytes(&self.ignored_38)
             .at(0x46)
             .u8(len_u8(&self.name, "tracker name")?)
@@ -645,7 +659,7 @@ impl AdminSettings {
         Ok(Self {
             ignored_00,
             flags_07: flags & !Self::KEY_PRESENT,
-            key: (flags & Self::KEY_PRESENT != 0).then_some(AccountKey(key)),
+            key: (flags & Self::KEY_PRESENT != 0).then_some(AccountKey::from_bytes(key)),
             ignored_28,
             ignored_91,
             login: r.vec(usize::from(login_len))?,
@@ -664,7 +678,7 @@ impl AdminSettings {
         w.bytes(&self.ignored_00)
             .u8(self.flags_07 & !Self::KEY_PRESENT | key_flag);
         match &self.key {
-            Some(key) => w.bytes(&key.0),
+            Some(key) => w.bytes(key.as_bytes()),
             None => w.zeros(0x20),
         };
         Ok(w.at(0x28)
@@ -707,6 +721,11 @@ mod tests {
             ..AdminSettings::default()
         };
         settings.set_section(TrackerSettings::ADMIN, admin.encode().unwrap());
+
+        let section = settings.section(TrackerSettings::ADMIN).unwrap();
+        let key = format!("{:?}", &section[0x08..0x28]);
+        let shown = format!("{settings:?}");
+        assert!(!shown.contains(key.trim_matches(['[', ']'])), "{shown}");
 
         let wire = settings.encode();
         assert_eq!(wire.len(), 0x78 + 0x50 + 0x9c);

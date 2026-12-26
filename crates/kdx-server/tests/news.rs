@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use kdx_client::{Client, Login, ServerError};
-use kdx_proto::msg::admin::Account;
+use kdx_proto::msg::admin::{Account, AccountClassIndex};
 use kdx_proto::msg::news::{
-    NewsMessage, NewsMessageChange, NewsgroupId, NewsgroupInfo, NEWS_POST, NEWS_READ,
+    NewsMessage, NewsMessageChange, NewsMessages, NewsgroupId, NewsgroupInfo,
 };
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
@@ -21,7 +21,7 @@ use tokio::net::TcpListener;
 use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
-const GENERAL_NEWS: u32 = 1;
+const GENERAL_NEWS: NewsgroupId = NewsgroupId(1);
 const ADMINISTRATORS: u32 = 0x8000_0000;
 
 async fn start(providers: Providers) -> SocketAddr {
@@ -56,10 +56,10 @@ async fn admin_and_member(addr: SocketAddr) -> (Client, Client) {
         Privilege::PostNews,
     ]);
     let account = Account {
-        key: AccountKey::from_password(b"pw").0,
+        key: Some(AccountKey::from_password(b"pw")),
         privileges: own,
         privilege_mask: Privileges::decode([0xff; Privileges::LEN]),
-        class_index: 1,
+        class_index: AccountClassIndex(1),
         login: b"member".to_vec(),
         name: b"member".to_vec(),
         ..Account::default()
@@ -115,9 +115,9 @@ async fn create(client: &mut Client, info: &NewsgroupInfo) -> Result<Vec<u8>, an
         .await
 }
 
-async fn get(client: &mut Client, group_id: u32) -> Result<NewsgroupInfo, anyhow::Error> {
+async fn get(client: &mut Client, group_id: NewsgroupId) -> Result<NewsgroupInfo, anyhow::Error> {
     let reply = client
-        .request(MessageType::GET_NEWSGROUP, &NewsgroupId(group_id).encode())
+        .request(MessageType::GET_NEWSGROUP, &group_id.encode())
         .await?;
     Ok(NewsgroupInfo::decode(&reply).unwrap())
 }
@@ -134,18 +134,18 @@ async fn groups_can_be_made_changed_and_deleted() {
     create(&mut boss, &group(&long, u32::MAX, u32::MAX, 1))
         .await
         .unwrap();
-    let made = get(&mut boss, 2).await.unwrap();
+    let made = get(&mut boss, NewsgroupId(2)).await.unwrap();
     assert_eq!(made.name, &long[..0x3f]);
     assert_eq!(made.size_limit_kib, 4, "the archive size is at least 4 KiB");
 
     let changed = NewsgroupInfo {
-        group_id: 2,
+        group_id: NewsgroupId(2),
         ..group(b"lab", ADMINISTRATORS, ADMINISTRATORS, 0x2000)
     };
     boss.request(MessageType::SET_NEWSGROUP, &changed.encode().unwrap())
         .await
         .unwrap();
-    let stored = get(&mut boss, 2).await.unwrap();
+    let stored = get(&mut boss, NewsgroupId(2)).await.unwrap();
     assert_eq!(stored.name, b"lab");
     assert_eq!(stored.read_classes, ADMINISTRATORS);
     assert_eq!(
@@ -153,7 +153,7 @@ async fn groups_can_be_made_changed_and_deleted() {
         "the archive size is at most 1 MiB"
     );
     let unknown = NewsgroupInfo {
-        group_id: 9,
+        group_id: NewsgroupId(9),
         ..changed
     };
     let err = boss
@@ -165,7 +165,7 @@ async fn groups_can_be_made_changed_and_deleted() {
     boss.request(MessageType::DELETE_NEWSGROUP, &NewsgroupId(2).encode())
         .await
         .unwrap();
-    let err = get(&mut boss, 2).await.unwrap_err();
+    let err = get(&mut boss, NewsgroupId(2)).await.unwrap_err();
     assert_eq!(code(&err), ErrorCode::NOT_FOUND);
     let err = boss
         .request(MessageType::DELETE_NEWSGROUP, &NewsgroupId(2).encode())
@@ -178,14 +178,14 @@ async fn groups_can_be_made_changed_and_deleted() {
 async fn a_new_group_never_gets_the_id_of_the_first_one() {
     let addr = start(Providers::kdx(ADMIN_PASSWORD)).await;
     let mut boss = login(addr, b"admin", ADMIN_PASSWORD).await;
-    let general = NewsgroupId(GENERAL_NEWS).encode();
+    let general = GENERAL_NEWS.encode();
     boss.request(MessageType::DELETE_NEWSGROUP, &general)
         .await
         .unwrap();
     create(&mut boss, &group(b"new", u32::MAX, u32::MAX, 50))
         .await
         .unwrap();
-    assert_eq!(boss.newsgroups().await.unwrap()[0].group_id, 2);
+    assert_eq!(boss.newsgroups().await.unwrap()[0].group_id, NewsgroupId(2));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -210,17 +210,30 @@ async fn classes_decide_who_reads_and_posts() {
         .collect();
     assert_eq!(names, [&b"General News"[..], b"drop box"]);
 
-    let err = member.news(2).await.unwrap_err();
+    let err = member.news(NewsgroupId(2)).await.unwrap_err();
     assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
-    let err = member.post_news(2, b"s", b"b").await.unwrap_err();
+    let err = member
+        .post_news(NewsgroupId(2), b"s", b"b")
+        .await
+        .unwrap_err();
     assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
-    let err = member.post_news(9, b"s", b"b").await.unwrap_err();
+    let err = member
+        .post_news(NewsgroupId(9), b"s", b"b")
+        .await
+        .unwrap_err();
     assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 
-    let drop_box = member.news(3).await.unwrap();
-    assert_eq!(drop_box.permissions, NEWS_POST, "post but not read");
+    let drop_box = member.news(NewsgroupId(3)).await.unwrap();
+    assert_eq!(
+        drop_box.permissions,
+        NewsMessages::POST,
+        "post but not read"
+    );
     assert!(drop_box.messages.is_empty());
-    member.post_news(3, b"for admins", b"hi").await.unwrap();
+    member
+        .post_news(NewsgroupId(3), b"for admins", b"hi")
+        .await
+        .unwrap();
     assert!(
         !has_event(&mut member, MessageType::NEWS_MESSAGE_POSTED).await,
         "613 goes only to readers"
@@ -230,20 +243,20 @@ async fn classes_decide_who_reads_and_posts() {
             .unwrap();
     assert_eq!(
         (posted.group_id, posted.message_id, posted.message_count),
-        (3, 2, 1),
+        (NewsgroupId(3), 2, 1),
         "a new group's first post gets ID 2"
     );
 
     let general = member.news(GENERAL_NEWS).await.unwrap();
-    assert_eq!(general.permissions, NEWS_READ | NEWS_POST);
+    assert_eq!(general.permissions, NewsMessages::READ | NewsMessages::POST);
     assert!(
         general.messages[0].login.is_empty(),
         "no See Logins In News"
     );
-    let message = boss.news_message(3, 2).await.unwrap();
+    let message = boss.news_message(NewsgroupId(3), 2).await.unwrap();
     assert_eq!(message.login, b"member");
     assert_eq!(message.poster, b"member");
-    let err = boss.news_message(3, 7).await.unwrap_err();
+    let err = boss.news_message(NewsgroupId(3), 7).await.unwrap_err();
     assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 }
 
@@ -281,7 +294,10 @@ async fn users_delete_only_their_own_last_message() {
         .delete_news(GENERAL_NEWS, 9)
         .await
         .expect("no answer");
-    member.delete_news(9, 1).await.expect("no answer");
+    member
+        .delete_news(NewsgroupId(9), 1)
+        .await
+        .expect("no answer");
     member.delete_news(GENERAL_NEWS, 3).await.unwrap();
     let deleted =
         NewsMessageChange::decode(&event(&mut boss, MessageType::NEWS_MESSAGE_DELETED).await)

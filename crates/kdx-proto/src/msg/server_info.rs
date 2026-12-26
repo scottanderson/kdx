@@ -2,9 +2,11 @@
 //! settings of 171 Server Settings Info and 172 Set Server Settings.
 
 use super::chat::ChatRecord;
+use super::user::UserId;
 use super::{DecodeError, EncodeError};
 use crate::account::AccountKey;
 use crate::handshake::SUB_PROTOCOL_KDX;
+use crate::registration::ServerId;
 use crate::wire::{clamp_u32, len_u8, pad4, widen, Reader, Writer};
 
 /// What the server tells a client right after it logs in.
@@ -13,11 +15,11 @@ pub struct ServerInfo {
     /// Key for transfer connections: the account key's first 16 bytes, then 16 random bytes.
     ///
     /// See `Connection::attach` in kdx-client.
-    pub session_key: [u8; 32],
+    pub session_key: AccountKey,
     /// The server's optional File Transfer port; 0 if it has none.
     pub file_transfer_port: u32,
     /// The client's own user ID.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// Server version, 1620 for 1.620.
     pub version: u16,
     /// 1 if the user may change the server settings, else 0.
@@ -39,9 +41,9 @@ pub struct ServerInfo {
 impl Default for ServerInfo {
     fn default() -> Self {
         Self {
-            session_key: [0; 32],
+            session_key: AccountKey::from_bytes([0; AccountKey::LEN]),
             file_transfer_port: 0,
-            user_id: 0,
+            user_id: UserId(0),
             version: 0,
             can_modify_settings: 0,
             ignored_2c: [0; 0x1a],
@@ -62,9 +64,9 @@ impl ServerInfo {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let session_key = r.array()?;
+        let session_key = AccountKey::from_bytes(r.array()?);
         let file_transfer_port = r.at(0x20).u32()?;
-        let user_id = r.u32()?;
+        let user_id = UserId(r.u32()?);
         let version = r.u16()?;
         let can_modify_settings = r.u16()?;
         let ignored_2c = r.array()?;
@@ -90,10 +92,10 @@ impl ServerInfo {
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         Ok(Writer::new()
-            .bytes(&self.session_key)
+            .bytes(self.session_key.as_bytes())
             .at(0x20)
             .u32(self.file_transfer_port)
-            .u32(self.user_id)
+            .u32(self.user_id.0)
             .u16(self.version)
             .u16(self.can_modify_settings)
             .bytes(&self.ignored_2c)
@@ -114,7 +116,7 @@ impl ServerInfo {
 impl std::fmt::Debug for ServerInfo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ServerInfo")
-            .field("session_key", &"<redacted>")
+            .field("session_key", &self.session_key)
             .field("file_transfer_port", &self.file_transfer_port)
             .field("user_id", &self.user_id)
             .field("version", &self.version)
@@ -687,7 +689,7 @@ pub struct MainSettings {
     pub ignored_28: [u8; 4],
     /// The server ID of the tracker registration, which only the settings
     /// file holds; 0 on the wire.
-    pub server_id: [u8; 12],
+    pub server_id: ServerId,
     /// Bytes per second; 0 when off.
     pub total_outgoing_speed_limit: u32,
     /// Bytes 0x3c to 0x51; unused, and 0 as sent.
@@ -739,7 +741,7 @@ impl MainSettings {
         let flags = r.at(0x23).u8()?;
         let port = r.u32()?;
         let ignored_28 = r.array()?;
-        let server_id = r.at(0x2c).array()?;
+        let server_id = ServerId(r.at(0x2c).array()?);
         let total_outgoing_speed_limit = r.at(0x38).u32()?;
         let ignored_3c = r.array()?;
         let name_len = r.at(0x52).u8()?;
@@ -794,7 +796,7 @@ impl MainSettings {
             .u8(self.flags)
             .u32(self.port)
             .bytes(&self.ignored_28)
-            .bytes(&self.server_id)
+            .bytes(&self.server_id.0)
             .u32(self.total_outgoing_speed_limit)
             .bytes(&self.ignored_3c)
             .at(0x52)
@@ -825,7 +827,7 @@ impl Default for MainSettings {
             flags: 0,
             port: 10700,
             ignored_28: [0; 4],
-            server_id: [0; 12],
+            server_id: ServerId::default(),
             total_outgoing_speed_limit: 0,
             ignored_3c: [0; 22],
             ignored_54: 0,
@@ -894,7 +896,8 @@ impl TrackerEntry {
 
     /// The password key as an [`AccountKey`], or `None` if it is not 32 bytes long.
     pub fn as_key(&self) -> Option<AccountKey> {
-        Some(AccountKey(self.password_key.as_slice().try_into().ok()?))
+        let bytes = self.password_key.as_slice().try_into().ok()?;
+        Some(AccountKey::from_bytes(bytes))
     }
 
     /// Decodes one record at the start of `buf`, returning it and its padded length.

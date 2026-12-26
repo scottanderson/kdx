@@ -247,12 +247,12 @@ fn a_tracker_hides_its_password_key() {
     let key = kdx_proto::AccountKey::from_password(b"tracker-pw");
     let entry = TrackerEntry {
         address: b"tracker.example".to_vec(),
-        password_key: key.0.to_vec(),
+        password_key: key.as_bytes().to_vec(),
         ..TrackerEntry::default()
     };
     let shown = format!("{entry:?}");
     assert!(shown.contains("tracker.example"));
-    assert!(!shown.contains(&format!("{:?}", &key.0[..])));
+    assert!(!shown.contains(&format!("{:?}", key.as_bytes())));
     assert!(shown.contains("password_key: \"<redacted>\""));
     assert_eq!(entry.as_key(), Some(key));
     let short = TrackerEntry {

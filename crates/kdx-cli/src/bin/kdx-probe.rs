@@ -16,6 +16,7 @@ use futures_util::{SinkExt, StreamExt};
 use kdx_client::{Connection, Login};
 use kdx_codec::{Frame, SessionCodec};
 use kdx_proto::handshake::{Status, GCONSOLE_SUB_VERSION, SUB_PROTOCOL_GCONSOLE};
+use kdx_proto::msg::ServerInfo;
 use kdx_proto::session::{Header, MessageType, Scramble, Txids};
 use kdx_proto::{AccountKey, ChallengeTable, Story};
 use kdx_server::Acceptor;
@@ -95,11 +96,13 @@ async fn main() -> Result<()> {
                 break payload;
             }
         };
-        anyhow::ensure!(info.len() >= 0x28, "server info too short");
-        let key: [u8; 32] = info[..32].try_into()?;
-        let user_id = u32::from_be_bytes(info[0x24..0x28].try_into()?);
+        let ServerInfo {
+            user_id,
+            session_key,
+            ..
+        } = ServerInfo::decode(&info)?;
         println!("attaching as user {user_id}");
-        let attached = Connection::attach(&args.addr, user_id, key, &table).await?;
+        let attached = Connection::attach(&args.addr, user_id, &session_key, &table).await?;
         _login_conn = Some(std::mem::replace(&mut conn, attached));
     } else if !args.no_login {
         requests.push((

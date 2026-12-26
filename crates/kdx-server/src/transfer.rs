@@ -10,6 +10,7 @@ use bytes::{Bytes, BytesMut};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use kdx_codec::Frame;
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::FilePath;
 use kdx_proto::session::{Header, Incoming, Request, Txids};
 use kdx_proto::{ErrorCode, MessageType};
@@ -41,7 +42,7 @@ struct Connection<'a, S> {
     /// The parent's view of the server.
     ctx: Ctx<'a>,
     /// The transfer connection's own user ID.
-    own: u32,
+    own: UserId,
     sink: Sink<S>,
     stream: Stream<S>,
     rx: queue::Receiver,
@@ -69,8 +70,8 @@ impl<E: std::error::Error + Send + Sync + 'static> From<E> for Stop {
 /// Serves transfer connection `own` of user `parent` until it or its parent closes.
 pub(crate) async fn run<S>(
     state: &Arc<SharedState>,
-    own: u32,
-    parent: u32,
+    own: UserId,
+    parent: UserId,
     peer: SocketAddr,
     framed: Session<S>,
     rx: queue::Receiver,

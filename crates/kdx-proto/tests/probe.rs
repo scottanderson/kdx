@@ -1,20 +1,18 @@
 //! Checks against `captures/probe.pcapng`: kdx-probe sessions as `admin` on Server 1.620.
 
 use kdx_proto::msg::admin::{
-    Account, AccountClass, AccountListEntry, ExtraServerInfo, FolderAccessItem,
+    Account, AccountClass, AccountClassIndex, AccountListEntry, ExtraServerInfo, FolderAccessItem,
     MonitoredConnection, ProcessList, YourAddress,
 };
 use kdx_proto::msg::chat::{
-    ChatListEntry, ChatRecord, ChatText, ChatTopicChanged, ChatWindowInfo, JoinChat, SetChatTopic,
-    PUBLIC_CHAT,
+    ChatId, ChatListEntry, ChatRecord, ChatText, ChatTopicChanged, ChatWindowInfo, JoinChat,
+    SetChatTopic,
 };
-use kdx_proto::msg::file::{
-    code_for_kind, kind_for_code, FileInfo, FileListEntry, ATTR_FOLDER, ATTR_HAS_ITEM,
-};
-use kdx_proto::msg::news::NewsgroupInfo;
+use kdx_proto::msg::file::{code_for_kind, kind_for_code, FileInfo, FileListEntry};
+use kdx_proto::msg::news::{NewsgroupId, NewsgroupInfo};
 use kdx_proto::msg::server_info::{ServerGreeting, ServerSettings};
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, UploadFile, UploadReply};
-use kdx_proto::msg::user::RegistrationNotice;
+use kdx_proto::msg::user::{RegistrationNotice, UserId};
 use kdx_proto::msg::user_info::GetUserInfo;
 use kdx_proto::msg::{Color, FilePath, ServerInfo, UserInfo};
 use kdx_proto::session::{Header, MessageType};
@@ -53,13 +51,13 @@ fn chat() {
     let session = connection!("35844");
 
     let join = one(&session, MessageType::JOIN_CHAT);
-    assert_eq!(JoinChat::decode(join).unwrap().chat_id, PUBLIC_CHAT);
+    assert_eq!(JoinChat::decode(join).unwrap().chat_id, ChatId::PUBLIC);
     assert_eq!(JoinChat::decode(join).unwrap().encode(), join);
 
     let window = one(&session, MessageType::CHAT_WINDOW_INFO);
     let info = ChatWindowInfo::decode(window).unwrap();
     assert_eq!(info.name, b"Public Chat");
-    assert_eq!(info.members, [3]);
+    assert_eq!(info.members, [UserId(3)]);
     assert_eq!(info.encode().unwrap(), window);
 
     for kind in [MessageType::SEND_CHAT_TEXT, MessageType::RECEIVE_CHAT_TEXT] {
@@ -69,7 +67,7 @@ fn chat() {
         assert_eq!(text.encode().unwrap(), wire);
     }
     let received = ChatText::decode(one(&session, MessageType::RECEIVE_CHAT_TEXT)).unwrap();
-    assert_eq!(received.user_id, 3);
+    assert_eq!(received.user_id, UserId(3));
 
     // The probe put the topic at 0x10, so the server read four zeros and "H".
     let set = one(&session, MessageType::SET_CHAT_TOPIC);
@@ -78,7 +76,7 @@ fn chat() {
     let topic = ChatTopicChanged::decode(changed).unwrap();
     assert_eq!(topic.topic, b"\0\0\0\0H");
     assert_eq!(topic.nick, b"probe");
-    assert_eq!(topic.user_id, 3);
+    assert_eq!(topic.user_id, UserId(3));
     assert_eq!(topic.encode().unwrap(), changed);
 
     let record = one(&session, MessageType::CHAT_INFO);
@@ -108,9 +106,9 @@ fn files() {
             if let [first, second] = &list[..] {
                 assert_eq!(first.name, b"Admin Dropbox [DB]");
                 assert_eq!(second.name, b"Uploads [UL]");
-                assert!(list
-                    .iter()
-                    .all(|e| e.attributes == ATTR_FOLDER | ATTR_HAS_ITEM && e.is_folder()));
+                assert!(list.iter().all(|e| e.attributes
+                    == FileListEntry::FOLDER | FileListEntry::HAS_ITEM
+                    && e.is_folder()));
                 assert_eq!((first.access_item, second.access_item), (0x2c, 0x2b));
                 assert_eq!(kind_for_code(first.kind_code), Some(&b"folder/dropbox"[..]));
                 assert_eq!(
@@ -164,7 +162,7 @@ macro_rules! transfer {
         let session = common::session_with_key(
             include_bytes!(concat!("fixtures/probe-", $port, ".c2s.bin")),
             include_bytes!(concat!("fixtures/probe-", $port, ".s2c.bin")),
-            &AccountKey(info.session_key),
+            &info.session_key,
         );
         (info.user_id, session)
     }};
@@ -187,11 +185,11 @@ fn session_key() {
     .map(|session| ServerInfo::decode(one(&session, MessageType::SERVER_INFO)).unwrap())
     .map(|info| info.session_key);
     for key in &keys {
-        assert_eq!(key[..16], account.0[..16]);
-        assert_ne!(key[16..], account.0[16..]);
+        assert_eq!(key.as_bytes()[..16], account.as_bytes()[..16]);
+        assert_ne!(key.as_bytes()[16..], account.as_bytes()[16..]);
     }
-    assert_ne!(keys[0][16..], keys[1][16..]);
-    assert_ne!(keys[1][16..], keys[2][16..]);
+    assert_ne!(keys[0].as_bytes()[16..], keys[1].as_bytes()[16..]);
+    assert_ne!(keys[1].as_bytes()[16..], keys[2].as_bytes()[16..]);
 }
 
 #[test]
@@ -296,7 +294,7 @@ fn connection_monitor() {
     let wire = one(&session, MessageType::CONNECTION_MONITOR_INFO);
     let list = MonitoredConnection::decode_list(wire).unwrap();
     let [me] = &list[..] else { panic!("{list:?}") };
-    assert_eq!(me.user_id, 8);
+    assert_eq!(me.user_id, UserId(8));
     assert_eq!(me.nick, b"probe");
     assert_eq!(me.login, b"admin");
     assert_eq!(me.class_name, b"Administrator");
@@ -317,7 +315,7 @@ fn account_classes() {
     assert!(list
         .iter()
         .enumerate()
-        .all(|(i, c)| usize::from(c.index) == i));
+        .all(|(i, c)| usize::from(c.index.0) == i));
     assert_eq!(
         list[0].color,
         Color {
@@ -362,7 +360,10 @@ fn accounts() {
         let list = AccountListEntry::decode_list(wire).unwrap();
         let logins: Vec<&[u8]> = list.iter().map(|a| a.login.as_slice()).collect();
         assert_eq!(logins, [&b"admin"[..], b"guest"]);
-        assert_eq!((list[0].class_index, list[1].class_index), (0, 2));
+        assert_eq!(
+            (list[0].class_index, list[1].class_index),
+            (AccountClassIndex(0), AccountClassIndex(2))
+        );
         assert_eq!(list[1].last_login, 0);
         assert_eq!((list[0].overrides, list[1].overrides), (1, 0));
         assert_eq!(list[0].color.encode(), [0xff, 0, 0]);
@@ -371,14 +372,14 @@ fn accounts() {
 
     let session = connection!("59006");
     let wire = one(&session, MessageType::ACCOUNT_INFO);
-    let account = Account::decode(wire).unwrap();
+    let account = Account::decode_info(wire).unwrap();
     assert_eq!(account.login, b"admin");
     assert_eq!(account.name, b"Administrator");
     assert_eq!(account.privilege_mask, account.privileges);
-    assert!(account.has_password());
-    assert_eq!(account.class_index, 0);
+    assert!(account.has_password);
+    assert_eq!(account.class_index, AccountClassIndex(0));
     assert!(account.editor.is_empty());
-    assert_eq!(account.encode().unwrap(), wire);
+    assert_eq!(account.encode_info().unwrap(), wire);
 }
 
 #[test]
@@ -415,7 +416,7 @@ fn newsgroup_info() {
     let session = connection!("32980");
     let wire = one(&session, MessageType::NEWSGROUP_INFO);
     let group = NewsgroupInfo::decode(wire).unwrap();
-    assert_eq!(group.group_id, 1);
+    assert_eq!(group.group_id, NewsgroupId(1));
     assert_eq!(group.name, b"General News");
     assert_eq!(
         (group.read_classes, group.post_classes),
@@ -454,7 +455,7 @@ fn get_user_info() {
             request.user_id
         })
         .collect();
-    assert_eq!(ids, [8, 9]);
+    assert_eq!(ids, [UserId(8), UserId(9)]);
 }
 
 #[test]

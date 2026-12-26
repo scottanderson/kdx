@@ -3,6 +3,7 @@
 
 use kdx_proto::msg::chat::DccAddress;
 use kdx_proto::msg::dcc::{Skpk, StartVoiceReply, VoiceFormat};
+use kdx_proto::msg::user::UserId;
 use kdx_proto::session::{MessageType, SessionCipher};
 use kdx_proto::AccountKey;
 
@@ -55,7 +56,7 @@ fn chat_dcc_addresses() {
         assert_eq!(
             list,
             [DccAddress {
-                user_id: 1,
+                user_id: UserId(1),
                 address: b"127.0.0.1:10600".to_vec(),
                 padding: vec![0x22],
                 ..Default::default()

@@ -1,10 +1,11 @@
 //! Checks against `captures/linux-catalog-volumes.pcapng`: Client 1.620 for Linux as `admin`.
 
-use kdx_proto::msg::admin::{AccountClass, MonitoredConnection};
+use kdx_proto::msg::admin::{AccountClass, AccountClassIndex, MonitoredConnection};
 use kdx_proto::msg::file::{
-    CatalogStatus, FileSearch, FileSearchEntry, GenerateCatalog, LaunchFile, SetVolumeInfo,
-    VolumeInfo, ATTR_FILE,
+    CatalogStatus, FileListEntry, FileSearch, FileSearchEntry, GenerateCatalog, LaunchFile,
+    SetVolumeInfo, VolumeInfo,
 };
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::{Color, FilePath, Privilege, Status};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::ErrorCode;
@@ -47,13 +48,13 @@ fn connection_monitor_with_a_transfer() {
     let [me, peer, transfer] = &list[..] else {
         panic!("{list:?}")
     };
-    assert_eq!((me.user_id, me.transfer_id), (1, 0));
+    assert_eq!((me.user_id, me.transfer_id), (UserId(1), 0));
     assert_eq!(me.nick, b"lab-linux");
-    assert_eq!((peer.user_id, peer.transfer_id), (2, 0));
+    assert_eq!((peer.user_id, peer.transfer_id), (UserId(2), 0));
     assert_eq!(peer.address, b"127.0.0.1:53680");
     assert_eq!(peer.path, FilePath::default());
 
-    assert_eq!((transfer.user_id, transfer.transfer_id), (2, 3));
+    assert_eq!((transfer.user_id, transfer.transfer_id), (UserId(2), 3));
     assert_eq!(transfer.nick, b"kdx-get");
     assert_eq!(transfer.address, b"127.0.0.1:53692");
     assert_eq!(transfer.path, FilePath::new(["speed.bin"]));
@@ -100,7 +101,7 @@ fn set_account_class() {
                 privileges: class.privileges,
                 modified: 0,
                 flood_protection: 0x50,
-                index: 0,
+                index: AccountClassIndex(0),
                 color: Color {
                     r: 0xff,
                     g: 0,
@@ -193,7 +194,7 @@ fn file_search() {
     assert_eq!(hits.len(), 1);
     let hit = &hits[0];
     assert_eq!(hit.size, 6);
-    assert_eq!(hit.attributes, ATTR_FILE);
+    assert_eq!(hit.attributes, FileListEntry::FILE);
     assert_eq!(hit.created, hit.modified);
     assert_eq!(hit.kind_code, 0x10);
     assert!(hit.name.is_empty() && hit.kind.is_empty());

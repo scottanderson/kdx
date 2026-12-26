@@ -87,7 +87,7 @@ async fn accepts_the_right_key() {
     reply.verify(&key, &NONCE, &expected).unwrap();
     let (name, accepted_key) = server.await.unwrap();
     assert_eq!(name, b"admin");
-    assert_eq!(accepted_key.0, key.0);
+    assert_eq!(accepted_key, key);
 }
 
 #[tokio::test]

@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kdx_client::{Client, Login, ServerError};
-use kdx_proto::msg::admin::Account;
+use kdx_proto::msg::admin::{Account, AccountClassIndex};
 use kdx_proto::msg::chat::{
-    ChatInvite, ChatRecord, ChatText, ChatUserChange, ChatWindowInfo, PUBLIC_CHAT,
+    ChatId, ChatInvite, ChatRecord, ChatText, ChatUserChange, ChatWindowInfo,
 };
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
@@ -20,7 +20,7 @@ use tokio::net::TcpListener;
 use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
-const ADMIN_LOUNGE: u32 = 3;
+const ADMIN_LOUNGE: ChatId = ChatId(3);
 
 async fn start() -> SocketAddr {
     let table = kdx_test_tables::table(Story::Kdx);
@@ -61,10 +61,10 @@ async fn admin_and_member(addr: SocketAddr) -> (Client, Client) {
         Privilege::SetChatTopic,
     ]);
     let account = Account {
-        key: AccountKey::from_password(b"pw").0,
+        key: Some(AccountKey::from_password(b"pw")),
         privileges: own,
         privilege_mask: own,
-        class_index: 1,
+        class_index: AccountClassIndex(1),
         login: b"member".to_vec(),
         name: b"member".to_vec(),
         ..Account::default()
@@ -116,17 +116,17 @@ async fn joins_follow_the_key_the_class_and_override() {
         ErrorCode::ACCESS_DENIED,
         "the class may not join"
     );
-    let err = member.join_chat(PUBLIC_CHAT, 1).await.unwrap_err();
+    let err = member.join_chat(ChatId::PUBLIC, 1).await.unwrap_err();
     assert_eq!(code(&err), ErrorCode::ACCESS_DENIED, "the key is wrong");
-    let err = member.join_chat(0x7777, 0).await.unwrap_err();
+    let err = member.join_chat(ChatId(0x7777), 0).await.unwrap_err();
     assert_eq!(code(&err), ErrorCode::NOT_FOUND);
     let err = member
         .request(MessageType::JOIN_CHAT, &[0; 7])
         .await
         .unwrap_err();
     assert_eq!(code(&err), ErrorCode::INVALID_VALUE);
-    member.join_chat(PUBLIC_CHAT, 0).await.unwrap();
-    let err = member.join_chat(PUBLIC_CHAT, 0).await.unwrap_err();
+    member.join_chat(ChatId::PUBLIC, 0).await.unwrap();
+    let err = member.join_chat(ChatId::PUBLIC, 0).await.unwrap_err();
     assert_eq!(code(&err), ErrorCode::EXISTS);
 
     let lounge = boss.join_chat(ADMIN_LOUNGE, 0x5555).await.unwrap();
@@ -152,10 +152,10 @@ async fn private_chats_go_when_empty_and_leaving_is_silent() {
     let private = ChatWindowInfo::decode(&reply).unwrap();
     assert_eq!(private.name, b"Private 1");
     assert_eq!(private.flags, 0, "216 leaves the flags out");
-    assert!(private.chat_id >= 2);
+    assert!(private.chat_id >= ChatId(2));
     let record = ChatRecord::decode(
         &boss
-            .request(MessageType::GET_CHAT, &private.chat_id.to_be_bytes())
+            .request(MessageType::GET_CHAT, &private.chat_id.encode())
             .await
             .unwrap(),
     )
@@ -165,7 +165,7 @@ async fn private_chats_go_when_empty_and_leaving_is_silent() {
 
     // Leaving a chat one is not in, or an unknown one, gets no answer.
     member.leave_chat(ADMIN_LOUNGE).await.unwrap();
-    member.leave_chat(0x7777).await.unwrap();
+    member.leave_chat(ChatId(0x7777)).await.unwrap();
     member.send(MessageType::LEAVE_CHAT, &[0; 3]).await.unwrap();
     member
         .chat_list()
@@ -179,7 +179,7 @@ async fn private_chats_go_when_empty_and_leaving_is_silent() {
 
     boss.leave_chat(private.chat_id).await.unwrap();
     let err = boss
-        .request(MessageType::GET_CHAT, &private.chat_id.to_be_bytes())
+        .request(MessageType::GET_CHAT, &private.chat_id.encode())
         .await
         .unwrap_err();
     assert_eq!(
@@ -210,8 +210,8 @@ async fn a_user_in_more_than_ten_private_chats_cannot_make_one() {
 async fn a_disconnect_leaves_without_a_notice() {
     let addr = start().await;
     let (mut boss, mut member) = admin_and_member(addr).await;
-    boss.join_chat(PUBLIC_CHAT, 0).await.unwrap();
-    member.join_chat(PUBLIC_CHAT, 0).await.unwrap();
+    boss.join_chat(ChatId::PUBLIC, 0).await.unwrap();
+    member.join_chat(ChatId::PUBLIC, 0).await.unwrap();
     let member_id = member.info.user_id;
     drop(member);
     let departed = timeout(Duration::from_secs(5), async {
@@ -276,7 +276,7 @@ async fn chats_can_be_made_changed_and_deleted() {
         .unwrap();
     let stored = ChatRecord::decode(
         &boss
-            .request(MessageType::GET_CHAT, &made.chat_id.to_be_bytes())
+            .request(MessageType::GET_CHAT, &made.chat_id.encode())
             .await
             .unwrap(),
     )
@@ -302,15 +302,15 @@ async fn chats_can_be_made_changed_and_deleted() {
     assert_eq!(code(&err), ErrorCode::PROTOCOL_BREACH);
 
     let err = boss
-        .request(MessageType::DELETE_CHAT, &PUBLIC_CHAT.to_be_bytes())
+        .request(MessageType::DELETE_CHAT, &ChatId::PUBLIC.encode())
         .await
         .unwrap_err();
     assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
-    boss.request(MessageType::DELETE_CHAT, &made.chat_id.to_be_bytes())
+    boss.request(MessageType::DELETE_CHAT, &made.chat_id.encode())
         .await
         .unwrap();
     let err = boss
-        .request(MessageType::DELETE_CHAT, &made.chat_id.to_be_bytes())
+        .request(MessageType::DELETE_CHAT, &made.chat_id.encode())
         .await
         .unwrap_err();
     assert_eq!(code(&err), ErrorCode::NOT_FOUND);
@@ -335,24 +335,24 @@ async fn private_messages_need_a_known_user() {
     assert_eq!(code(&err), ErrorCode::INVALID_VALUE);
 
     let mut long = vec![0; 0x5000];
-    long[..4].copy_from_slice(&boss.info.user_id.to_be_bytes());
+    long[..4].copy_from_slice(&boss.info.user_id.0.to_be_bytes());
     member
         .send(MessageType::SEND_PRIVATE_MESSAGE, &long)
         .await
         .unwrap();
     let got = event(&mut boss, MessageType::INCOMING_PRIVATE_MESSAGE).await;
     assert_eq!(got.len(), 0x4000, "the payload is cut");
-    assert_eq!(got[..4], member.info.user_id.to_be_bytes());
+    assert_eq!(got[..4], member.info.user_id.0.to_be_bytes());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn only_members_talk_and_invite() {
     let addr = start().await;
     let (mut boss, mut member) = admin_and_member(addr).await;
-    boss.join_chat(PUBLIC_CHAT, 0).await.unwrap();
-    member.send_chat(PUBLIC_CHAT, b"outside").await.unwrap();
+    boss.join_chat(ChatId::PUBLIC, 0).await.unwrap();
+    member.send_chat(ChatId::PUBLIC, b"outside").await.unwrap();
     let mut invite = ChatInvite {
-        chat_id: PUBLIC_CHAT,
+        chat_id: ChatId::PUBLIC,
         user_ids: vec![boss.info.user_id],
         ..ChatInvite::default()
     };
@@ -365,7 +365,7 @@ async fn only_members_talk_and_invite() {
         ErrorCode::ACCESS_DENIED,
         "the inviter is not a member"
     );
-    invite.chat_id = 0x7777;
+    invite.chat_id = ChatId(0x7777);
     let err = member
         .request(MessageType::CHAT_INVITE, &invite.encode().unwrap())
         .await
@@ -377,8 +377,8 @@ async fn only_members_talk_and_invite() {
         .unwrap_err();
     assert_eq!(code(&err), ErrorCode::INVALID_VALUE);
 
-    member.join_chat(PUBLIC_CHAT, 0).await.unwrap();
-    member.send_chat(PUBLIC_CHAT, b"inside").await.unwrap();
+    member.join_chat(ChatId::PUBLIC, 0).await.unwrap();
+    member.send_chat(ChatId::PUBLIC, b"inside").await.unwrap();
     let text = ChatText::decode(&event(&mut boss, MessageType::RECEIVE_CHAT_TEXT).await).unwrap();
     assert_eq!(
         text.text, b"inside",

@@ -211,9 +211,9 @@ sequenceDiagram
     S->>C: 1 Status (success 0x1fb)
 ```
 
-The request is an account record. [507 Create Account](#m507), [510 Account
-Info](#m510), and [511 Set Account](#m511) use the same layout. <!-- [S
-`FUN_08055928`, `FUN_08055ff4`; O] -->
+The request is an account record, which [511 Set Account](#m511) uses too. [510
+Account Info](#m510) has the same layout, but a flag in place of the key.
+<!-- [S `FUN_08055928`, `FUN_08055ff4`, `FUN_08055e98`; O] -->
 
 Struct `Account` (dynamic):<a id="sAccount"></a>
 
@@ -221,7 +221,7 @@ Struct `Account` (dynamic):<a id="sAccount"></a>
 |---|---|---|---|---|
 | 0x00 | 16 | [`Privileges`](../privileges.md#sPrivileges) | `privileges` | The values of the bits set in the mask. `80 00 00 00 00 00 02 00…` for admin, and 0 for new accounts. <!-- [S `FUN_080551b0`] --> |
 | 0x10 | 16 | [`Privileges`](../privileges.md#sPrivileges) | `privilege_mask` | The bits that the account sets itself. The other bits come from its class. <!-- [S `FUN_080551b0`] --> |
-| 0x20 | 32 | `u8[32]` | `key` | See below. |
+| 0x20 | 32 | `u8[32]` | `key` | See below. [510 Account Info](#m510) has Rust `has_password` and Rust `ignored_21` here. |
 | 0x40 | 8 | `u64` | `created` | The server sets it. |
 | 0x48 | 8 | `u64` | `modified` | The server sets it. |
 | 0x50 | 8 | `u64` | `last_login` | 0 if never. |
@@ -252,10 +252,6 @@ The key field holds:
   sends the key of the empty password.
 - In [511 Set Account](#m511), the new key. A key of all zeros keeps the current
   key.
-- In [510 Account Info](#m510), a flag in byte 0: 1 if the account has a
-  password, which means that its key is not the key of the empty password, and 0
-  if not. <!-- [S `FUN_08066a90`] --> The other bytes are zero (frames 253 and
-  590).
 
 The editor field holds:
 
@@ -360,16 +356,39 @@ An empty or unknown login gets [1 Status](status.md#m1) 0x1000c. <!-- [O
 ## <a id="m510"></a>510 Account Info
 Initiator: Server. Reply to [509 Get Account](#m509).
 
-The payload is the stored account record, with a flag in place of the key. [507
-Create Account](#m507) defines the `Account` record, with its key and editor
-fields. The padding is uninitialized memory (frame 590). <!-- [O] -->
-`kdx-proto` keeps it on a round trip.
+The payload is the stored account record, with a flag in place of the key. The
+bytes after the flag are zero (frames 253 and 590). <!-- [O] --> [507 Create
+Account](#m507) describes the other fields. The padding is uninitialized memory
+(frame 590). <!-- [O] --> `kdx-proto` keeps it on a round trip.
 
 Struct `AccountInfo` (dynamic):<a id="sAccountInfo"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 |  | [`Account`](#sAccount) | `account` | Byte 0 of `key` is the has-password flag. |
+| 0x00 | 16 | [`Privileges`](../privileges.md#sPrivileges) | `privileges` |  |
+| 0x10 | 16 | [`Privileges`](../privileges.md#sPrivileges) | `privilege_mask` |  |
+| 0x20 | 1 | `u8` | `has_password` | 1 if the account has a password, and 0 if not; see below. <!-- [S `FUN_08055e98`; O] --> |
+| 0x21 | 31 | `u8[31]` | `ignored_21` | 0 as sent. <!-- [S `FUN_08055e98`; O] --> |
+| 0x40 | 8 | `u64` | `created` |  |
+| 0x48 | 8 | `u64` | `modified` |  |
+| 0x50 | 8 | `u64` | `last_login` | 0 if never. |
+| 0x58 | 30 | `u8[30]` | `ignored_58` | 0 as sent. No reader looks at them. <!-- [S `FUN_08055928`, `FUN_08055ff4`, client `FUN_0805c6ec`, `FUN_0805b6ac`] --> |
+| 0x76 | 1 | `u8` | `class_index` |  |
+| 0x77 | 3 | [`Color`](../encodings.md#sColor) | `color` |  |
+| 0x7a | 1 | `u8` | `login_len` |  |
+| 0x7b | 1 | `u8` | `name_len` |  |
+| 0x7c | 1 | `u8` | `comments_len` |  |
+| 0x7d | 1 | `u8` | `editor_len` |  |
+| 0x7e | 2 | `u8[2]` | `ignored_7e` | 0 as sent. No reader looks at them. <!-- [S `FUN_08055928`, `FUN_08055ff4`, client `FUN_0805c6ec`, `FUN_0805b6ac`] --> |
+| 0x80 | `login_len` | `str` | `login` |  |
+|  | `name_len` | `str` | `name` |  |
+|  | `comments_len` | `str` | `comments` |  |
+|  | `editor_len` | `str` | `editor` | The login of whoever last saved the account. |
+|  | pad4 | `u8[]` | `padding` |  |
+
+The strings follow in the order that the table shows, as in [507 Create
+Account](#m507). An account has a password if its key is not the key of the
+empty password. <!-- [S `FUN_08055e98`, `FUN_08066a90`] -->
 
 ## <a id="m511"></a>511 Set Account
 Initiator: Client. Privilege: Modify Accounts (52). <!-- [S `FUN_08055ff4`; O] -->

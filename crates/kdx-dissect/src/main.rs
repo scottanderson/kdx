@@ -503,7 +503,7 @@ fn dissect(
                     if let Ok(info) = ServerInfo::decode(&payload) {
                         new_keys.push((
                             format!("session key of user {}", info.user_id),
-                            AccountKey(info.session_key),
+                            info.session_key,
                         ));
                     }
                 }

@@ -39,7 +39,7 @@ use kdx_proto::msg::{
 use kdx_proto::registration::Registration;
 use kdx_proto::MessageType;
 
-use crate::fields::{AccountClassInfo, AccountClassListEntry, Fields, Out};
+use crate::fields::{AccountClassInfo, AccountClassListEntry, AccountInfo, Fields, Out};
 
 /// How a payload fared when decoded and encoded again.
 #[derive(Debug, PartialEq, Eq)]
@@ -263,7 +263,11 @@ pub fn describe(kind: MessageType, p: &[u8], indent: &str) -> Report {
                 AccountClass::encode_list(&list)
             },
         ),
-        M::ACCOUNT_INFO | M::CREATE_ACCOUNT | M::SET_ACCOUNT => one!(Account),
+        M::CREATE_ACCOUNT => check(p, indent, Account::decode_create(p), Account::encode_create),
+        M::ACCOUNT_INFO => check(p, indent, Account::decode_info(p).map(AccountInfo), |v| {
+            v.encode_info()
+        }),
+        M::SET_ACCOUNT => check(p, indent, Account::decode_set(p), Account::encode_set),
         M::ACCOUNT_LIST => list!(AccountListEntry),
         M::PROCESS_LIST => one!(ProcessList),
         M::EXIT_TERMINATE_PROCESS => one!(ExitTerminateProcess),

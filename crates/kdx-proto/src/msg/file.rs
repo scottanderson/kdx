@@ -4,19 +4,11 @@ use super::{DecodeError, EncodeError, FilePath};
 use crate::wire::{len_u16, len_u32, len_u8, widen, Reader, Writer};
 
 /// In `attributes`, a file.
-pub const ATTR_FILE: u32 = 1;
+#[deprecated(note = "use `FileListEntry::FILE`")]
+pub const ATTR_FILE: u32 = FileListEntry::FILE;
 /// In `attributes`, a folder.
-pub const ATTR_FOLDER: u32 = 2;
-/// In `attributes`, an alias.
-pub const ATTR_ALIAS: u32 = 4;
-/// In `attributes`, a device.
-pub const ATTR_DEVICE: u32 = 0x10;
-/// In `attributes`, with [`ATTR_ALIAS`]: the original is missing.
-pub const ATTR_UNATTACHED: u32 = 0x20;
-/// In `attributes`, with [`ATTR_ALIAS`]: the original is a folder.
-pub const ATTR_ALIAS_FOLDER: u32 = 0x40;
-/// In `attributes` of a 401 File List entry: the folder's tag names a folder access item.
-pub const ATTR_HAS_ITEM: u32 = 0x0100_0000;
+#[deprecated(note = "use `FileListEntry::FOLDER`")]
+pub const ATTR_FOLDER: u32 = FileListEntry::FOLDER;
 
 /// The well-known kinds and their codes, as in `kind_code` of 401 File List.
 const KIND_CODES: &[(&[u8], u8)] = &[
@@ -97,7 +89,7 @@ pub struct FileListEntry {
     pub modified: u64,
     /// Bytes 0x18 to 0x1f; meaning unknown.
     pub ignored_18: [u8; 8],
-    /// [`ATTR_FILE`], [`ATTR_FOLDER`], or another of the `ATTR_` bits.
+    /// What the item is, as bits such as [`Self::FILE`] and [`Self::FOLDER`].
     pub attributes: u32,
     /// Bytes 0x24 to 0x2d; meaning unknown.
     pub ignored_24: [u8; 10],
@@ -122,10 +114,24 @@ pub struct FileListEntry {
 impl FileListEntry {
     /// Size of the fixed part before the name.
     pub const HEADER_LEN: usize = 0x38;
+    /// In `attributes`: a file.
+    pub const FILE: u32 = 1;
+    /// In `attributes`: a folder.
+    pub const FOLDER: u32 = 2;
+    /// In `attributes`: an alias.
+    pub const ALIAS: u32 = 4;
+    /// In `attributes`: a device.
+    pub const DEVICE: u32 = 0x10;
+    /// In `attributes`, with [`Self::ALIAS`]: the original is missing.
+    pub const UNATTACHED: u32 = 0x20;
+    /// In `attributes`, with [`Self::ALIAS`]: the original is a folder.
+    pub const ALIAS_FOLDER: u32 = 0x40;
+    /// In `attributes` of 401 File List: the folder's tag names a folder access item.
+    pub const HAS_ITEM: u32 = 0x0100_0000;
 
-    /// Whether the entry is a folder: it has [`ATTR_FOLDER`].
+    /// Whether the entry is a folder: it has [`Self::FOLDER`].
     pub const fn is_folder(&self) -> bool {
-        self.attributes & ATTR_FOLDER != 0
+        self.attributes & Self::FOLDER != 0
     }
 
     /// Decodes the payload of 401 File List; an empty payload is an empty folder.
@@ -917,7 +923,7 @@ pub struct FileSearchEntry {
     pub modified: u64,
     /// Bytes 0x1c to 0x1f; meaning unknown.
     pub ignored_1c: [u8; 4],
-    /// [`ATTR_FILE`], [`ATTR_FOLDER`], or another of the `ATTR_` bits.
+    /// As in [`FileListEntry::attributes`].
     pub attributes: u32,
     /// Bytes 0x24 to 0x2d; meaning unknown.
     pub ignored_24: [u8; 10],

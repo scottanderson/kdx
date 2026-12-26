@@ -6,7 +6,6 @@ use kdx_proto::msg::view_display::{
 };
 use kdx_proto::msg::ServerInfo;
 use kdx_proto::session::{Header, MessageType};
-use kdx_proto::AccountKey;
 
 mod common;
 
@@ -24,7 +23,7 @@ fn view() -> Vec<(Header, Vec<u8>)> {
     common::session_with_key(
         include_bytes!("fixtures/win-view-display-36564.c2s.bin"),
         include_bytes!("fixtures/win-view-display-36564.s2c.bin"),
-        &AccountKey(info.session_key),
+        &info.session_key,
     )
 }
 
@@ -141,9 +140,14 @@ fn keyboard() {
 
 #[test]
 fn control_and_windows_share_a_bit() {
-    use kdx_proto::msg::view_display::modifiers::{has, CONTROL, SHIFT, WINDOWS};
-    assert!(has(CONTROL | SHIFT, CONTROL));
-    assert!(!has(WINDOWS, CONTROL));
-    assert!(!has(CONTROL, WINDOWS));
+    const CONTROL: u32 = ViewDisplayMouse::MODIFIER_CONTROL;
+    const WINDOWS: u32 = ViewDisplayMouse::MODIFIER_WINDOWS;
     assert_eq!(CONTROL & WINDOWS, 0x20);
+    let held = |modifiers| ViewDisplayMouse {
+        modifiers,
+        ..ViewDisplayMouse::default()
+    };
+    assert!(held(CONTROL | ViewDisplayMouse::MODIFIER_SHIFT).has_modifier(CONTROL));
+    assert!(!held(WINDOWS).has_modifier(CONTROL));
+    assert!(!held(CONTROL).has_modifier(WINDOWS));
 }

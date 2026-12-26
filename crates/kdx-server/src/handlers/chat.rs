@@ -6,8 +6,8 @@ use bytes::Bytes;
 use kdx_proto::msg::chat::{
     ChatDeleted, ChatId, ChatInvitation, ChatInvite, ChatListEntry, ChatRecord, ChatText,
     ChatTopicChanged, ChatUserChange, ChatWindowInfo, DccAddress, JoinChat, SetChatTopic,
-    PUBLIC_CHAT,
 };
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::Privilege;
 use kdx_proto::{ErrorCode, MessageType};
 
@@ -41,10 +41,10 @@ fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
 }
 
 /// A random chat ID of at least 2 that no chat has, or the next free one after it.
-fn new_chat_id(rooms: &[Room]) -> Result<u32, Refusal> {
-    let mut id = random_u32()?.max(2);
+fn new_chat_id(rooms: &[Room]) -> Result<ChatId, Refusal> {
+    let mut id = ChatId(random_u32()?.max(2));
     while rooms.iter().any(|r| r.record.chat_id == id) {
-        id = id.wrapping_add(1).max(2);
+        id = ChatId(id.0.wrapping_add(1).max(2));
     }
     Ok(id)
 }
@@ -131,7 +131,7 @@ pub(super) fn create_private(ctx: &Ctx<'_>) -> Handled {
 
 /// 201 Delete Chat.
 pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
-    let ChatId(chat_id) = ChatId::decode(payload).map_err(invalid)?;
+    let chat_id = ChatId::decode(payload).map_err(invalid)?;
     let room = {
         let mut inner = ctx.state.lock();
         let at = inner
@@ -139,7 +139,7 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             .iter()
             .position(|r| r.record.chat_id == chat_id)
             .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
-        if chat_id == PUBLIC_CHAT {
+        if chat_id == ChatId::PUBLIC {
             return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         inner.rooms.remove(at)
@@ -205,7 +205,7 @@ pub(super) fn join(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 204 Leave Chat; a request the server cannot act on gets no answer.
 pub(super) fn leave(ctx: &Ctx<'_>, payload: &[u8]) -> Reply {
-    let Ok(ChatId(chat_id)) = ChatId::decode(payload) else {
+    let Ok(chat_id) = ChatId::decode(payload) else {
         return Reply::None;
     };
     let (name, others) = {
@@ -313,7 +313,7 @@ pub(super) fn invite(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         if !room.members.contains(&ctx.user_id) {
             return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
-        let invitees: Vec<u32> = request
+        let invitees: Vec<UserId> = request
             .user_ids
             .iter()
             .take(ChatInvite::MAX_INVITEES)
@@ -418,7 +418,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 218 Get Chat.
 pub(super) fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
-    let ChatId(chat_id) = ChatId::decode(payload).map_err(invalid)?;
+    let chat_id = ChatId::decode(payload).map_err(invalid)?;
     let record = ctx
         .state
         .lock()
@@ -457,7 +457,7 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 222 Get Chat DCC Addresses.
 pub(super) fn dcc_addresses(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
-    let ChatId(chat_id) = ChatId::decode(payload).map_err(invalid)?;
+    let chat_id = ChatId::decode(payload).map_err(invalid)?;
     let members = {
         let inner = ctx.state.lock();
         let room = inner.room(chat_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
@@ -511,7 +511,7 @@ mod tests {
             (user_id, rx)
         };
         let join = JoinChat {
-            chat_id: PUBLIC_CHAT,
+            chat_id: ChatId::PUBLIC,
             ..JoinChat::default()
         };
         let as_user = |user_id| Ctx::new(state, user_id, address(0));
@@ -526,7 +526,7 @@ mod tests {
             });
             while !leaving.is_finished() {
                 super::join(&as_user(reader), &join.encode()).unwrap();
-                leave(&as_user(reader), &ChatId(PUBLIC_CHAT).encode());
+                leave(&as_user(reader), &ChatId::PUBLIC.encode());
             }
         });
         let mut departed = Vec::new();

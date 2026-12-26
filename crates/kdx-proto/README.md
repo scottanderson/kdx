@@ -21,7 +21,7 @@ they do not understand. `Decoded` also keeps bytes that follow a message.
 ```rust
 use kdx_proto::msg::chat::ChatId;
 
-let payload = ChatId(1).encode();
+let payload = ChatId::PUBLIC.encode();
 assert_eq!(ChatId::decode(&payload).unwrap(), ChatId(1));
 ```
 
@@ -30,10 +30,10 @@ fills in the bytes that nobody reads, and your code still builds when a message
 type gets a new field.
 
 ```rust
-use kdx_proto::msg::chat::ChatText;
+use kdx_proto::msg::chat::{ChatId, ChatText};
 
 let line = ChatText {
-    chat_id: 1,
+    chat_id: ChatId::PUBLIC,
     text: b"hello".to_vec(),
     ..Default::default()
 };

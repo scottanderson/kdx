@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use kdx_proto::msg::admin::{Account, AccountClass, FolderAccess};
 use kdx_proto::msg::chat::ChatRecord;
-use kdx_proto::msg::news::NewsMessage;
+use kdx_proto::msg::news::{NewsMessage, NewsgroupId};
 use kdx_proto::msg::server_info::ServerSettings;
 use kdx_proto::msg::{DecodeError, EncodeError};
 use kdx_server::account::{AccountProvider, InMemoryAccountProvider};
@@ -189,7 +189,7 @@ impl FileAccounts {
         let (mut accounts, mut classes) = (Vec::new(), Vec::new());
         for (tag, bytes) in records {
             match tag {
-                b'A' => accounts.push(Account::decode(&bytes).map_err(Error::decode(path))?),
+                b'A' => accounts.push(Account::decode_create(&bytes).map_err(Error::decode(path))?),
                 b'C' => {
                     classes.push(AccountClass::decode_info(&bytes).map_err(Error::decode(path))?)
                 }
@@ -265,7 +265,7 @@ fn account_records(
         records.push((b'C', class.encode_info()?));
     }
     for account in accounts {
-        records.push((b'A', account.encode()?));
+        records.push((b'A', account.encode_create()?));
     }
     Ok(records)
 }
@@ -494,7 +494,7 @@ fn news_records(groups: &[Newsgroup]) -> Result<Vec<Record>, EncodeError> {
 }
 
 fn encode_group(group: &Newsgroup) -> Result<Vec<u8>, EncodeError> {
-    let mut out = group.group_id.to_be_bytes().to_vec();
+    let mut out = group.group_id.encode().to_vec();
     out.extend_from_slice(&group.time.to_be_bytes());
     out.extend_from_slice(&group.read_classes.to_be_bytes());
     out.extend_from_slice(&group.post_classes.to_be_bytes());
@@ -523,7 +523,7 @@ fn decode_group(bytes: &[u8]) -> Result<Newsgroup, DecodeError> {
         Ok(head)
     };
     let u32_of = |b: &[u8]| u32::from_be_bytes(b.try_into().expect("4 bytes"));
-    let group_id = u32_of(take(4)?);
+    let group_id = NewsgroupId(u32_of(take(4)?));
     let time = u64::from_be_bytes(take(8)?.try_into().expect("8 bytes"));
     let read_classes = u32_of(take(4)?);
     let post_classes = u32_of(take(4)?);

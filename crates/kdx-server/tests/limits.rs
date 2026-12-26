@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use kdx_client::{Client, Connection, Login};
-use kdx_proto::msg::admin::{Account, AccountClass};
+use kdx_proto::msg::admin::{Account, AccountClass, AccountClassIndex};
 use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::{Header, MessageType, SessionCipher};
@@ -158,14 +158,19 @@ async fn the_ban_list_closes_denied_addresses_but_never_127_0_0_1() {
 #[tokio::test(flavor = "multi_thread")]
 async fn linux_request_flood() {
     let providers = Providers::kdx(ADMIN_PASSWORD);
-    let mut class = providers.accounts.class(1).await.unwrap().unwrap();
+    let mut class = providers
+        .accounts
+        .class(AccountClassIndex(1))
+        .await
+        .unwrap()
+        .unwrap();
     class.flood_protection = 0x14;
     providers.accounts.set_class(class).await.unwrap();
     let account = Account {
-        key: AccountKey::from_password(PEER_PASSWORD).0,
+        key: Some(AccountKey::from_password(PEER_PASSWORD)),
         privileges: Privileges::of(&[Privilege::CanLogin]),
         privilege_mask: Privileges::NONE,
-        class_index: 1,
+        class_index: AccountClassIndex(1),
         login: b"peer".to_vec(),
         name: b"peer".to_vec(),
         ..Account::default()
@@ -244,10 +249,10 @@ async fn a_class_or_account_change_sets_the_flood_limit() {
     .await
     .unwrap();
     let account = Account {
-        key: AccountKey::from_password(PEER_PASSWORD).0,
+        key: Some(AccountKey::from_password(PEER_PASSWORD)),
         privileges: Privileges::of(&[Privilege::CanLogin]),
         privilege_mask: Privileges::NONE,
-        class_index: 1,
+        class_index: AccountClassIndex(1),
         login: b"peer".to_vec(),
         name: b"peer".to_vec(),
         ..Account::default()
@@ -279,9 +284,9 @@ async fn a_class_or_account_change_sets_the_flood_limit() {
     assert_eq!(limit(), 0x14, "504 gives the class's new limit");
 
     let moved = Account {
-        class_index: 0,
+        class_index: AccountClassIndex(0),
         editor: b"peer".to_vec(),
-        key: [0; 32],
+        key: None,
         ..account
     };
     boss.set_account(&moved).await.unwrap();

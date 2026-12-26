@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, Handshake, HandshakeCodec, SessionCodec};
 use kdx_proto::handshake::{Hello, Proof, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX, VERSION};
+use kdx_proto::msg::user::UserId;
 use kdx_proto::session::{Header, Txids};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
 use tokio::io::DuplexStream;
@@ -39,7 +40,7 @@ pub(crate) struct TestClient {
     pub framed: Framed<DuplexStream, SessionCodec>,
     /// The server's side, which ends with the connection.
     pub serving: JoinHandle<()>,
-    pub user_id: u32,
+    pub user_id: UserId,
     txids: Txids,
 }
 
@@ -66,7 +67,7 @@ impl TestClient {
         let parent = state.update_user(user.user_id, |u| u.identified = true);
         let parent = parent.expect("the user is connected");
         let mut name = vec![0];
-        name.extend_from_slice(&user.user_id.to_be_bytes());
+        name.extend_from_slice(&user.user_id.0.to_be_bytes());
         Self::connect(server, parent.address, name, &parent.session_key).await
     }
 
@@ -100,7 +101,7 @@ impl TestClient {
         Self {
             framed: framed.map_codec(|_| SessionCodec::client(key)),
             serving,
-            user_id: 0,
+            user_id: UserId(0),
             txids: Txids::new(1),
         }
     }

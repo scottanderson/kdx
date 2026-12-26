@@ -137,7 +137,7 @@ async fn log_events(mut events: tokio::sync::broadcast::Receiver<ServerEvent>) {
                 user_id,
                 login,
                 address,
-            } => info!(user_id, login = text(&login), %address, "logged in"),
+            } => info!(%user_id, login = text(&login), %address, "logged in"),
             ServerEvent::Rejected { address, reason } => {
                 warn!(%address, ?reason, "rejected");
             }
@@ -145,14 +145,14 @@ async fn log_events(mut events: tokio::sync::broadcast::Receiver<ServerEvent>) {
                 warn!(login = text(&login), %address, "login failed");
             }
             ServerEvent::UserJoined { user_id, nick } => {
-                info!(user_id, nick = text(&nick), "joined");
+                info!(%user_id, nick = text(&nick), "joined");
             }
             ServerEvent::UserChanged { user_id, nick } => {
-                info!(user_id, nick = text(&nick), "changed");
+                info!(%user_id, nick = text(&nick), "changed");
             }
-            ServerEvent::Disconnected { user_id } => info!(user_id, "disconnected"),
+            ServerEvent::Disconnected { user_id } => info!(%user_id, "disconnected"),
             ServerEvent::ShuttingDown { user_id, mode } => {
-                info!(user_id, mode, "shutting down");
+                info!(%user_id, mode, "shutting down");
             }
             _ => {}
         }

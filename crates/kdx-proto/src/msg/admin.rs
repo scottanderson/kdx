@@ -3,6 +3,7 @@
 
 use crate::{AccountKey, ErrorCode, MessageType};
 
+use super::user::UserId;
 use super::{Color, DecodeError, EncodeError, FilePath, Privileges};
 use crate::wire::{len_u16, len_u8, Reader, Writer};
 
@@ -110,7 +111,7 @@ impl YourAddress {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonitoredConnection {
     /// User ID.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// Transfer ID; 0 in a connection record.
     pub transfer_id: u32,
     /// Login time in milliseconds; the start time in a transfer record.
@@ -134,7 +135,7 @@ pub struct MonitoredConnection {
     /// Bytes 0x40 and 0x41; 0 from the server.
     pub ignored_40: [u8; 2],
     /// Account class index.
-    pub class_index: u8,
+    pub class_index: AccountClassIndex,
     /// Bytes 0x43 to 0x5f; 0 from the server.
     pub ignored_43: [u8; 0x1d],
     /// Nick.
@@ -158,7 +159,7 @@ pub struct MonitoredConnection {
 impl Default for MonitoredConnection {
     fn default() -> Self {
         Self {
-            user_id: 0,
+            user_id: UserId(0),
             transfer_id: 0,
             login_time: 0,
             last_active: 0,
@@ -170,7 +171,7 @@ impl Default for MonitoredConnection {
             speed_limit: 0,
             request_type: MessageType(0),
             ignored_40: [0; 2],
-            class_index: 0,
+            class_index: AccountClassIndex(0),
             ignored_43: [0; 0x1d],
             nick: Vec::new(),
             login: Vec::new(),
@@ -197,7 +198,7 @@ impl MonitoredConnection {
 
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         r.need(Self::HEADER_LEN)?;
-        let user_id = r.u32()?;
+        let user_id = UserId(r.u32()?);
         let transfer_id = r.u32()?;
         let login_time = r.u64()?;
         let last_active = r.u64()?;
@@ -209,7 +210,7 @@ impl MonitoredConnection {
         let speed_limit = r.u32()?;
         let request_type = MessageType(r.u32()?);
         let ignored_40 = r.at(0x40).array()?;
-        let class_index = r.u8()?;
+        let class_index = AccountClassIndex(r.u8()?);
         let ignored_43 = r.array()?;
         let [nick, login, class_name, address, ignored_64, ignored_65] =
             r.at(0x60).array::<6>()?.map(usize::from);
@@ -247,7 +248,7 @@ impl MonitoredConnection {
         let mut w = Writer::new();
         w.uncounted(list, |w, record| {
             let path = record.path.encode()?;
-            w.u32(record.user_id)
+            w.u32(record.user_id.0)
                 .u32(record.transfer_id)
                 .u64(record.login_time)
                 .u64(record.last_active)
@@ -259,7 +260,7 @@ impl MonitoredConnection {
                 .u32(record.speed_limit)
                 .u32(record.request_type.0)
                 .bytes(&record.ignored_40)
-                .u8(record.class_index)
+                .u8(record.class_index.0)
                 .bytes(&record.ignored_43)
                 .at(0x60)
                 .u8(len_u8(&record.nick, what)?)
@@ -288,7 +289,7 @@ impl MonitoredConnection {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DisconnectUser {
     /// The user to disconnect.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// Bytes 0x04 to 0x07; Client 1.620 writes 0 and the server never reads them.
     pub ignored_04: [u8; 4],
     /// How long to ban the user's address, in seconds; 0 for no ban.
@@ -317,7 +318,7 @@ impl DisconnectUser {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let user_id = r.u32()?;
+        let user_id = UserId(r.u32()?);
         let ignored_04 = r.array()?;
         let ban_seconds = r.at(8).u32()?;
         let ignored_0c = r.array()?;
@@ -340,7 +341,7 @@ impl DisconnectUser {
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         Ok(Writer::new()
-            .u32(self.user_id)
+            .u32(self.user_id.0)
             .bytes(&self.ignored_04)
             .u32(self.ban_seconds)
             .bytes(&self.ignored_0c)
@@ -359,7 +360,7 @@ impl DisconnectUser {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DisconnectMessage {
     /// The user who sent it.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// Bytes 0x04 to 0x0b; 0 from the server, and the client never reads them.
     pub ignored: [u8; 8],
     /// [`Self::BANNED`], [`Self::SHUTDOWN`], or 0.
@@ -384,7 +385,7 @@ impl DisconnectMessage {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let user_id = r.u32()?;
+        let user_id = UserId(r.u32()?);
         let ignored = r.array()?;
         let flags = r.at(0x0c).u16()?;
         let ignored_0e = r.array()?;
@@ -404,7 +405,7 @@ impl DisconnectMessage {
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         Ok(Writer::new()
-            .u32(self.user_id)
+            .u32(self.user_id.0)
             .bytes(&self.ignored)
             .u16(self.flags)
             .bytes(&self.ignored_0e)
@@ -462,7 +463,7 @@ impl SendBroadcast {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RcvBroadcast {
     /// The sender; 0 for the server's own notices.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// Bytes 0x04 to 0x0d; 0 from the server, and the client never reads them.
     pub ignored: [u8; 0x0a],
     /// Copied from `relayed` of 154 Send Broadcast Message; 0 in the server's own notices.
@@ -480,7 +481,7 @@ impl RcvBroadcast {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         Ok(Self {
-            user_id: r.u32()?,
+            user_id: UserId(r.u32()?),
             ignored: r.array()?,
             relayed: r.u16()?,
             text: r.rest().to_vec(),
@@ -490,7 +491,7 @@ impl RcvBroadcast {
     /// Encodes the payload.
     pub fn encode(&self) -> Vec<u8> {
         Writer::new()
-            .u32(self.user_id)
+            .u32(self.user_id.0)
             .bytes(&self.ignored)
             .u16(self.relayed)
             .bytes(&self.text)
@@ -557,7 +558,7 @@ pub struct HistoryRecord {
     /// One of 184 to 191, or the type of the logged request.
     pub kind: MessageType,
     /// The user it is about; 0 for the server itself.
-    pub user_id: u32,
+    pub user_id: UserId,
     /// An error code that the client shows as text; Server 1.620 always writes 0.
     pub error_code: ErrorCode,
     /// Bytes 0x14 to 0x41; 0 from the server, and the client never reads them.
@@ -565,7 +566,7 @@ pub struct HistoryRecord {
     /// Byte 0x44; 0 from the server, and the client never reads it.
     pub ignored_44: u8,
     /// The user's account class index.
-    pub class_index: u8,
+    pub class_index: AccountClassIndex,
     /// The user's address as `ip:port`.
     pub address: Vec<u8>,
     /// The user's nick.
@@ -600,12 +601,12 @@ impl HistoryRecord {
         r.need(Self::HEADER_LEN)?;
         let time = r.u64()?;
         let kind = MessageType(r.u32()?);
-        let user_id = r.u32()?;
+        let user_id = UserId(r.u32()?);
         let error_code = ErrorCode(r.u32()?);
         let ignored_14 = r.array()?;
         let path_len = r.at(0x42).u16()?;
         let ignored_44 = r.u8()?;
-        let class_index = r.u8()?;
+        let class_index = AccountClassIndex(r.u8()?);
         let [address, nick, login, detail, ignored_4a, ignored_4b] =
             r.at(0x46).array::<6>()?.map(usize::from);
         r.at(Self::HEADER_LEN);
@@ -640,12 +641,12 @@ impl HistoryRecord {
         let path = self.path.encode()?;
         w.u64(self.time)
             .u32(self.kind.0)
-            .u32(self.user_id)
+            .u32(self.user_id.0)
             .u32(self.error_code.0)
             .bytes(&self.ignored_14)
             .u16(len_u16(&path, "path")?)
             .u8(self.ignored_44)
-            .u8(self.class_index)
+            .u8(self.class_index.0)
             .u8(len_u8(&self.address, what)?)
             .u8(len_u8(&self.nick, what)?)
             .u8(len_u8(&self.login, what)?)
@@ -709,8 +710,8 @@ impl AccountLogin {
     }
 }
 
-/// A class index: 502 Get Account Class.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// The number of an account class. It is the whole payload of 502 Get Account Class.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AccountClassIndex(pub u8);
 
 impl AccountClassIndex {
@@ -742,12 +743,12 @@ impl ChangeOwnPassword {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::LEN)?;
-        Ok(Self(AccountKey(r.array()?)))
+        Ok(Self(AccountKey::from_bytes(r.array()?)))
     }
 
     /// Encodes the payload.
     pub const fn encode(&self) -> [u8; Self::LEN] {
-        self.0 .0
+        *self.0.as_bytes()
     }
 }
 
@@ -767,7 +768,7 @@ pub struct AccountClass {
     /// The 8 bytes at 0x28 of 503 and 504, which 506 leaves out.
     pub ignored_28: [u8; 8],
     /// Class index.
-    pub index: u8,
+    pub index: AccountClassIndex,
     /// The color of the class's users in the user list.
     pub color: Color,
     /// Byte 0x2e of 506, where 503 has the editor login length; 0 as sent, and no reader looks at it.
@@ -860,7 +861,7 @@ impl AccountClass {
             flood_protection,
             speed_limit,
             ignored_28,
-            index,
+            index: AccountClassIndex(index),
             color,
             ignored_2e,
             ignored_37,
@@ -880,7 +881,7 @@ impl AccountClass {
         if info {
             w.bytes(&self.ignored_28);
         }
-        w.u8(self.index)
+        w.u8(self.index.0)
             .bytes(&self.color.encode())
             .u8(len_u8(&self.name, "class name")?)
             .u8(len_u8(&self.comments, "class comments")?);
@@ -901,16 +902,22 @@ impl AccountClass {
 }
 
 /// An account record: the request of 507 Create Account and 511 Set Account, and 510 Account Info.
-#[derive(Clone, Default, PartialEq, Eq)]
+///
+/// The layout is the same in all three, but the key field differs, so each has its own functions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Account {
     /// Values of the privileges set in the mask.
     pub privileges: Privileges,
     /// Privileges the account sets itself, overriding its class.
     pub privilege_mask: Privileges,
-    /// The account key; all zero in 511 to keep the current one.
+    /// The key of a new account in 507, or the new key in 511, where `None` keeps the current one.
     ///
-    /// 510 Account Info never holds the key: byte 0 is 1 if the account has a password.
-    pub key: [u8; 32],
+    /// 510 never holds the key, so [`Self::decode_info`] gives `None`.
+    pub key: Option<AccountKey>,
+    /// In 510, whether the account has a password; 507 and 511 leave it out.
+    pub has_password: bool,
+    /// Bytes 0x21 to 0x3f of 510, where 507 and 511 have the rest of the key; 0 as sent.
+    pub ignored_21: [u8; 0x1f],
     /// Creation time in milliseconds; the server sets it.
     pub created: u64,
     /// Modification time in milliseconds; the server sets it.
@@ -920,7 +927,7 @@ pub struct Account {
     /// Bytes 0x58 to 0x75; 0 as the server sends them, and no reader looks at them.
     pub ignored_58: [u8; 0x1e],
     /// Class index.
-    pub class_index: u8,
+    pub class_index: AccountClassIndex,
     /// The color in the user list, used with Color Overrides Class.
     pub color: Color,
     /// Bytes 0x7e and 0x7f; 0 as the server sends them, and no reader looks at them.
@@ -937,39 +944,69 @@ pub struct Account {
     pub padding: Vec<u8>,
 }
 
-impl std::fmt::Debug for Account {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Account")
-            .field("privileges", &self.privileges)
-            .field("privilege_mask", &self.privilege_mask)
-            .field("key", &"..")
-            .field("created", &self.created)
-            .field("modified", &self.modified)
-            .field("last_login", &self.last_login)
-            .field("ignored_58", &self.ignored_58)
-            .field("class_index", &self.class_index)
-            .field("color", &self.color)
-            .field("ignored_7e", &self.ignored_7e)
-            .field("login", &self.login)
-            .field("name", &self.name)
-            .field("comments", &self.comments)
-            .field("editor", &self.editor)
-            .field("padding", &self.padding)
-            .finish()
-    }
-}
-
 impl Account {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x80;
 
-    /// Whether 510 Account Info says the account has a password.
-    pub const fn has_password(&self) -> bool {
-        self.key[0] != 0
+    /// Decodes 507 Create Account.
+    pub fn decode_create(buf: &[u8]) -> Result<Self, DecodeError> {
+        let (key, account) = Self::read(buf)?;
+        Ok(Self {
+            key: Some(AccountKey::from_bytes(key)),
+            ..account
+        })
     }
 
-    /// Decodes the payload.
-    pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
+    /// Decodes 510 Account Info.
+    pub fn decode_info(buf: &[u8]) -> Result<Self, DecodeError> {
+        let ([has_password, ignored_21 @ ..], account) = Self::read(buf)?;
+        Ok(Self {
+            has_password: has_password != 0,
+            ignored_21,
+            ..account
+        })
+    }
+
+    /// Decodes 511 Set Account, where a key of all zeros keeps the current one.
+    pub fn decode_set(buf: &[u8]) -> Result<Self, DecodeError> {
+        let (key, account) = Self::read(buf)?;
+        Ok(Self {
+            key: (key != [0; AccountKey::LEN]).then_some(AccountKey::from_bytes(key)),
+            ..account
+        })
+    }
+
+    /// Encodes 507 Create Account; fails if there is no key.
+    pub fn encode_create(&self) -> Result<Vec<u8>, EncodeError> {
+        let key = self
+            .key
+            .as_ref()
+            .ok_or(EncodeError::Invalid("account key"))?;
+        self.write(key.as_bytes())
+    }
+
+    /// Encodes 510 Account Info, which leaves out the key.
+    pub fn encode_info(&self) -> Result<Vec<u8>, EncodeError> {
+        let mut field = [0; AccountKey::LEN];
+        let [has_password, ignored_21 @ ..] = &mut field;
+        *has_password = u8::from(self.has_password);
+        *ignored_21 = self.ignored_21;
+        self.write(&field)
+    }
+
+    /// Encodes 511 Set Account; `editor` names the account to change. Fails if the key is all
+    /// zeros, which would keep the current one.
+    pub fn encode_set(&self) -> Result<Vec<u8>, EncodeError> {
+        const KEEP: AccountKey = AccountKey::from_bytes([0; AccountKey::LEN]);
+        match &self.key {
+            None => self.write(KEEP.as_bytes()),
+            Some(key) if *key == KEEP => Err(EncodeError::Invalid("account key")),
+            Some(key) => self.write(key.as_bytes()),
+        }
+    }
+
+    /// Reads the record, and gives its key field as it is.
+    fn read(buf: &[u8]) -> Result<([u8; AccountKey::LEN], Self), DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         let privileges = Privileges::read(&mut r)?;
@@ -979,15 +1016,14 @@ impl Account {
         let modified = r.u64()?;
         let last_login = r.u64()?;
         let ignored_58 = r.at(0x58).array()?;
-        let class_index = r.at(0x76).u8()?;
+        let class_index = AccountClassIndex(r.at(0x76).u8()?);
         let color = Color::read(&mut r)?;
         let [login, name, comments, editor] = r.at(0x7a).array::<4>()?.map(usize::from);
         let ignored_7e = r.array()?;
         r.at(Self::HEADER_LEN);
-        Ok(Self {
+        let account = Self {
             privileges,
             privilege_mask,
-            key,
             created,
             modified,
             last_login,
@@ -1000,20 +1036,22 @@ impl Account {
             comments: r.vec(comments)?,
             editor: r.vec(editor)?,
             padding: r.rest().to_vec(),
-        })
+            ..Self::default()
+        };
+        Ok((key, account))
     }
 
-    /// Encodes the payload, padded to 4 with zeros past the stored padding.
-    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
+    /// Writes the record with `key` as its key field, padded to 4 with zeros past the stored padding.
+    fn write(&self, key: &[u8; AccountKey::LEN]) -> Result<Vec<u8>, EncodeError> {
         Ok(Writer::new()
             .bytes(&self.privileges.encode())
             .bytes(&self.privilege_mask.encode())
-            .bytes(&self.key)
+            .bytes(key)
             .u64(self.created)
             .u64(self.modified)
             .u64(self.last_login)
             .bytes(&self.ignored_58)
-            .u8(self.class_index)
+            .u8(self.class_index.0)
             .bytes(&self.color.encode())
             .u8(len_u8(&self.login, "login")?)
             .u8(len_u8(&self.name, "account name")?)
@@ -1045,7 +1083,7 @@ pub struct AccountListEntry {
     /// Bytes 0x1c to 0x1f; 0 as sent.
     pub ignored_1c: [u8; 4],
     /// Class index.
-    pub class_index: u8,
+    pub class_index: AccountClassIndex,
     /// The color in the user list: the account's with Color Overrides Class, else its class's.
     pub color: Color,
     /// Bytes 0x26 and 0x27; 0 as sent.
@@ -1075,7 +1113,7 @@ impl AccountListEntry {
             let ignored_10 = r.array()?;
             let overrides = r.u32()?;
             let ignored_1c = r.array()?;
-            let class_index = r.at(0x20).u8()?;
+            let class_index = AccountClassIndex(r.at(0x20).u8()?);
             let color = Color::read(r)?;
             let login_len = r.at(0x24).u8()?;
             let name_len = r.u8()?;
@@ -1106,7 +1144,7 @@ impl AccountListEntry {
                 .bytes(&account.ignored_10)
                 .u32(account.overrides)
                 .bytes(&account.ignored_1c)
-                .u8(account.class_index)
+                .u8(account.class_index.0)
                 .bytes(&account.color.encode())
                 .u8(len_u8(&account.login, "login")?)
                 .u8(len_u8(&account.name, "account name")?)

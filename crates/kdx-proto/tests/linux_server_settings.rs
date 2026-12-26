@@ -3,7 +3,7 @@
 use kdx_proto::msg::admin::{HistoryList, HistoryRecord};
 use kdx_proto::msg::server_info::{MainSettings, ServerGreeting, ServerIcon, ServerSettings};
 use kdx_proto::msg::transfer::NotifySpeedLimit;
-use kdx_proto::msg::user::{MiniUserIcon, MiniUserIconChanged};
+use kdx_proto::msg::user::{MiniUserIcon, MiniUserIconChanged, UserId};
 use kdx_proto::msg::FilePath;
 use kdx_proto::session::{Header, MessageType};
 
@@ -171,7 +171,13 @@ fn mini_user_icon() {
 
         // Frames 213 and 218, back to the sender, user 3.
         let notice = MiniUserIconChanged::decode(changed).unwrap();
-        assert_eq!(notice, MiniUserIconChanged { user_id: 3, icon });
+        assert_eq!(
+            notice,
+            MiniUserIconChanged {
+                user_id: UserId(3),
+                icon
+            }
+        );
         assert_eq!(notice.encode(), changed);
     }
 }
@@ -187,10 +193,10 @@ fn server_history() {
         records.iter().map(|r| r.kind.0).collect::<Vec<_>>(),
         [190, 184, 202, 184, 180]
     );
-    assert_eq!(records[0].user_id, 0);
+    assert_eq!(records[0].user_id, UserId(0));
     assert!(records[0].address.is_empty());
     let join = &records[2];
-    assert_eq!(join.user_id, 1);
+    assert_eq!(join.user_id, UserId(1));
     assert_eq!(join.address, b"127.0.0.1:52888");
     assert_eq!(join.nick, b"cli-peer");
     assert_eq!(join.login, b"admin");

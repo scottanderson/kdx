@@ -4,7 +4,7 @@
 
 use kdx_proto::msg::news::{
     NewsMessage, NewsMessageChange, NewsMessageId, NewsMessages, NewsgroupEntry, NewsgroupId,
-    NewsgroupInfo, PostNewsMessage, NEWS_DELETE, NEWS_POST, NEWS_READ,
+    NewsgroupInfo, PostNewsMessage,
 };
 use kdx_proto::msg::Privilege;
 use kdx_proto::{ErrorCode, MessageType};
@@ -34,7 +34,7 @@ const MAX_LOGIN: usize = 0x40;
 const SIZE_LIMITS_KIB: (u16, u16) = (4, 1024);
 
 /// Where the search for an unused group ID starts: after the one group of a new server.
-const FIRST_NEW_GROUP: u32 = 2;
+const FIRST_NEW_GROUP: NewsgroupId = NewsgroupId(2);
 
 /// The login whose users may not delete their own messages.
 const GUEST: &[u8] = b"guest";
@@ -87,7 +87,7 @@ async fn save(ctx: &Ctx<'_>) -> Result<(), Refusal> {
 }
 
 /// The position of the group with `group_id`.
-fn find(groups: &[Newsgroup], group_id: u32) -> Option<usize> {
+fn find(groups: &[Newsgroup], group_id: NewsgroupId) -> Option<usize> {
     groups.iter().position(|g| g.group_id == group_id)
 }
 
@@ -98,7 +98,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         let mut inner = ctx.state.lock();
         let mut group_id = FIRST_NEW_GROUP;
         while inner.newsgroups.iter().any(|g| g.group_id == group_id) {
-            group_id += 1;
+            group_id.0 += 1;
         }
         let mut group = Newsgroup {
             group_id,
@@ -114,7 +114,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 601 Delete Newsgroup.
 pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
-    let NewsgroupId(group_id) = NewsgroupId::decode(payload).map_err(invalid)?;
+    let group_id = NewsgroupId::decode(payload).map_err(invalid)?;
     let group = {
         let mut inner = ctx.state.lock();
         let at = find(&inner.newsgroups, group_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
@@ -127,7 +127,7 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 602 Get Newsgroup.
 pub(super) fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
-    let NewsgroupId(group_id) = NewsgroupId::decode(payload).map_err(invalid)?;
+    let group_id = NewsgroupId::decode(payload).map_err(invalid)?;
     let inner = ctx.state.lock();
     let at = find(&inner.newsgroups, group_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let group = &inner.newsgroups[at];
@@ -207,20 +207,20 @@ fn as_seen(user: &User, message: &NewsMessage) -> NewsMessage {
 /// post permission and no messages, and no history record.
 pub(super) fn messages(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
-    let NewsgroupId(group_id) = NewsgroupId::decode(payload).map_err(invalid)?;
+    let group_id = NewsgroupId::decode(payload).map_err(invalid)?;
     let inner = ctx.state.lock();
     let at = find(&inner.newsgroups, group_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let group = &inner.newsgroups[at];
     let reply = if user.allowed_by_classes(group.read_classes) {
         let permissions = if user.can(Privilege::Override) {
-            NEWS_READ | NEWS_POST | NEWS_DELETE
+            NewsMessages::READ | NewsMessages::POST | NewsMessages::DELETE
         } else {
-            let mut permissions = NEWS_READ;
+            let mut permissions = NewsMessages::READ;
             if user.can(Privilege::PostNews) && user.in_classes(group.post_classes) {
-                permissions |= NEWS_POST;
+                permissions |= NewsMessages::POST;
             }
             if user.can(Privilege::DeleteNewsMessages) {
-                permissions |= NEWS_DELETE;
+                permissions |= NewsMessages::DELETE;
             }
             permissions
         };
@@ -233,7 +233,7 @@ pub(super) fn messages(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     } else if user.in_classes(group.post_classes) {
         let header = NewsMessages {
             group_id,
-            permissions: NEWS_POST,
+            permissions: NewsMessages::POST,
             ..NewsMessages::default()
         };
         return Ok(Reply::Message(MessageType::NEWS_MESSAGES, header.encode()?));
@@ -297,7 +297,7 @@ fn archive_count(group: &Newsgroup) -> usize {
 /// They stay in the group until the provider has them, so none is lost if
 /// the provider fails or the session ends. The lock keeps another post from
 /// archiving them again.
-async fn archive(ctx: &Ctx<'_>, group_id: u32) {
+async fn archive(ctx: &Ctx<'_>, group_id: NewsgroupId) {
     let _saving = ctx.state.saving.lock().await;
     let (rest, oldest) = {
         let inner = ctx.state.lock();
@@ -427,7 +427,7 @@ mod tests {
     use crate::testing::{self, TestClient};
     use crate::{Providers, Server};
 
-    const GROUP: u32 = 1;
+    const GROUP: NewsgroupId = NewsgroupId(1);
 
     /// News whose archive waits until the test lets it go on.
     #[derive(Default)]

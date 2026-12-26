@@ -509,6 +509,7 @@ dependencies = [
  "kdx-test-tables",
  "sha1",
  "sha2",
+ "subtle",
  "thiserror 2.0.21",
  "twofish",
 ]

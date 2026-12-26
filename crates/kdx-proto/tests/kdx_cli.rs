@@ -1,6 +1,7 @@
 //! Checks against `captures/kdx-cli.pcapng`: the `kdx` CLI as `admin`.
 
-use kdx_proto::msg::chat::{ChatUserChange, PUBLIC_CHAT};
+use kdx_proto::msg::chat::{ChatId, ChatUserChange};
+use kdx_proto::msg::user::UserId;
 use kdx_proto::session::{Header, MessageType};
 
 mod common;
@@ -28,8 +29,8 @@ fn chat_user_joined_and_departed() {
     assert_eq!(
         joined,
         ChatUserChange {
-            chat_id: PUBLIC_CHAT,
-            user_id: 0x14,
+            chat_id: ChatId::PUBLIC,
+            user_id: UserId(0x14),
             kind: 0,
             ..ChatUserChange::default()
         }

@@ -7,10 +7,10 @@
 //! Set the fields you need and fill the rest from the default:
 //!
 //! ```
-//! use kdx_proto::msg::chat::ChatText;
+//! use kdx_proto::msg::chat::{ChatId, ChatText};
 //!
 //! let line = ChatText {
-//!     chat_id: 1,
+//!     chat_id: ChatId::PUBLIC,
 //!     text: b"hello".to_vec(),
 //!     ..Default::default()
 //! };
@@ -48,8 +48,28 @@ pub use private_message::PrivateMessage;
 pub use privileges::{Privilege, Privileges};
 pub use server_info::ServerInfo;
 pub use status::Status;
-pub use user::UserRecord;
+pub use user::{UserId, UserRecord};
 pub use user_info::{UserInfo, UserTransfer};
+
+/// Shows each ID type as its number.
+macro_rules! display_as_number {
+    ($($id:ty),*) => {
+        $(
+            impl std::fmt::Display for $id {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    std::fmt::Display::fmt(&self.0, f)
+                }
+            }
+        )*
+    };
+}
+
+display_as_number!(
+    UserId,
+    chat::ChatId,
+    news::NewsgroupId,
+    admin::AccountClassIndex
+);
 
 /// Errors from decoding a payload.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

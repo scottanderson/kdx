@@ -39,7 +39,9 @@ use kdx_proto::msg::tracker::{
 use kdx_proto::msg::transfer::{
     DownloadFile, DownloadInfo, FileStrings, NotifySpeedLimit, UploadFile, UploadReply,
 };
-use kdx_proto::msg::user::{MiniUserIcon, MiniUserIconChanged, RegistrationNotice, UserDeparted};
+use kdx_proto::msg::user::{
+    MiniUserIcon, MiniUserIconChanged, RegistrationNotice, UserDeparted, UserId,
+};
 use kdx_proto::msg::user_info::{GetUserInfo, UserTransfer};
 use kdx_proto::msg::view_display::{
     ViewDisplayKeyboard, ViewDisplayMouse, ViewDisplayParams, ViewDisplayUpdate,
@@ -47,7 +49,7 @@ use kdx_proto::msg::view_display::{
 use kdx_proto::msg::{
     Color, FilePath, PrivateMessage, Privileges, ServerInfo, Status, UserInfo, UserRecord,
 };
-use kdx_proto::registration::Registration;
+use kdx_proto::registration::{Registration, ServerId};
 use kdx_proto::{AccountKey, ErrorCode, MessageType};
 
 use crate::{quoted, time_1900};
@@ -149,6 +151,14 @@ fn hex<T: LowerHex>(value: &T) -> Raw {
     Raw(format!("{value:#x}"))
 }
 
+fn chat(id: &ChatId) -> Raw {
+    hex(&id.0)
+}
+
+fn number<T: Display>(value: &T) -> Raw {
+    Raw(value.to_string())
+}
+
 const fn blob(bytes: &[u8]) -> Blob<'_> {
     Blob(bytes)
 }
@@ -194,6 +204,16 @@ impl std::ops::Deref for AccountClassListEntry {
     }
 }
 
+/// 510 Account Info, which has the has-password flag where 507 and 511 have the key.
+pub struct AccountInfo(pub Account);
+
+impl std::ops::Deref for AccountInfo {
+    type Target = Account;
+    fn deref(&self) -> &Account {
+        &self.0
+    }
+}
+
 /// A value that prints inside a one-line list.
 trait Inline {
     fn inline(&self) -> String;
@@ -219,8 +239,8 @@ macro_rules! inline {
     )*};
 }
 
-scalars!(u8 u16 u32 u64 i16 bool ErrorCode MessageType Ipv4Addr Color gconsole::Color);
-inline!(u16 u32 i16 bool);
+scalars!(u8 u16 u32 u64 i16 bool ErrorCode UserId MessageType Ipv4Addr Color gconsole::Color);
+inline!(u16 i16 bool UserId);
 
 impl Inline for Vec<u8> {
     fn inline(&self) -> String {
@@ -257,7 +277,7 @@ impl<T: Inline, const N: usize> Value for [T; N] {
     }
 }
 
-impl Value for Vec<u32> {
+impl Value for Vec<UserId> {
     fn value(&self, name: &str, out: &mut Out) {
         out.line(name, inline_list(self));
     }
@@ -341,10 +361,16 @@ impl Value for handshake::Status {
     }
 }
 
+impl Value for ServerId {
+    fn value(&self, name: &str, out: &mut Out) {
+        self.0.value(name, out);
+    }
+}
+
 /// Key material shows as hex: the session it decrypts is already open to the reader.
 impl Value for AccountKey {
     fn value(&self, name: &str, out: &mut Out) {
-        out.line(name, hex::encode(self.0));
+        out.line(name, hex::encode(self.as_bytes()));
     }
 }
 
@@ -439,31 +465,31 @@ fields! {
     // Chat and private messages.
     PrivateMessage { user_id, ignored, text }
     ChatId { 0 => chat_id as hex }
-    JoinChat { chat_id as hex, key as hex }
+    JoinChat { chat_id as chat, key as hex }
     ChatWindowInfo {
-        time as time, chat_id as hex, key as hex, ignored_10, flags as hex, ignored_18, ignored_23,
+        time as time, chat_id as chat, key as hex, ignored_10, flags as hex, ignored_18, ignored_23,
         members, name, topic, topic_setter, irc_server, irc_channel,
     }
-    ChatUserChange { chat_id as hex, user_id, kind, ignored_09 }
-    ChatText { chat_id as hex, user_id, flags as hex, ignored_0a, text }
-    SetChatTopic { chat_id as hex, ignored_04, ignored_0b, topic, rest as blob }
-    ChatTopicChanged { time as time, chat_id as hex, user_id, ignored_10, ignored_1a, topic, nick }
-    ChatInvite { chat_id as hex, ignored_04, ignored_0a, user_ids, message }
+    ChatUserChange { chat_id as chat, user_id, kind, ignored_09 }
+    ChatText { chat_id as chat, user_id, flags as hex, ignored_0a, text }
+    SetChatTopic { chat_id as chat, ignored_04, ignored_0b, topic, rest as blob }
+    ChatTopicChanged { time as time, chat_id as chat, user_id, ignored_10, ignored_1a, topic, nick }
+    ChatInvite { chat_id as chat, ignored_04, ignored_0a, user_ids, message }
     ChatInvitation {
-        chat_id as hex, key as hex, user_id, ignored_0c, invitee_count, member_count, ignored_12,
+        chat_id as chat, key as hex, user_id, ignored_0c, invitee_count, member_count, ignored_12,
         ignored_1b, message, name, topic,
     }
     ChatListEntry {
-        chat_id as hex, key as hex, ignored, flags as hex, member_count, name, description,
+        chat_id as chat, key as hex, ignored, flags as hex, member_count, name, description,
         padding as blob,
     }
     DccAddress { user_id, ignored_04, address, ignored_0f, padding as blob }
     ChatRecord {
-        chat_id as hex, key as hex, ignored_08, join_classes as hex, send_classes as hex,
+        chat_id as chat, key as hex, ignored_08, join_classes as hex, send_classes as hex,
         topic_classes as hex, ignored_20, flags as hex, ignored_2e, name, description,
         irc_server, irc_channel,
     }
-    ChatDeleted { chat_id as hex, user_id }
+    ChatDeleted { chat_id as chat, user_id }
 
     // Administration and monitoring.
     ExtraServerInfo {
@@ -471,7 +497,7 @@ fields! {
     }
     MonitoredConnection {
         user_id, transfer_id, login_time as time, last_active as time, now as time, bytes_done,
-        bytes_total, rate, seconds_left, speed_limit, request_type, ignored_40, class_index,
+        bytes_total, rate, seconds_left, speed_limit, request_type, ignored_40, class_index as number,
         ignored_43, nick, login, class_name, address, path, ignored_64, ignored_65, padding as blob,
     }
     DisconnectUser {
@@ -483,7 +509,7 @@ fields! {
     RcvBroadcast { user_id, ignored, relayed as hex, text }
     ShutdownServer { ignored_00, mode as hex, ignored_02, message }
     HistoryRecord {
-        time as time, kind, user_id, error_code, ignored_14, ignored_44, class_index,
+        time as time, kind, user_id, error_code, ignored_14, ignored_44, class_index as number,
         address, nick, login, detail, ignored_4a, ignored_4b, path, padding as blob,
     }
     HistoryList { ignored, records }
@@ -500,21 +526,26 @@ fields! {
     ChangeOwnPassword { 0 => account_key }
     AccountClassInfo {
         privileges, modified as time, ignored_18, flood_protection, speed_limit, ignored_28,
-        index => class_index, color, ignored_37, name, comments,
+        index => class_index as number, color, ignored_37, name, comments,
         editor => editor_login, padding as blob,
     }
     AccountClassListEntry {
         privileges, modified as time, ignored_18, flood_protection, speed_limit,
-        index => class_index, color, ignored_2e, ignored_37, name, comments, padding as blob,
+        index => class_index as number, color, ignored_2e, ignored_37, name, comments, padding as blob,
     }
     Account {
         privileges, privilege_mask, key, created as time, modified as time,
-        last_login as time, ignored_58, class_index, color, ignored_7e, login, name, comments,
+        last_login as time, ignored_58, class_index as number, color, ignored_7e, login, name, comments,
+        editor, padding as blob,
+    }
+    AccountInfo {
+        privileges, privilege_mask, has_password, ignored_21, created as time, modified as time,
+        last_login as time, ignored_58, class_index as number, color, ignored_7e, login, name, comments,
         editor, padding as blob,
     }
     AccountListEntry {
         modified as time, last_login as time, ignored_10, overrides as hex, ignored_1c,
-        class_index, color, ignored_26, login, name, padding as blob,
+        class_index as number, color, ignored_26, login, name, padding as blob,
     }
 
     // Folder access.
@@ -589,23 +620,23 @@ fields! {
 
     // News.
     NewsgroupId { 0 => group_id }
-    NewsMessageId { group_id, message_id }
+    NewsMessageId { group_id as number, message_id }
     NewsgroupEntry {
-        time as time, group_id, ignored_0c, message_count, ignored_12, name, description,
+        time as time, group_id as number, ignored_0c, message_count, ignored_12, name, description,
         padding as blob,
     }
     NewsgroupInfo {
-        group_id, ignored_04, time as time, read_classes as hex, post_classes as hex,
+        group_id as number, ignored_04, time as time, read_classes as hex, post_classes as hex,
         ignored_20, ignored_24, message_count, size_limit_kib, ignored_34, ignored_3e, name,
         description,
     }
     NewsMessage {
-        time as time, group_id, message_id, ignored_10, ignored_1a, ignored_1f, poster, login,
+        time as time, group_id as number, message_id, ignored_10, ignored_1a, ignored_1f, poster, login,
         subject, body, padding as blob,
     }
-    NewsMessages { group_id, permissions as hex, ignored, messages }
-    PostNewsMessage { group_id, ignored_04, ignored_0f, subject, body, rest as blob }
-    NewsMessageChange { group_id, message_id, message_count }
+    NewsMessages { group_id as number, permissions as hex, ignored, messages }
+    PostNewsMessage { group_id as number, ignored_04, ignored_0f, subject, body, rest as blob }
+    NewsMessageChange { group_id as number, message_id, message_count }
 
     // Server settings.
     MainSettings {

@@ -1,19 +1,18 @@
 //! Checks against `captures/linux-chat-rooms.pcapng`: Client 1.620 for Linux as `admin`.
 
-use kdx_proto::msg::chat::{
-    ChatDeleted, ChatId, ChatRecord, ChatUserChange, DccAddress, PUBLIC_CHAT,
-};
+use kdx_proto::msg::chat::{ChatDeleted, ChatId, ChatRecord, ChatUserChange, DccAddress};
+use kdx_proto::msg::user::UserId;
 use kdx_proto::msg::Status;
 use kdx_proto::session::{Header, MessageType};
 
 mod common;
 
 /// The chat ID of `lab-room`.
-const LAB_ROOM: u32 = 0xc217_598c;
+const LAB_ROOM: ChatId = ChatId(0xc217_598c);
 /// The chat ID of `lab-chat`.
-const LAB_CHAT: u32 = 0xe8df_4d29;
+const LAB_CHAT: ChatId = ChatId(0xe8df_4d29);
 /// The client's user ID.
-const CLIENT: u32 = 2;
+const CLIENT: UserId = UserId(2);
 
 /// The GUI client's connection.
 fn client() -> Vec<(Header, Vec<u8>)> {
@@ -55,13 +54,13 @@ fn status(messages: &[(Header, Vec<u8>)], request: Header) -> Status {
 }
 
 /// Decodes each chat ID request of `kind` and checks it re-encodes.
-fn chat_ids(messages: &[(Header, Vec<u8>)], kind: MessageType) -> Vec<u32> {
+fn chat_ids(messages: &[(Header, Vec<u8>)], kind: MessageType) -> Vec<ChatId> {
     all(messages, kind)
         .into_iter()
         .map(|(_, wire)| {
             let id = ChatId::decode(wire).unwrap();
             assert_eq!(id.encode(), wire);
-            id.0
+            id
         })
         .collect()
 }
@@ -94,14 +93,14 @@ fn create_chat() {
     let [room, chat] = &created[..] else {
         panic!("{created:?}")
     };
-    assert_eq!(room.chat_id, 0);
+    assert_eq!(room.chat_id, ChatId(0));
     assert_eq!(room.name, b"lab-room");
     assert_eq!(room.description, b"lab");
     assert_eq!(room.flags, 0);
     assert_eq!(room.join_classes, 0x8000_0000);
     assert_eq!(room.send_classes, 0x8000_0000);
     assert_eq!(room.topic_classes, 0x8000_0000);
-    assert_eq!(chat.chat_id, 0);
+    assert_eq!(chat.chat_id, ChatId(0));
     assert_eq!(chat.name, b"lab-chat");
     assert_eq!(chat.description, b"lab chat");
     assert_eq!(chat.flags, 2);
@@ -113,7 +112,7 @@ fn get_and_set_chat() {
     // Frames 49, 59, and 136.
     assert_eq!(
         chat_ids(&session, MessageType::GET_CHAT),
-        [LAB_ROOM, LAB_ROOM, PUBLIC_CHAT]
+        [LAB_ROOM, LAB_ROOM, ChatId::PUBLIC]
     );
 
     // Frames 50, 60, and 137.
@@ -185,13 +184,13 @@ fn dcc_address_reads_the_string_at_0x0f() {
     // The client adds the length at 0x0f to the address length to find the next entry.
     let list = [
         DccAddress {
-            user_id: 1,
+            user_id: UserId(1),
             address: b"10.0.0.1:1".to_vec(),
             ignored_0f: b"xy".to_vec(),
             ..Default::default()
         },
         DccAddress {
-            user_id: 2,
+            user_id: UserId(2),
             address: b"10.0.0.2:2".to_vec(),
             ..Default::default()
         },
@@ -202,7 +201,7 @@ fn dcc_address_reads_the_string_at_0x0f() {
     let back = DccAddress::decode_list(&wire).unwrap();
     assert_eq!(
         (back[0].ignored_0f.as_slice(), back[1].user_id),
-        (&b"xy"[..], 2)
+        (&b"xy"[..], UserId(2))
     );
     assert_eq!(DccAddress::encode_list(&back).unwrap(), wire);
 }

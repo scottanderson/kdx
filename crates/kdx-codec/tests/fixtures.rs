@@ -80,7 +80,7 @@ fn key(name: &str) -> AccountKey {
             _ => None,
         })
         .unwrap();
-    AccountKey(ServerInfo::decode(info).unwrap().session_key)
+    ServerInfo::decode(info).unwrap().session_key
 }
 
 /// The key K from the peer's 117 SKPK on the DCC primary connection `parent`.

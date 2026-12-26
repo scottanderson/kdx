@@ -12,6 +12,7 @@ use kdx_codec::{Frame, Handshake, HandshakeCodec, SessionCodec};
 use kdx_proto::handshake::{
     Hello, Proof, CLIENT_SUB_VERSION, NONCE_LEN, SUB_PROTOCOL_KDX, VERSION,
 };
+use kdx_proto::msg::user::UserId;
 use kdx_proto::session::{Header, MessageType, Txids};
 use kdx_proto::{AccountKey, ChallengeTable};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -64,11 +65,11 @@ impl Connection {
     /// Opens a second connection on behalf of a logged-in user, as file
     /// transfers do.
     ///
-    /// `session_key` is the first 32 bytes of the user's 105 Server Info.
+    /// `user_id` and `session_key` come from the user's 105 Server Info.
     pub async fn attach(
         addr: impl ToSocketAddrs,
-        user_id: u32,
-        session_key: [u8; AccountKey::LEN],
+        user_id: UserId,
+        session_key: &AccountKey,
         table: &ChallengeTable,
     ) -> Result<Self> {
         Self::attach_with(addr, user_id, session_key, &Responses::Table(table.clone())).await
@@ -76,13 +77,13 @@ impl Connection {
 
     async fn attach_with(
         addr: impl ToSocketAddrs,
-        user_id: u32,
-        session_key: [u8; AccountKey::LEN],
+        user_id: UserId,
+        session_key: &AccountKey,
         responses: &Responses,
     ) -> Result<Self> {
         let mut name = vec![0];
-        name.extend_from_slice(&user_id.to_be_bytes());
-        Self::connect_with_key(addr, name, AccountKey(session_key), responses).await
+        name.extend_from_slice(&user_id.0.to_be_bytes());
+        Self::connect_with_key(addr, name, session_key.clone(), responses).await
     }
 
     async fn connect_with_key(

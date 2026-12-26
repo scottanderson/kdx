@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kdx_client::{Client, Connection, Login};
-use kdx_proto::msg::admin::{Account, AccountClass, ExtraServerInfo, YourAddress};
+use kdx_proto::msg::admin::{
+    Account, AccountClass, AccountClassIndex, ExtraServerInfo, YourAddress,
+};
 use kdx_proto::msg::server_info::ServerGreeting;
-use kdx_proto::msg::user::{MiniUserIcon, UserDeparted};
+use kdx_proto::msg::user::{MiniUserIcon, UserDeparted, UserId};
 use kdx_proto::msg::{Privilege, ServerInfo, UserRecord};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, Story};
@@ -129,7 +131,12 @@ async fn admin_gets_the_user_list_and_server_info() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_login_sequence_comes_in_order() {
     let providers = Providers::kdx(ADMIN_PASSWORD);
-    let mut class = providers.accounts.class(2).await.unwrap().unwrap();
+    let mut class = providers
+        .accounts
+        .class(AccountClassIndex(2))
+        .await
+        .unwrap()
+        .unwrap();
     class.privileges.insert(Privilege::JoinChat);
     class.privileges.insert(Privilege::JoinChatOnConnect);
     providers.accounts.set_class(class).await.unwrap();
@@ -300,7 +307,7 @@ async fn a_mini_user_icon_change_goes_to_everyone() {
         .send(MessageType::SET_MINI_USER_ICON, &away.encode())
         .await
         .unwrap();
-    let mut expected = id.to_be_bytes().to_vec();
+    let mut expected = id.0.to_be_bytes().to_vec();
     expected.extend_from_slice(&[1, 0, 0, 0]);
     for client in [&mut boss, &mut visitor] {
         let changed = event(client, MessageType::MINI_USER_ICON_CHANGED).await;
@@ -414,7 +421,7 @@ async fn a_transfer_connection_attaches_with_the_session_key() {
         session_key,
         ..
     } = boss.info.clone();
-    let transfer = Connection::attach(addr, user_id, session_key, &table)
+    let transfer = Connection::attach(addr, user_id, &session_key, &table)
         .await
         .unwrap();
     assert_eq!(
@@ -422,14 +429,15 @@ async fn a_transfer_connection_attaches_with_the_session_key() {
         1,
         "a transfer is not in the user list"
     );
+    let wrong = AccountKey::from_bytes([0; AccountKey::LEN]);
+    assert!(Connection::attach(addr, user_id, &wrong, &table)
+        .await
+        .is_err());
     assert!(
-        Connection::attach(addr, user_id, [0; AccountKey::LEN], &table)
+        Connection::attach(addr, UserId(user_id.0 + 100), &session_key, &table)
             .await
             .is_err()
     );
-    assert!(Connection::attach(addr, user_id + 100, session_key, &table)
-        .await
-        .is_err());
     drop(boss);
     drop(transfer);
 }
@@ -574,7 +582,7 @@ async fn a_login_keeps_an_account_change_made_during_the_handshake() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_password_change_during_the_handshake_refuses_the_login() {
     let (guest, _, changed, kept) =
-        change_during_login(|guest| guest.key = AccountKey::from_password(b"new").0).await;
+        change_during_login(|guest| guest.key = Some(AccountKey::from_password(b"new"))).await;
     assert!(guest.is_err());
     assert_eq!(kept, changed);
 }
@@ -637,7 +645,7 @@ async fn the_session_key_keeps_half_of_the_account_key() {
     let second = admin(addr).await.info.session_key;
     let half = AccountKey::LEN / 2;
     let account = AccountKey::from_password(ADMIN_PASSWORD);
-    assert_eq!(first[..half], account.0[..half]);
-    assert_eq!(second[..half], account.0[..half]);
-    assert_ne!(first[half..], second[half..]);
+    assert_eq!(first.as_bytes()[..half], account.as_bytes()[..half]);
+    assert_eq!(second.as_bytes()[..half], account.as_bytes()[..half]);
+    assert_ne!(first.as_bytes()[half..], second.as_bytes()[half..]);
 }

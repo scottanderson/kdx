@@ -366,7 +366,7 @@ impl SessionCipher {
     /// Creates the cipher for a `%KDX` session authenticated with `key`.
     pub fn new(key: &AccountKey) -> Self {
         Self {
-            twofish: Twofish::new(&key.0.into()),
+            twofish: Twofish::new(key.as_bytes().into()),
             scramble: Scramble::Kdx,
         }
     }
