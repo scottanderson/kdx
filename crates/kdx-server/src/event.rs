@@ -2,6 +2,8 @@
 
 use std::net::SocketAddr;
 
+use kdx_proto::msg::admin::HistoryRecord;
+
 /// Something that happened, sent to each [`SharedState::subscribe`](crate::SharedState::subscribe) receiver.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -40,5 +42,23 @@ pub enum ServerEvent {
     Disconnected {
         /// User ID.
         user_id: u32,
+    },
+    /// The server added a record to its history.
+    Recorded {
+        /// The record, as 183 Server History Added carries it.
+        record: HistoryRecord,
+    },
+    /// A user sent 174 Shutdown Server; the server closes every connection 5 seconds later.
+    ShuttingDown {
+        /// The user who sent it.
+        user_id: u32,
+        /// Its mode, the bits of [`ShutdownServer::EXIT`],
+        /// [`ShutdownServer::RESTART_COMPUTER`], and
+        /// [`ShutdownServer::SHUT_DOWN_COMPUTER`].
+        ///
+        /// [`ShutdownServer::EXIT`]: kdx_proto::msg::admin::ShutdownServer::EXIT
+        /// [`ShutdownServer::RESTART_COMPUTER`]: kdx_proto::msg::admin::ShutdownServer::RESTART_COMPUTER
+        /// [`ShutdownServer::SHUT_DOWN_COMPUTER`]: kdx_proto::msg::admin::ShutdownServer::SHUT_DOWN_COMPUTER
+        mode: u8,
     },
 }

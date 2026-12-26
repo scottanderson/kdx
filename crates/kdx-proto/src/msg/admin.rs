@@ -528,8 +528,10 @@ pub struct HistoryRecord {
     pub user_id: u32,
     /// Bytes 0x10 to 0x41; meaning unknown.
     pub ignored_10: [u8; 0x32],
-    /// Bytes 0x44 and 0x45; meaning unknown.
-    pub ignored_44: [u8; 2],
+    /// Byte 0x44; meaning unknown.
+    pub ignored_44: u8,
+    /// The user's class index.
+    pub class_index: u8,
     /// Bytes 0x4a and 0x4b; meaning unknown.
     pub ignored_4a: [u8; 2],
     /// The user's address as `ip:port`.
@@ -565,7 +567,8 @@ impl HistoryRecord {
         let user_id = r.u32()?;
         let ignored_10 = r.array()?;
         let path_len = r.at(0x42).u16()?;
-        let ignored_44 = r.array()?;
+        let ignored_44 = r.u8()?;
+        let class_index = r.u8()?;
         let [address, nick, login, detail] = r.at(0x46).array::<4>()?.map(usize::from);
         let ignored_4a = r.array()?;
         r.at(Self::HEADER_LEN);
@@ -575,6 +578,7 @@ impl HistoryRecord {
             user_id,
             ignored_10,
             ignored_44,
+            class_index,
             ignored_4a,
             address: r.vec(address)?,
             nick: r.vec(nick)?,
@@ -600,7 +604,8 @@ impl HistoryRecord {
             .u32(self.user_id)
             .bytes(&self.ignored_10)
             .u16(len_u16(&path, "path")?)
-            .bytes(&self.ignored_44)
+            .u8(self.ignored_44)
+            .u8(self.class_index)
             .u8(len_u8(&self.address, what)?)
             .u8(len_u8(&self.nick, what)?)
             .u8(len_u8(&self.login, what)?)

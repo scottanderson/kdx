@@ -36,29 +36,29 @@ pub struct UserInfo {
     pub ignored_04: [u8; 4],
     /// Login time in milliseconds.
     pub login_time: u64,
-    /// A time in milliseconds.
+    /// A time in milliseconds; probably the user's last activity.
     pub time_10: u64,
-    /// A time in milliseconds.
+    /// The server's time when it answered, in milliseconds.
     pub time_18: u64,
     /// Bytes 0x20 to 0x3a; meaning unknown.
     pub ignored_20: [u8; 0x1b],
-    /// Byte 0x3c; meaning unknown.
-    pub ignored_3c: u8,
-    /// Byte 0x3e; meaning unknown.
-    pub ignored_3e: u8,
+    /// The number of the user's file transfers, whose records follow the strings and padding.
+    pub transfer_count: u8,
     /// Bytes 0x42 and 0x43; meaning unknown.
     pub ignored_42: [u8; 2],
     /// Address as `ip:port`.
     pub address: Vec<u8>,
     /// Nick.
     pub nick: Vec<u8>,
-    /// Probably the account or class name.
-    pub name_3f: Vec<u8>,
+    /// The info text of the user's 100 Set Identity.
+    pub info: Vec<u8>,
+    /// The name of the user's account.
+    pub account_name: Vec<u8>,
     /// Login.
     pub login: Vec<u8>,
-    /// Probably the account or class name.
-    pub name_41: Vec<u8>,
-    /// Bytes after the strings, uninitialized padding to 4 on the wire; empty in a new message.
+    /// The name of the account's class.
+    pub class_name: Vec<u8>,
+    /// Bytes after the strings: the padding to 4, then any transfer records; empty in a new message.
     pub padding: Vec<u8>,
 }
 
@@ -77,12 +77,12 @@ impl UserInfo {
         let time_18 = r.at(0x18).u64()?;
         let ignored_20 = r.at(0x20).array()?;
         let address_len = r.at(0x3b).u8()?;
-        let ignored_3c = r.u8()?;
+        let transfer_count = r.u8()?;
         let nick_len = r.u8()?;
-        let ignored_3e = r.u8()?;
-        let name_3f_len = r.u8()?;
+        let info_len = r.u8()?;
+        let account_name_len = r.u8()?;
         let login_len = r.u8()?;
-        let name_41_len = r.u8()?;
+        let class_name_len = r.u8()?;
         let ignored_42 = r.at(0x42).array()?;
         r.at(Self::HEADER_LEN);
         let mut string = |len: u8| r.vec(usize::from(len));
@@ -93,14 +93,14 @@ impl UserInfo {
             time_10,
             time_18,
             ignored_20,
-            ignored_3c,
-            ignored_3e,
+            transfer_count,
             ignored_42,
             address: string(address_len)?,
             nick: string(nick_len)?,
-            name_3f: string(name_3f_len)?,
+            info: string(info_len)?,
+            account_name: string(account_name_len)?,
             login: string(login_len)?,
-            name_41: string(name_41_len)?,
+            class_name: string(class_name_len)?,
             padding: r.rest().to_vec(),
         })
     }
@@ -120,21 +120,22 @@ impl UserInfo {
             .bytes(&self.ignored_20)
             .at(0x3b)
             .u8(len_u8(&self.address, "address")?)
-            .u8(self.ignored_3c)
+            .u8(self.transfer_count)
             .u8(len_u8(&self.nick, "nick")?)
-            .u8(self.ignored_3e)
-            .u8(len_u8(&self.name_3f, "name")?)
+            .u8(len_u8(&self.info, "info")?)
+            .u8(len_u8(&self.account_name, "account name")?)
             .u8(len_u8(&self.login, "login")?)
-            .u8(len_u8(&self.name_41, "name")?)
+            .u8(len_u8(&self.class_name, "class name")?)
             .at(0x42)
             .bytes(&self.ignored_42)
             .at(Self::HEADER_LEN);
         for s in [
             &self.address,
             &self.nick,
-            &self.name_3f,
+            &self.info,
+            &self.account_name,
             &self.login,
-            &self.name_41,
+            &self.class_name,
             &self.padding,
         ] {
             w.bytes(s);

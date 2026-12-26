@@ -43,6 +43,7 @@ pub(super) fn broadcast(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     };
     ctx.state
         .send_all(MessageType::RCV_BROADCAST_MESSAGE, &notice.encode(), None);
+    ctx.record(MessageType::SEND_BROADCAST_MESSAGE, &[]);
     Ok(Reply::None)
 }
 
@@ -58,11 +59,7 @@ mod tests {
         let state = server.state();
         let peer = state.user(admin.user_id).unwrap().address;
         let (user_id, mut rx, _closing) = state.connect(peer);
-        let ctx = Ctx {
-            state,
-            user_id: admin.user_id,
-            peer,
-        };
+        let ctx = Ctx::new(state, admin.user_id, peer);
         let message = PrivateMessage {
             user_id,
             text: b"hi".to_vec(),

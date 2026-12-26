@@ -114,7 +114,7 @@ pub(super) fn create_private(ctx: &Ctx<'_>) -> Handled {
         chat_id,
         key,
         members: vec![ctx.user_id],
-        name,
+        name: name.clone(),
         ..ChatWindowInfo::default()
     };
     inner.reply(
@@ -122,6 +122,8 @@ pub(super) fn create_private(ctx: &Ctx<'_>) -> Handled {
         MessageType::CREATE_PRIVATE_CHAT_REPLY,
         info.encode()?,
     );
+    drop(inner);
+    ctx.record(MessageType::CREATE_PRIVATE_CHAT, &name);
     Ok(Reply::Queued)
 }
 
@@ -147,6 +149,7 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     ctx.state
         .send_each(&room.members, MessageType::CHAT_DELETED, &notice.encode());
     save(ctx).await?;
+    ctx.record(MessageType::DELETE_CHAT, &room.record.name);
     Ok(Reply::Success(MessageType::DELETE_CHAT.0))
 }
 
@@ -177,6 +180,7 @@ pub(super) fn join(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     for other in others {
         inner.notify(other, MessageType::CHAT_USER_JOINED, notice.clone());
     }
+    let name = room.record.name.clone();
     let info = ChatWindowInfo {
         time: room.time,
         chat_id: room.record.chat_id,
@@ -191,6 +195,8 @@ pub(super) fn join(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         ..ChatWindowInfo::default()
     };
     inner.reply(ctx.user_id, MessageType::CHAT_WINDOW_INFO, info.encode()?);
+    drop(inner);
+    ctx.record(MessageType::JOIN_CHAT, &name);
     Ok(Reply::Queued)
 }
 
@@ -199,7 +205,7 @@ pub(super) fn leave(ctx: &Ctx<'_>, payload: &[u8]) -> Reply {
     let Ok(ChatId(chat_id)) = ChatId::decode(payload) else {
         return Reply::None;
     };
-    let others = {
+    let (name, others) = {
         let mut inner = ctx.state.lock();
         let Some(room) = inner.room_mut(chat_id) else {
             return Reply::None;
@@ -208,11 +214,11 @@ pub(super) fn leave(ctx: &Ctx<'_>, payload: &[u8]) -> Reply {
             return Reply::None;
         };
         room.members.remove(at);
-        let others = room.members.clone();
+        let (name, others) = (room.record.name.clone(), room.members.clone());
         if others.is_empty() && room.is_private() {
             inner.rooms.retain(|r| r.record.chat_id != chat_id);
         }
-        others
+        (name, others)
     };
     let notice = ChatUserChange {
         chat_id,
@@ -222,6 +228,7 @@ pub(super) fn leave(ctx: &Ctx<'_>, payload: &[u8]) -> Reply {
     };
     ctx.state
         .send_each(&others, MessageType::CHAT_USER_DEPARTED, &notice.encode());
+    ctx.record(MessageType::LEAVE_CHAT, &name);
     Reply::None
 }
 
@@ -262,7 +269,7 @@ pub(super) fn set_topic(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         return Ok(Reply::None);
     };
     let now = time::now();
-    let (members, notice) = {
+    let (members, name, notice) = {
         let mut inner = ctx.state.lock();
         let Some(room) = inner.room_mut(request.chat_id) else {
             return Ok(Reply::None);
@@ -284,10 +291,11 @@ pub(super) fn set_topic(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             nick: room.topic_setter.clone(),
             ..ChatTopicChanged::default()
         };
-        (room.members.clone(), notice)
+        (room.members.clone(), room.record.name.clone(), notice)
     };
     ctx.state
         .send_each(&members, MessageType::CHAT_TOPIC_CHANGED, &notice.encode()?);
+    ctx.record(MessageType::SET_CHAT_TOPIC, &name);
     Ok(Reply::None)
 }
 
@@ -311,6 +319,7 @@ pub(super) fn invite(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             .collect();
         (room.clone(), invitees)
     };
+    ctx.record(MessageType::CHAT_INVITE, &room.record.name);
     let invitation = ChatInvitation {
         chat_id: room.record.chat_id,
         key: room.record.key,
@@ -353,6 +362,7 @@ pub(super) fn list(ctx: &Ctx<'_>) -> Handled {
             ..ChatListEntry::default()
         })
         .collect();
+    ctx.record(MessageType::GET_CHAT_LIST, &[]);
     Ok(Reply::Message(
         MessageType::CHAT_LIST,
         ChatListEntry::encode_list(&entries)?,
@@ -389,6 +399,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     if has_space(&record.irc_server) || has_space(&record.irc_channel) {
         return Err(Refusal(code::INVALID_VALUE));
     }
+    let name = record.name.clone();
     {
         let mut inner = ctx.state.lock();
         record.chat_id = new_chat_id(&inner.rooms);
@@ -398,6 +409,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         });
     }
     save(ctx).await?;
+    ctx.record(MessageType::CREATE_CHAT, &name);
     Ok(Reply::Success(MessageType::CREATE_CHAT.0))
 }
 
@@ -410,6 +422,7 @@ pub(super) fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         .room(chat_id)
         .map(|r| r.record.clone())
         .ok_or(Refusal(code::NOT_FOUND))?;
+    ctx.record(MessageType::GET_CHAT, &record.name);
     Ok(Reply::Message(MessageType::CHAT_INFO, record.encode()?))
 }
 
@@ -423,6 +436,7 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             irc.clear();
         }
     }
+    let name = record.name.clone();
     {
         let mut inner = ctx.state.lock();
         let room = inner
@@ -434,6 +448,7 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         room.record = record;
     }
     save(ctx).await?;
+    ctx.record(MessageType::SET_CHAT, &name);
     Ok(Reply::Success(MessageType::SET_CHAT.0))
 }
 
@@ -490,11 +505,7 @@ mod tests {
             chat_id: PUBLIC_CHAT,
             ..JoinChat::default()
         };
-        let as_user = |user_id| Ctx {
-            state,
-            user_id,
-            peer: address,
-        };
+        let as_user = |user_id| Ctx::new(state, user_id, address);
         let (reader, mut rx) = log_in();
         std::thread::scope(|s| {
             let leaving = s.spawn(|| {

@@ -135,6 +135,7 @@ async fn the_login_sequence_comes_in_order() {
     providers.accounts.set_class(class).await.unwrap();
     let config = ServerConfig {
         greeting: b"hi".to_vec(),
+        greeting_enabled: true,
         icon: vec![1, 2, 3, 4],
         ..ServerConfig::default()
     };
@@ -339,6 +340,7 @@ async fn message_112_sends_the_greeting_or_why_there_is_none() {
         .state()
         .set_config(ServerConfig {
             greeting: b"hi".to_vec(),
+            greeting_enabled: true,
             ..ServerConfig::default()
         })
         .unwrap();
@@ -369,7 +371,7 @@ async fn settings_that_105_cannot_carry_are_refused() {
     let longest = ServerConfig {
         name: vec![b'n'; 0x3f],
         description: vec![b'd'; 0xff],
-        address: vec![b'a'; 0xff],
+        address: vec![b'a'; 0x7f],
         ..ServerConfig::default()
     };
     server.state().set_config(longest.clone()).unwrap();

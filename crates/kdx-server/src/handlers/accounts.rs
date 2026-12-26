@@ -172,6 +172,7 @@ pub(super) async fn get_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         .class(index)
         .await?
         .ok_or(Refusal(code::NOT_FOUND))?;
+    ctx.record(MessageType::GET_ACCOUNT_CLASS, &class.name);
     Ok(Reply::Message(
         MessageType::ACCOUNT_CLASS_INFO,
         class.encode_info()?,
@@ -205,7 +206,9 @@ pub(super) async fn set_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         editor: editor(&user),
         ..AccountClass::default()
     };
+    let name = class.name.clone();
     accounts.set_class(class).await?;
+    ctx.record(MessageType::SET_ACCOUNT_CLASS, &name);
     for member in ctx.state.users() {
         if member.class_index == index {
             refresh(ctx, member.user_id).await;
@@ -232,6 +235,7 @@ pub(super) async fn class_list(ctx: &Ctx<'_>) -> Handled {
             ..AccountClass::default()
         })
         .collect();
+    ctx.record(MessageType::GET_ACCOUNT_CLASS_LIST, &[]);
     Ok(Reply::Message(
         MessageType::ACCOUNT_CLASS_LIST,
         AccountClass::encode_list(&classes)?,
@@ -276,7 +280,9 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         modified: now,
         ..stored(sent, &user)
     };
+    let login = account.login.clone();
     accounts.create(account).await?;
+    ctx.record(MessageType::CREATE_ACCOUNT, &login);
     Ok(Reply::Success(MessageType::CREATE_ACCOUNT.0))
 }
 
@@ -295,6 +301,7 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     }
     check_protected(&user, &target)?;
     accounts.delete(&login).await?;
+    ctx.record(MessageType::DELETE_ACCOUNT, &login);
     ctx.notify(MessageType::ACCOUNT_DELETED, AccountLogin(login).encode());
     Ok(Reply::None)
 }
@@ -313,6 +320,7 @@ pub(super) async fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     account.key = [0; AccountKey::LEN];
     account.key[0] = u8::from(has_password);
     account.padding.clear();
+    ctx.record(MessageType::GET_ACCOUNT, &login);
     Ok(Reply::Message(MessageType::ACCOUNT_INFO, account.encode()?))
 }
 
@@ -357,6 +365,7 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         ..stored(sent, &user)
     };
     accounts.update(&current, account).await?;
+    ctx.record(MessageType::SET_ACCOUNT, &current);
     for member in ctx.state.users() {
         if member.logged_in && member.login == current {
             ctx.state
@@ -403,6 +412,7 @@ pub(super) async fn list(ctx: &Ctx<'_>) -> Handled {
             }
         })
         .collect();
+    ctx.record(MessageType::GET_ACCOUNT_LIST, &[]);
     Ok(Reply::Message(
         MessageType::ACCOUNT_LIST,
         AccountListEntry::encode_list(&entries)?,
@@ -420,6 +430,7 @@ pub(super) async fn change_own_password(ctx: &Ctx<'_>, payload: &[u8]) -> Handle
         .ok_or(Refusal(code::NOT_FOUND))?;
     account.key = key.0;
     accounts.update(&user.login, account).await?;
+    ctx.record(MessageType::CHANGE_OWN_PASSWORD, &[]);
     Ok(Reply::Message(
         MessageType::CHANGE_OWN_PASSWORD_DONE,
         Vec::new(),
@@ -438,11 +449,7 @@ mod tests {
         let client = TestClient::login(&server, b"admin").await;
         let state = server.state();
         let user = state.user(client.user_id).unwrap();
-        let ctx = Ctx {
-            state,
-            user_id: user.user_id,
-            peer: user.address,
-        };
+        let ctx = Ctx::new(state, user.user_id, user.address);
         let changing = state.changing_accounts.lock().await;
         let login = AccountLogin(b"guest".to_vec()).encode();
         let mut deleting = Box::pin(dispatch(&ctx, MessageType::DELETE_ACCOUNT, &login));

@@ -8,8 +8,12 @@ the
 [accounts and classes](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/accounts.md),
 the
 [chats](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/chat.md),
-private messages, broadcasts, and
+private messages, broadcasts,
 [news](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/news.md),
+the
+[connection monitor](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/monitoring.md),
+and the
+[administration messages](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/administration.md),
 and it attaches transfer connections. The other areas are not done yet.
 
 The server leaves storage and some choices to providers, which an application
@@ -22,13 +26,17 @@ can replace one at a time:
 - `NewsProvider` keeps the newsgroups and their messages, and takes the
   messages that the archive removes. `InMemoryNewsProvider` keeps them in
   memory.
+- `SettingsProvider` keeps the settings when an administrator changes them or a
+  user is banned, and gives them back to `Server::new`, which puts them over the
+  `ServerConfig` it got. `InMemorySettingsProvider` keeps them in memory.
 - `ServerPolicy` sets the version and the default texts. `KdxPolicy` uses the
   original's values.
 
 The storage traits are async: each `impl` of one takes the
-`#[kdx_server::async_trait]` attribute. `Server::new` reads the chats
-and newsgroups, and returns an error if a provider can't read them, so a server
-never starts with nothing and then saves that over the stored records.
+`#[kdx_server::async_trait]` attribute. `Server::new` reads the
+settings, chats, and newsgroups, and returns an error if a provider can't read
+them, so a server never starts with nothing and then saves that over the stored
+records.
 
 `Providers::kdx` puts these together, in memory, with the accounts, classes,
 chats, and newsgroups of a new KDX Server.

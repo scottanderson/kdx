@@ -141,7 +141,7 @@ fn user_info() {
     assert_eq!(info.address, b"127.0.0.1:50984");
     assert_eq!(info.nick, b"probe");
     assert_eq!(info.login, b"admin");
-    assert_eq!(info.name_3f, b"Administrator");
+    assert_eq!(info.account_name, b"Administrator");
     assert_eq!(info.encode().unwrap(), wire);
 }
 

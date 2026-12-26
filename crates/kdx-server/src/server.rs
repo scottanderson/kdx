@@ -43,8 +43,11 @@ pub struct Server {
 impl Server {
     /// A server with `config` and `providers` that proves itself with `table`.
     ///
-    /// It refuses the settings that [`SharedState::set_config`] refuses, and it
-    /// fails if a provider can't read the records the server starts with.
+    /// `config` holds the settings of a server that has kept none yet; the ones
+    /// that [`SettingsProvider::load`](crate::settings::SettingsProvider::load)
+    /// returns go over it. It refuses the settings that
+    /// [`SharedState::set_config`] refuses, and it fails if a provider can't
+    /// read the records the server starts with.
     pub fn new(
         config: ServerConfig,
         providers: Providers,
@@ -67,6 +70,8 @@ impl Server {
     }
 
     /// Serves the connections of `listener` until [`SharedState::shutdown`].
+    ///
+    /// It stops taking connections at [`SharedState::stop_listening`].
     pub async fn run_on(&self, listener: TcpListener) -> std::io::Result<()> {
         tracing::info!("listening on {}", listener.local_addr()?);
         self.accept_from(|| async {
@@ -75,16 +80,18 @@ impl Server {
             Ok((stream, peer))
         })
         .await;
+        drop(listener);
+        let _ = self.state.shutdown_signal().wait_for(|&down| down).await;
         Ok(())
     }
 
-    /// Serves the connections that `accept` gives until [`SharedState::shutdown`].
+    /// Serves the connections that `accept` gives until [`SharedState::stop_listening`].
     async fn accept_from<S, F>(&self, mut accept: impl FnMut() -> F)
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
         F: Future<Output = std::io::Result<(S, SocketAddr)>>,
     {
-        let mut shutdown = self.state.shutdown_signal();
+        let mut closing = self.state.closing_signal();
         let accepting = async {
             loop {
                 match accept().await {
@@ -101,7 +108,7 @@ impl Server {
         };
         tokio::select! {
             () = accepting => {}
-            _ = shutdown.wait_for(|&down| down) => {}
+            _ = closing.wait_for(|&closing| closing) => {}
         }
     }
 
@@ -127,7 +134,7 @@ mod tests {
     use super::*;
 
     #[tokio::test(start_paused = true)]
-    async fn a_failing_accept_waits_and_still_sees_the_shutdown() {
+    async fn a_failing_accept_waits_and_still_sees_the_close() {
         let table = ChallengeTable::default();
         let server = Server::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
         let tries = Cell::new(0);
@@ -138,7 +145,7 @@ mod tests {
         let running = timeout(ACCEPT_RETRY * 5 / 2, &mut accepting).await;
         assert!(running.is_err(), "an error does not end the server");
         assert_eq!(tries.get(), 3);
-        server.state().shutdown();
+        server.state().stop_listening();
         accepting.await;
         assert_eq!(tries.get(), 3);
     }

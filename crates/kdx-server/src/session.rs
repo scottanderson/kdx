@@ -52,15 +52,12 @@ where
         state: &state,
         user_id,
     };
-    let ctx = Ctx {
-        state: &state,
-        user_id,
-        peer,
-    };
+    let ctx = Ctx::new(&state, user_id, peer);
     tokio::select! {
         () = connection(&ctx, stream, rx) => {}
         () = closing.wait() => tracing::info!("{peer}: user {user_id} did not read in time"),
     }
+    ctx.flush_records();
 }
 
 /// Logs a connection in and serves it until it closes.
@@ -146,6 +143,7 @@ where
         Ok(accepted) => accepted,
         Err(err) => {
             tracing::info!("{peer}: {err}");
+            state.mark_login_failed(ctx.user_id);
             state.emit(ServerEvent::LoginFailed {
                 login: name,
                 address: peer,
@@ -327,12 +325,16 @@ where
                     }
                 }
                 let (kind, payload) = match reply {
-                    None | Some(Ok(Reply::None | Reply::Queued)) => continue,
+                    None | Some(Ok(Reply::None | Reply::Queued)) => {
+                        ctx.flush_records();
+                        continue;
+                    }
                     Some(Ok(Reply::Message(kind, payload))) => (kind, payload),
                     Some(Ok(Reply::Success(value))) => (MessageType::STATUS, handlers::success(value)),
                     Some(Err(refusal)) => (MessageType::STATUS, handlers::error(refusal.0, request.kind())),
                 };
                 send(&mut framed, request.reply(kind), payload.into()).await?;
+                ctx.flush_records();
             }
             out = rx.recv() => match out {
                 Some(Outgoing::Message(kind, payload)) => send(&mut framed, txids.next(kind), payload).await?,
