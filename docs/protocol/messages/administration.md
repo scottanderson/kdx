@@ -152,7 +152,7 @@ Struct `UserInfo` (dynamic):<a id="sUserInfo"></a>
 | 0x18 | 8 | `u64` | `now` | The server's current time. |
 | 0x20 | 27 | `u8[27]` | `ignored_20` | 0 as sent. |
 | 0x3b | 1 | `u8` | `address_len` |  |
-| 0x3c | 1 | `u8` | `transfer_count` |  |
+| 0x3c | 1 | `u8` | `transfers_count` |  |
 | 0x3d | 1 | `u8` | `nick_len` |  |
 | 0x3e | 1 | `u8` | `info_len` |  |
 | 0x3f | 1 | `u8` | `account_name_len` |  |
@@ -169,7 +169,7 @@ Struct `UserInfo` (dynamic):<a id="sUserInfo"></a>
 |  | `ignored_42_len` | `str` | `ignored_42` |  |
 |  | `ignored_43_len` | `str` | `ignored_43` |  |
 |  | pad4 | `u8[]` | `padding` | Zeros. |
-|  | rest | [`UserTransfer`](#sUserTransfer)`[]` | `transfers` | `transfer_count` records. Rust `padding` holds them. |
+|  | rest | [`UserTransfer`](#sUserTransfer)`[]` | `transfers` | `transfers_count` records. |
 
 The strings follow in the order of their lengths. <!-- [S `FUN_0804c8a8`] -->
 The server takes the string at 0x3e from the same field as the user record's
@@ -192,10 +192,13 @@ It shows 0x10 as a time and `(now − last_active) / 1000` as the idle time, or
 `-` if `last_active` is 0.
 <!-- [S client `FUN_08052fd4`] -->
 
-A record for each file transfer of the user follows the padding: each one whose
+A record for each transfer connection of the user follows the padding, in the
+order of [143 Connection Monitor Info](monitoring.md#m143), except one that
+serves [900 Open View Display](view-display.md#m900). So a connection whose
 request is [412 Download File](files.md#m412) or
-[415 Upload File](files.md#m415), or has ended. `transfer_count` gives their
-number. The server then writes a history record of kind
+[415 Upload File](files.md#m415) has a record, and so does one with no
+request, whether its transfer ended or it never ran one. `transfers_count` gives
+their number. The server then writes a history record of kind
 [152 Get User Info](#m152) with the target's nick as its detail.
 <!-- [S `FUN_0804c8a8`] -->
 
@@ -203,24 +206,29 @@ Struct `UserTransfer` (dynamic):<a id="sUserTransfer"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u64` | `bytes_done` | Less the bytes still in the send queue. |
-| 0x08 | 8 | `u64` | `bytes_total` |  |
+| 0x00 | 8 | `u64` | `bytes_done` | As in [`MonitoredConnection`](monitoring.md#sMonitoredConnection). |
+| 0x08 | 8 | `u64` | `bytes_total` | As in [`MonitoredConnection`](monitoring.md#sMonitoredConnection). |
 | 0x10 | 4 | `u8[4]` | `ignored_10` | 0 as sent. |
 | 0x14 | 4 | `u32` | `rate` | Bytes per second, as in [`MonitoredConnection`](monitoring.md#sMonitoredConnection). |
-| 0x18 | 4 | `u32` | `seconds_left` | The client shows none for 0xffffffff. |
+| 0x18 | 4 | `u32` | `seconds_left` | As in [`MonitoredConnection`](monitoring.md#sMonitoredConnection). The client shows none for 0xffffffff. |
 | 0x1c | 8 | `u8[8]` | `ignored_1c` | 0 as sent. |
 | 0x24 | 2 | `u16` | `path_len` |  |
 | 0x26 | 1 | `u8` | `ignored_26` | 0 as sent. |
-| 0x27 | 1 | `u8` | `kind` | 1: upload. 4: ended with data still queued. 0: other. |
-| 0x28 | `path_len` | [`FilePath`](../encodings.md#sFilePath) | `path` | The transferred file. |
+| 0x27 | 1 | `u8` | `flags` | Bit 0: upload. Bit 2: ended with data still queued. |
+| 0x28 | `path_len` | [`FilePath`](../encodings.md#sFilePath) | `path` | The transferred file. The root when no transfer runs. |
 |  | pad4 | `u8[]` | `padding` | Uninitialized. |
 
 The server zeroes the first 0x28 bytes of each transfer record but not its
 padding. <!-- [S `FUN_0804c8a8`] --> For a transfer with an empty path, Client
-1.620 shows one of two texts, by bit 2 of `kind`.
-<!-- [S client `FUN_08052fd4`] --> No capture has a transfer record in
-[153 User Info](#m153). `kdx_proto::msg::UserInfo` keeps the transfer records
-in its `padding`, and re-encodes the two replies on record byte for byte.
+1.620 shows one of two texts, by bit 2 of `flags`, and bit 0 picks the icon of
+each row. <!-- [S client `FUN_08052fd4`, `FUN_08050724`] --> The server never
+sets both bits. <!-- [S `FUN_0804c8a8`] --> The counts and the path are those of
+the connection's record in [143 Connection Monitor Info](monitoring.md#m143). So
+the counts stay after a transfer ends, and the path is then the root. <!-- [S `FUN_0804c8a8`, `FUN_0804b9b0`] -->
+
+No capture has a transfer record in [153 User Info](#m153).
+`kdx_proto::msg::UserInfo` decodes the records into `transfers`, keeps the
+padding of each one, and re-encodes the two replies on record byte for byte.
 
 ## <a id="m154"></a>154 Send Broadcast Message
 Initiator: Client. Privilege: Broadcast (33).

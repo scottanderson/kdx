@@ -39,6 +39,26 @@ is left. This holds for a client that the server disconnects, and for a
 shutdown. A transfer ends at once with its user, as in the original.
 <!-- [S `FUN_0804a930`] -->
 
+### Transfer progress
+
+Server 1.620 counts a download's bytes as moved when it adds them to the
+connection's send queue. While data waits there, the records of
+[143 Connection Monitor Info](protocol/messages/monitoring.md#m143) and
+[153 User Info](protocol/messages/administration.md#m153) take it off
+`bytes_done`, and after the request ends they show it as `request_type` 0x90
+and `flags` 4.
+<!-- [S `FUN_0804b9b0`, `FUN_0804c8a8`] -->
+kdx-server has no send queue of its own for file data: it counts each chunk
+when the socket takes it. So its records never take bytes off `bytes_done`,
+and never show 0x90 or `flags` 4.
+
+Server 1.620 copies the path of
+[412 Download File](protocol/messages/files.md#m412) into these records as the
+client sent it.
+<!-- [S `FUN_08050984`] -->
+kdx-server encodes the path again, so the `ignored` field before each name is
+always 0.
+
 ### News archive
 
 When a newsgroup grows past its archive size, Server 1.620 writes the oldest

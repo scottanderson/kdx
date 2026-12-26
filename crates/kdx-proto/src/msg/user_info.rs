@@ -1,7 +1,7 @@
 //! 152 Get User Info and its reply, 153 User Info.
 
-use super::{DecodeError, EncodeError};
-use crate::wire::{len_u8, Reader, Writer};
+use super::{DecodeError, EncodeError, FilePath};
+use crate::wire::{len_u16, len_u8, Reader, Writer};
 
 /// 152 Get User Info.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -42,8 +42,6 @@ pub struct UserInfo {
     pub now: u64,
     /// Bytes 0x20 to 0x3a; 0 from the server, and the client never reads them.
     pub ignored_20: [u8; 0x1b],
-    /// The number of the user's file transfers, whose records follow the strings and padding.
-    pub transfer_count: u8,
     /// Address as `ip:port`.
     pub address: Vec<u8>,
     /// Nick.
@@ -60,8 +58,10 @@ pub struct UserInfo {
     pub ignored_42: Vec<u8>,
     /// The string that the length at 0x43 counts; no server writes one.
     pub ignored_43: Vec<u8>,
-    /// Bytes after the strings: the padding to 4, then any transfer records; empty in a new message.
+    /// The padding to 4 after the strings, as received; empty in a new message.
     pub padding: Vec<u8>,
+    /// The user's file transfers, which follow the padding.
+    pub transfers: Vec<UserTransfer>,
 }
 
 impl UserInfo {
@@ -89,7 +89,6 @@ impl UserInfo {
             last_active,
             now,
             ignored_20,
-            transfer_count,
             address: r.vec(usize::from(address_len))?,
             nick: r.vec(nick)?,
             info: r.vec(info)?,
@@ -98,12 +97,15 @@ impl UserInfo {
             class_name: r.vec(class_name)?,
             ignored_42: r.vec(ignored_42)?,
             ignored_43: r.vec(ignored_43)?,
-            padding: r.rest().to_vec(),
+            padding: r.padding(),
+            transfers: r.counted_by(usize::from(transfer_count), UserTransfer::read)?,
         })
     }
 
-    /// Encodes the payload, padded to 4 with zeros past the stored padding.
+    /// Encodes the payload, padding the strings and each transfer to 4 with zeros past the stored padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
+        let transfer_count =
+            u8::try_from(self.transfers.len()).map_err(|_| EncodeError::TooLong("transfers"))?;
         let mut w = Writer::new();
         w.u32(self.user_id)
             .bytes(&self.ignored_04)
@@ -112,7 +114,7 @@ impl UserInfo {
             .u64(self.now)
             .bytes(&self.ignored_20)
             .u8(len_u8(&self.address, "address")?)
-            .u8(self.transfer_count);
+            .u8(transfer_count);
         let strings = [
             ("nick", &self.nick),
             ("info", &self.info),
@@ -129,7 +131,85 @@ impl UserInfo {
         for (_, s) in strings {
             w.bytes(s);
         }
-        Ok(w.bytes(&self.padding).pad4().finish())
+        w.bytes(&self.padding).pad4();
+        w.uncounted(&self.transfers, UserTransfer::write)?;
+        Ok(w.finish())
+    }
+}
+
+/// A file transfer of the user in 153 User Info.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UserTransfer {
+    /// Bytes moved so far.
+    pub bytes_done: u64,
+    /// Bytes to move in all.
+    pub bytes_total: u64,
+    /// Bytes 0x10 to 0x13; 0 from the server.
+    pub ignored_10: [u8; 4],
+    /// Bytes per second since the start.
+    pub rate: u32,
+    /// Seconds until the transfer ends.
+    pub seconds_left: u32,
+    /// Bytes 0x1c to 0x23; 0 from the server.
+    pub ignored_1c: [u8; 8],
+    /// Byte 0x26; 0 from the server.
+    pub ignored_26: u8,
+    /// [`Self::UPLOAD`], [`Self::DRAINING`], or 0.
+    pub flags: u8,
+    /// The transferred file.
+    pub path: FilePath,
+    /// Bytes after the path up to the next multiple of 4, as received; empty in a new record.
+    pub padding: Vec<u8>,
+}
+
+impl UserTransfer {
+    /// Size of the fixed part before the path.
+    pub const HEADER_LEN: usize = 0x28;
+    /// In `flags`, bit 0: an upload.
+    pub const UPLOAD: u8 = 1;
+    /// In `flags`, bit 2: the request ended while data is still in the send queue.
+    pub const DRAINING: u8 = 4;
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        r.need(Self::HEADER_LEN)?;
+        let bytes_done = r.u64()?;
+        let bytes_total = r.u64()?;
+        let ignored_10 = r.array()?;
+        let rate = r.u32()?;
+        let seconds_left = r.u32()?;
+        let ignored_1c = r.array()?;
+        let path_len = r.at(0x24).u16()?;
+        let ignored_26 = r.u8()?;
+        let flags = r.u8()?;
+        Ok(Self {
+            bytes_done,
+            bytes_total,
+            ignored_10,
+            rate,
+            seconds_left,
+            ignored_1c,
+            ignored_26,
+            flags,
+            path: FilePath::decode(r.at(Self::HEADER_LEN).bytes(usize::from(path_len))?)?,
+            padding: r.padding(),
+        })
+    }
+
+    fn write(w: &mut Writer, record: &Self) -> Result<(), EncodeError> {
+        let path = record.path.encode()?;
+        w.u64(record.bytes_done)
+            .u64(record.bytes_total)
+            .bytes(&record.ignored_10)
+            .u32(record.rate)
+            .u32(record.seconds_left)
+            .bytes(&record.ignored_1c)
+            .u16(len_u16(&path, "path")?)
+            .u8(record.ignored_26)
+            .u8(record.flags)
+            .at(Self::HEADER_LEN)
+            .bytes(&path)
+            .bytes(&record.padding);
+        Ok(())
     }
 }
 

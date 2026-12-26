@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use kdx_client::{Client, Connection, Login, ServerError};
-use kdx_proto::msg::admin::{Account, HistoryList, HistoryRecord};
+use kdx_proto::msg::admin::{Account, HistoryList, HistoryRecord, MonitoredConnection};
 use kdx_proto::msg::status::Status;
 use kdx_proto::msg::transfer::{
     DownloadFile, DownloadInfo, FileStrings, NotifySpeedLimit, UploadFile, UploadReply,
 };
-use kdx_proto::msg::{FilePath, Privilege, Privileges, UserRecord};
+use kdx_proto::msg::{FilePath, Privilege, Privileges, UserRecord, UserTransfer};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, Story};
 use kdx_server::files::FileStore;
@@ -637,4 +637,251 @@ async fn requests_during_a_slow_download_get_answers_after_it() {
             .unwrap();
         assert_eq!((header.kind, header.txid), (MessageType::FILE_LIST, list));
     }
+}
+
+/// The 143 Connection Monitor Info record of the transfer connection of `user_id`, once `ready` holds for it.
+async fn monitored(
+    admin: &mut Client,
+    user_id: u32,
+    ready: impl Fn(&MonitoredConnection) -> bool,
+) -> MonitoredConnection {
+    let began = Instant::now();
+    loop {
+        let payload = admin
+            .request(MessageType::GET_CONNECTION_MONITOR_INFO, &[])
+            .await
+            .unwrap();
+        let list = MonitoredConnection::decode_list(&payload).unwrap();
+        let at = list
+            .iter()
+            .position(|c| c.user_id == user_id && c.transfer_id == 0)
+            .unwrap();
+        let transfers: Vec<_> = list[at + 1..]
+            .iter()
+            .take_while(|c| c.transfer_id != 0)
+            .collect();
+        assert!(transfers.len() <= 1, "{list:?}");
+        assert!(list
+            .iter()
+            .all(|c| c.transfer_id == 0 || c.user_id == user_id));
+        // The transfer connection joins its parent just after its handshake.
+        let record = transfers.first().map(|&r| r.clone());
+        if let Some(record) = record.filter(&ready) {
+            assert_eq!(record.user_id, user_id);
+            assert_eq!(record.last_active, 0);
+            assert_eq!(record.nick, list[at].nick);
+            assert_eq!(record.login, list[at].login);
+            assert_eq!(record.class_name, list[at].class_name);
+            assert_eq!(record.class_index, list[at].class_index);
+            assert_ne!(record.address, list[at].address);
+            assert!(record.address.starts_with(b"127.0.0.1:"));
+            return record;
+        }
+        assert!(began.elapsed() < Duration::from_secs(10), "{list:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// The transfer records of 153 User Info about `user_id`.
+async fn user_transfers(admin: &mut Client, user_id: u32) -> Vec<UserTransfer> {
+    let info = admin.user_info(user_id).await.unwrap();
+    assert_eq!(info.encode().unwrap().len() % 4, 0);
+    info.transfers
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_download_at_the_same_limit_gets_no_419() {
+    let dir = TempDir::new("transfer-limit-kept");
+    let addr = start(&dir.0, ServerConfig::default(), 1).await;
+    let len = 0x100;
+    std::fs::write(dir.base().join("small.bin"), data(len)).unwrap();
+    let mut admin = login(addr, "admin").await;
+    admin
+        .send_checked(MessageType::OPEN_CONNECTION_MONITOR, &[])
+        .await
+        .unwrap();
+    let mut member = login(addr, "member").await;
+    let id = member.info.user_id;
+    let mut conn = attach(addr, &member).await;
+    let request = DownloadFile {
+        path: path(&["small.bin"]),
+        ..DownloadFile::default()
+    }
+    .encode()
+    .unwrap();
+
+    for round in 0..2 {
+        conn.send(MessageType::DOWNLOAD_FILE, &request)
+            .await
+            .unwrap();
+        let (header, _) = conn.recv().await.unwrap();
+        assert_eq!(header.kind, MessageType::DOWNLOAD_FILE_REPLY);
+        conn.recv_data(&mut tokio::io::sink()).await.unwrap();
+        conn.recv_data(&mut tokio::io::sink()).await.unwrap();
+        let notice = timeout(Duration::from_millis(500), member.next_event()).await;
+        if round == 0 {
+            let (header, payload) = notice.unwrap().unwrap();
+            assert_eq!(header.kind, MessageType::NOTIFY_SPEED_LIMIT);
+            assert_eq!(payload, 0x400u32.to_be_bytes());
+        } else {
+            assert!(notice.is_err(), "the limit did not change, so no 419");
+        }
+        let ended = monitored(&mut admin, id, |r| r.request_type == MessageType(0)).await;
+        assert_eq!(ended.speed_limit, 0x400, "round {round}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_shows_in_143_and_153() {
+    let dir = TempDir::new("transfer-monitor-download");
+    let addr = start(&dir.0, ServerConfig::default(), 1).await;
+    let len = 0x1000 + 100;
+    std::fs::write(dir.base().join("slow.bin"), data(len)).unwrap();
+    let mut admin = login(addr, "admin").await;
+    admin
+        .send_checked(MessageType::OPEN_CONNECTION_MONITOR, &[])
+        .await
+        .unwrap();
+    let mut member = login(addr, "member").await;
+    let id = member.info.user_id;
+
+    let mut conn = attach(addr, &member).await;
+    let idle = monitored(&mut admin, id, |_| true).await;
+    assert_eq!(
+        (idle.request_type, idle.bytes_total, idle.path.0.len()),
+        (MessageType(0), 0, 0)
+    );
+    assert_eq!(user_transfers(&mut admin, id).await.len(), 1);
+
+    let request = DownloadFile {
+        path: path(&["slow.bin"]),
+        ..DownloadFile::default()
+    };
+    let txid = conn
+        .send(MessageType::DOWNLOAD_FILE, &request.encode().unwrap())
+        .await
+        .unwrap();
+    let (header, _) = conn.recv().await.unwrap();
+    assert_eq!(header.kind, MessageType::DOWNLOAD_FILE_REPLY);
+    let (header, _) = timeout(Duration::from_secs(5), member.next_event())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(header.kind, MessageType::NOTIFY_SPEED_LIMIT);
+
+    let running = monitored(&mut admin, id, |r| r.request_type != MessageType(0)).await;
+    assert_eq!(running.transfer_id, idle.transfer_id);
+    assert_eq!(running.login_time, idle.login_time);
+    assert_eq!(running.request_type, MessageType::DOWNLOAD_FILE);
+    assert_eq!(running.path, path(&["slow.bin"]));
+    assert_eq!(running.bytes_total, len as u64);
+    assert!(running.bytes_done < len as u64);
+    assert_eq!(running.speed_limit, 0x400);
+    let transfers = user_transfers(&mut admin, id).await;
+    assert_eq!(transfers.len(), 1);
+    assert_eq!(transfers[0].flags, 0);
+    assert_eq!(transfers[0].path, path(&["slow.bin"]));
+    assert_eq!(transfers[0].bytes_total, len as u64);
+
+    let data = timeout(
+        Duration::from_secs(20),
+        conn.recv_data(&mut tokio::io::sink()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(data.txid, txid);
+    conn.recv_data(&mut tokio::io::sink()).await.unwrap();
+
+    // The counts and the speed limit stay after the download ends.
+    let ended = monitored(&mut admin, id, |r| r.request_type == MessageType(0)).await;
+    assert_eq!(
+        (ended.bytes_done, ended.bytes_total),
+        (len as u64, len as u64)
+    );
+    assert!(ended.path.0.is_empty());
+    assert_eq!(ended.speed_limit, 0x400);
+    assert!(ended.rate > 0 && ended.rate <= len as u32 / 3, "{ended:?}");
+    assert_eq!(ended.seconds_left, 0);
+    let transfers = user_transfers(&mut admin, id).await;
+    assert_eq!(transfers.len(), 1);
+    assert_eq!(
+        (
+            transfers[0].flags,
+            transfers[0].bytes_done,
+            transfers[0].rate
+        ),
+        (0, len as u64, ended.rate)
+    );
+    assert!(transfers[0].path.0.is_empty());
+
+    drop(conn);
+    let began = Instant::now();
+    while !user_transfers(&mut admin, id).await.is_empty() {
+        assert!(began.elapsed() < Duration::from_secs(10));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upload_shows_in_143_and_153() {
+    let dir = TempDir::new("transfer-monitor-upload");
+    let addr = start(&dir.0, ServerConfig::default(), 0).await;
+    let uploads = dir.base().join("Uploads [UL]");
+    let file = data(0x2000);
+    std::fs::write(uploads.join("res.bin.prt"), &file[..5000]).unwrap();
+    let mut admin = login(addr, "admin").await;
+    admin
+        .send_checked(MessageType::OPEN_CONNECTION_MONITOR, &[])
+        .await
+        .unwrap();
+    let member = login(addr, "member").await;
+    let id = member.info.user_id;
+
+    let mut conn = attach(addr, &member).await;
+    let upload = UploadFile {
+        data_size: file.len() as u64,
+        strings: FileStrings {
+            name: b"res.bin".to_vec(),
+            ..FileStrings::default()
+        },
+        folder: path(&["Uploads [UL]"]),
+        ..UploadFile::default()
+    };
+    conn.send(MessageType::UPLOAD_FILE, &upload.encode().unwrap())
+        .await
+        .unwrap();
+    let (header, _) = conn.recv().await.unwrap();
+    assert_eq!(header.kind, MessageType::UPLOAD_FILE_REPLY);
+
+    let running = monitored(&mut admin, id, |r| r.request_type != MessageType(0)).await;
+    assert_eq!(running.request_type, MessageType::UPLOAD_FILE);
+    assert_eq!(running.path, path(&["Uploads [UL]", "res.bin"]));
+    assert_eq!((running.bytes_done, running.bytes_total), (0x1000, 0x2000));
+    assert_eq!(running.speed_limit, 0);
+    let transfers = user_transfers(&mut admin, id).await;
+    assert_eq!(transfers.len(), 1);
+    assert_eq!(transfers[0].flags, UserTransfer::UPLOAD);
+    assert_eq!(transfers[0].path, path(&["Uploads [UL]", "res.bin"]));
+    assert_eq!(
+        (transfers[0].bytes_done, transfers[0].bytes_total),
+        (0x1000, 0x2000)
+    );
+
+    conn.send_data(MessageType::UPLOAD_FILE_DATA, 0x1000, &mut &file[0x1000..])
+        .await
+        .unwrap();
+    conn.send_data(MessageType::UPLOAD_FILE_DATA, 0, &mut tokio::io::empty())
+        .await
+        .unwrap();
+    let (header, _) = conn.recv().await.unwrap();
+    assert_eq!(header.kind, MessageType::UPLOAD_FILE_COMPLETE);
+    assert!(std::fs::read(uploads.join("res.bin")).unwrap() == file);
+
+    let ended = monitored(&mut admin, id, |r| r.request_type == MessageType(0)).await;
+    assert_eq!((ended.bytes_done, ended.bytes_total), (0x2000, 0x2000));
+    assert!(ended.path.0.is_empty());
+    let transfers = user_transfers(&mut admin, id).await;
+    assert_eq!(transfers.len(), 1);
+    assert_eq!((transfers[0].flags, transfers[0].bytes_done), (0, 0x2000));
 }

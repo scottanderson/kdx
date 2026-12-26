@@ -8,14 +8,14 @@ use kdx_proto::msg::admin::{
     DisconnectMessage, DisconnectUser, HistoryList, MonitoredConnection, ShutdownServer,
 };
 use kdx_proto::msg::server_info::{AddressRule, ServerSettings};
-use kdx_proto::msg::user_info::{GetUserInfo, UserInfo};
+use kdx_proto::msg::user_info::{GetUserInfo, UserInfo, UserTransfer};
 use kdx_proto::msg::Privilege;
 use kdx_proto::MessageType;
 
 use super::{invalid, Ctx, Handled, Reply};
 use crate::error::{code, Causes, Refusal};
 use crate::event::ServerEvent;
-use crate::state::User;
+use crate::state::{TransferView, User};
 use crate::time;
 
 /// What the server shows for the login, account and class of a connection that has not logged in.
@@ -43,7 +43,8 @@ pub(super) fn close_monitor(ctx: &Ctx<'_>) -> Reply {
     Reply::None
 }
 
-/// 142 Get Connection Monitor Info: one record for each connection in the user list.
+/// 142 Get Connection Monitor Info: one record for each connection in the user list,
+/// each followed by one for each of its transfer connections.
 pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
     if !ctx.state.is_monitoring(ctx.user_id) {
         return Err(Refusal(code::PROTOCOL_BREACH));
@@ -51,7 +52,7 @@ pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
     let now = time::now();
     let accounts = &ctx.state.providers().accounts;
     let mut records = Vec::new();
-    for user in ctx.state.users() {
+    for (user, transfers) in ctx.state.users_with_transfers() {
         let (login, class_name) = if user.logged_in {
             let class = accounts.class(user.class_index).await?;
             let name = class.map_or_else(|| UNKNOWN.to_vec(), |c| c.name);
@@ -59,7 +60,7 @@ pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
         } else {
             (NOT_LOGGED_IN.to_vec(), NOT_LOGGED_IN.to_vec())
         };
-        records.push(MonitoredConnection {
+        let connection = MonitoredConnection {
             user_id: user.user_id,
             login_time: time::kdx_time(user.connected),
             last_active: time::kdx_time(user.active),
@@ -70,7 +71,26 @@ pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
             class_name: short(&class_name),
             address: short(user.address.to_string().as_bytes()),
             ..MonitoredConnection::default()
-        });
+        };
+        let transfers: Vec<_> = transfers
+            .into_iter()
+            .map(|transfer| MonitoredConnection {
+                transfer_id: transfer.transfer_id,
+                login_time: time::kdx_time(transfer.connected),
+                last_active: 0,
+                bytes_done: transfer.done,
+                bytes_total: transfer.total,
+                rate: transfer.rate,
+                seconds_left: transfer.seconds_left,
+                speed_limit: transfer.speed_limit,
+                request_type: transfer.request.unwrap_or(MessageType(0)),
+                address: short(transfer.address.to_string().as_bytes()),
+                path: transfer.path,
+                ..connection.clone()
+            })
+            .collect();
+        records.push(connection);
+        records.extend(transfers);
     }
     Ok(Reply::Message(
         MessageType::CONNECTION_MONITOR_INFO,
@@ -193,11 +213,35 @@ pub(super) async fn user_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         account_name: short(&account_name),
         login: short(&login),
         class_name: short(&class_name),
+        transfers: ctx
+            .state
+            .transfers(user.user_id)
+            .into_iter()
+            .filter_map(user_transfer)
+            .collect(),
         ..UserInfo::default()
     };
     let payload = info.encode()?;
     ctx.record(MessageType::GET_USER_INFO, &user.record.nick);
     Ok(Reply::Message(MessageType::USER_INFO, payload))
+}
+
+/// A transfer as 153 User Info shows it, if it is a download, an upload, or none.
+fn user_transfer(transfer: TransferView) -> Option<UserTransfer> {
+    let flags = match transfer.request {
+        None | Some(MessageType::DOWNLOAD_FILE) => 0,
+        Some(MessageType::UPLOAD_FILE) => UserTransfer::UPLOAD,
+        Some(_) => return None,
+    };
+    Some(UserTransfer {
+        bytes_done: transfer.done,
+        bytes_total: transfer.total,
+        rate: transfer.rate,
+        seconds_left: transfer.seconds_left,
+        flags,
+        path: transfer.path,
+        ..UserTransfer::default()
+    })
 }
 
 /// `text` cut to the 0xff bytes that a string of 143 Connection Monitor Info or 153 User Info can hold.
@@ -323,12 +367,14 @@ pub(super) fn leave_history(ctx: &Ctx<'_>) -> Reply {
 
 #[cfg(test)]
 mod tests {
+    use kdx_proto::msg::FilePath;
     use tokio::time::Instant;
 
     use super::*;
     use crate::closing::GRACE;
     use crate::limits::Rejection;
     use crate::queue::Outgoing;
+    use crate::state::Progress;
     use crate::testing::{self, TestClient};
     use crate::ServerConfig;
 
@@ -396,7 +442,13 @@ mod tests {
         });
         let (own, ..) = state.connect(address).unwrap();
         assert!(state.attach(own, admin.user_id));
-        assert!(state.start_download(admin.user_id, own, false));
+        assert!(state.start_download(
+            admin.user_id,
+            own,
+            false,
+            &FilePath::default(),
+            Progress::default()
+        ));
         let ctx = Ctx::new(state, admin.user_id, address);
         for total in [0x5000, 0] {
             let config = ServerConfig {

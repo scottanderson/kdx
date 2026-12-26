@@ -72,7 +72,7 @@ Struct `MonitoredConnection` (dynamic):<a id="sMonitoredConnection"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `user_id` |  |
 | 0x04 | 4 | `u32` | `transfer_id` | 0 in a connection record. The transfer's ID in a transfer record. <!-- [S] --> |
-| 0x08 | 8 | `u64` | `login_time` | The transfer's start time in a transfer record. <!-- [S] --> |
+| 0x08 | 8 | `u64` | `login_time` | When the transfer connection opened, in a transfer record. <!-- [S `FUN_08052ad0`] --> |
 | 0x10 | 8 | `u64` | `last_active` | 0 in a transfer record. See below. <!-- [S] --> |
 | 0x18 | 8 | `u64` | `now` | The server's current time. <!-- [S] --> |
 | 0x20 | 8 | `u64` | `bytes_done` | Transfer record only: the bytes moved, less the bytes still in the send queue. <!-- [S] --> |
@@ -112,6 +112,32 @@ and 149, and 0x8e..0x8f is `6e 88` in `captures/probe.pcapng` frame 239.
 `kdx-proto` keeps the padding on a round trip. The fields for transfer records
 only are 0 in a connection record.
 
+A transfer record has the user fields, the class index, and the strings of
+the parent connection, but the address of the transfer connection. Each
+transfer connection of the user has a record, in the order the connections
+attached, whether a transfer runs on it or not.
+<!-- [S `FUN_0804b9b0`, `FUN_0805270c`] -->
+A transfer connection that never ran a transfer probably has 0 in each count,
+and the root as its path.
+<!-- [I] -->
+When a transfer ends, the server clears its request type and path, but keeps
+its counts and speed limit. So the record of a transfer connection after a
+transfer shows the bytes of that transfer, and a rate that goes down while the
+connection waits.
+<!-- [S `FUN_080512b4`, `FUN_08051dec`, `FUN_0804b9b0`] -->
+
+`bytes_done` and `bytes_total` count both forks. A download starts
+`bytes_done` at the sum of its two resume points, and `bytes_total` is the sum
+of the sizes of the two forks. An upload starts `bytes_done` at the resume
+point of the data fork plus the resource fork size from the request, as if
+that fork were already moved.
+<!-- [S `FUN_08050984`, `FUN_08051750`] -->
+`rate` is the bytes moved since the start, less the bytes before the resume
+points, divided by the whole seconds since the start. It is 0 in the first
+second. `seconds_left` is (`bytes_total` − `bytes_done`) / `rate`, or 0 when
+`rate` is 0. Each keeps the low 32 bits of the quotient.
+<!-- [S `FUN_0804b9b0`, `FUN_080839e8`, `FUN_08090e90`] -->
+
 Client 1.620 counts the lengths at 0x64 and 0x65 in the size of the record, but
 it reads the path directly after the address and does not read those two
 strings. <!-- [S client `FUN_0806cda0`] --> They are probably strings after the
@@ -131,8 +157,11 @@ A request on a transfer connection sets it too, except
 the user's class limit in KiB per second, times 0x400, cut to the server's total
 limit shared among the downloads, but at least 0x400. It is 0 when the user has
 Ignore Speed Limits (26), or when neither the class nor the server sets a limit.
-The server sets it only for a download.
-<!-- [S `FUN_08052440`] --> It is 0x5000 in every transfer record of
+The server sets it only for a download. It stays after the download ends, and
+the server sends [419 Notify Speed Limit](files.md#m419) only when a running
+download's limit changes. So a new download on the same connection at the same
+limit gets no new [419 Notify Speed Limit](files.md#m419).
+<!-- [S `FUN_08052440`, `FUN_08050984`] --> It is 0x5000 in every transfer record of
 `captures/linux-catalog-volumes.pcapng`. <!-- [O] -->
 
 `request_type` is 0x19c ([412 Download File](files.md#m412)), 0x19f

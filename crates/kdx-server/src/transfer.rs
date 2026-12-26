@@ -282,7 +282,7 @@ where
             MessageType::HISTORY_ABORT_FILE_DOWNLOAD
         };
         self.record_end(user, kind, path);
-        self.ctx.state.end_download(self.own);
+        self.ctx.state.end_transfer(self.own);
         if self.ctx.state.config().speed_limit != 0 {
             self.ctx.state.apply_speed_limits(None);
         }
@@ -359,6 +359,7 @@ where
                 return Err(Stop::Failed("the file ended early".into()));
             }
             self.send(Frame::Data(buf.freeze())).await?;
+            self.ctx.state.add_progress(self.own, n);
             left -= n;
             chunk = (chunk + FIRST_CHUNK).min(MAX_CHUNK);
         }
@@ -414,6 +415,7 @@ where
     async fn upload(&mut self, request: Request, upload: Upload) -> std::result::Result<(), Stop> {
         let (user, path) = (self.ctx.user(), upload.path.clone());
         let result = self.receive_upload(request, upload).await;
+        self.ctx.state.end_transfer(self.own);
         if result.is_ok() {
             self.record_end(user, MessageType::HISTORY_FINISHED_FILE_UPLOAD, path);
             let complete = self.txids.next(MessageType::UPLOAD_FILE_COMPLETE);
@@ -436,6 +438,7 @@ where
             path,
             reply,
             len,
+            progress,
         } = upload;
         self.reply(
             request,
@@ -443,6 +446,7 @@ where
             reply.encode().to_vec(),
         )
         .await?;
+        self.ctx.state.start_upload(self.own, &path, progress);
         self.ctx.flush_records();
         tracing::info!(
             "{}: user {} uploads \"{}\"",
@@ -524,6 +528,7 @@ where
             match frame {
                 Some(Ok(Frame::Data(data))) => {
                     out.write_all(&data).await?;
+                    self.ctx.state.add_progress(self.own, data.len() as u64);
                     left -= data.len() as u64;
                 }
                 None | Some(Err(kdx_codec::Error::Truncated)) => return Err(Stop::Closed),

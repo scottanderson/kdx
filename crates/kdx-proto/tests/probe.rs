@@ -152,7 +152,7 @@ fn user_info() {
     assert_eq!(info.login, b"admin");
     assert_eq!(info.account_name, b"Administrator");
     assert_eq!(info.class_name, b"Administrator");
-    assert_eq!(info.transfer_count, 0);
+    assert!(info.transfers.is_empty());
     assert_eq!(info.encode().unwrap(), wire);
 }
 
