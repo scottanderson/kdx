@@ -981,22 +981,20 @@ impl Account {
 /// An entry of 513 Account List.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccountListEntry {
-    /// Creation time in milliseconds.
+    /// Time of the account's last change in milliseconds, not its creation.
     pub created: u64,
     /// Last login time in milliseconds; 0 if never.
     pub last_login: u64,
-    /// Bytes 0x10 to 0x1a; meaning unknown.
-    pub ignored_10: [u8; 0x0b],
-    /// Meaning unknown; 1 for admin and 0 for guest in the lab.
-    pub ignored_1b: u8,
-    /// Bytes 0x1c to 0x1f; meaning unknown.
+    /// Bytes 0x10 to 0x17; 0 as sent.
+    pub ignored_10: [u8; 8],
+    /// Bit 0 if the account turns on a privilege of its class, and bit 1 if it turns one off.
+    pub overrides: u32,
+    /// Bytes 0x1c to 0x1f; 0 as sent.
     pub ignored_1c: [u8; 4],
     /// Class index.
     pub class_index: u8,
-    /// Meaning unknown; 0xff for admin, as in the class.
-    pub ignored_21: u8,
-    /// Bytes 0x22 and 0x23; meaning unknown.
-    pub ignored_22: [u8; 2],
+    /// The color of the account's users: the class's, or the account's with Color Overrides Class.
+    pub color: Color,
     /// Bytes 0x26 and 0x27; meaning unknown.
     pub ignored_26: [u8; 2],
     /// Login.
@@ -1018,11 +1016,10 @@ impl AccountListEntry {
             let created = r.u64()?;
             let last_login = r.u64()?;
             let ignored_10 = r.array()?;
-            let ignored_1b = r.at(0x1b).u8()?;
+            let overrides = r.at(0x18).u32()?;
             let ignored_1c = r.array()?;
             let class_index = r.at(0x20).u8()?;
-            let ignored_21 = r.u8()?;
-            let ignored_22 = r.array()?;
+            let color = Color::read(r)?;
             let login_len = r.at(0x24).u8()?;
             let name_len = r.u8()?;
             let ignored_26 = r.array()?;
@@ -1031,11 +1028,10 @@ impl AccountListEntry {
                 created,
                 last_login,
                 ignored_10,
-                ignored_1b,
+                overrides,
                 ignored_1c,
                 class_index,
-                ignored_21,
-                ignored_22,
+                color,
                 ignored_26,
                 login: r.vec(usize::from(login_len))?,
                 name: r.vec(usize::from(name_len))?,
@@ -1051,11 +1047,10 @@ impl AccountListEntry {
             w.u64(account.created)
                 .u64(account.last_login)
                 .bytes(&account.ignored_10)
-                .u8(account.ignored_1b)
+                .u32(account.overrides)
                 .bytes(&account.ignored_1c)
                 .u8(account.class_index)
-                .u8(account.ignored_21)
-                .bytes(&account.ignored_22)
+                .bytes(&account.color.encode())
                 .u8(len_u8(&account.login, "login")?)
                 .u8(len_u8(&account.name, "account name")?)
                 .bytes(&account.ignored_26)

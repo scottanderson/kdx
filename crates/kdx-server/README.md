@@ -1,9 +1,11 @@
 # kdx-server
 
 A library for writing Haxial KDX servers. `Server` runs a server that aims to
-behave like KDX Server 1.620. So far it does the login, the user list, and the
+behave like KDX Server 1.620. So far it does the login, the user list, the
 [session
 messages](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/session.md),
+and the
+[accounts and classes](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/accounts.md),
 and it attaches transfer connections. The other areas are not done yet.
 
 The server leaves storage and some choices to providers, which an application

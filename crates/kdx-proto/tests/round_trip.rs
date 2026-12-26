@@ -403,10 +403,7 @@ fn nonzero_gaps_round_trip() {
     gaps(
         "513",
         wire,
-        &at(
-            4,
-            &[0x10..0x1b, 0x1c..0x20, 0x22..0x24, 0x26..0x28, 0x29..0x2c],
-        ),
+        &at(4, &[0x10..0x18, 0x1c..0x20, 0x26..0x28, 0x29..0x2c]),
         |p| AccountListEntry::encode_list(&AccountListEntry::decode_list(p).unwrap()).unwrap(),
     );
     let processes = ProcessList {
