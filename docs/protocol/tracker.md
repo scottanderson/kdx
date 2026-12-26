@@ -69,9 +69,13 @@ List](messages/tracker.md#m700). <!-- [S `FUN_0804bbf8`; O frame 117] --> Each
 IP address can have 5 connections. The tracker closes a sixth at once, but
 counts it in the connection counter of
 [720 Get TrackerServ Statistics](messages/tracker.md#m720). The tracker closes a
-connection that is idle for more than 1200 (0x4b0) seconds, by `time()`. <!-- [S
-`FUN_0804bd9c`, `FUN_0804bbf8`, `FUN_080a2c94`] --> The receive cap is 0x10000
-bytes. <!-- [S `FUN_0804bd9c`] -->
+connection that is idle for more than 1200 (0x4b0) seconds. Both the idle time
+and the check come from `time()`, which counts seconds. The tracker sets a
+connection's last-activity time when the connection opens and after each read
+that gives it a message. It runs the check at most once every 1200 seconds.
+<!-- [S `FUN_0804bd9c`, `FUN_0804bbf8`, `FUN_08085b84`, `FUN_080a2c94`] --> So
+an idle connection can stay open for up to about 2400 seconds. <!-- [I] --> The
+receive cap is 0x10000 bytes. <!-- [S `FUN_0804bd9c`] -->
 
 This is a browse after the login, as the client's tracker window does it:
 

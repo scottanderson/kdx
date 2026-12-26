@@ -627,7 +627,12 @@ fn registration(frame: usize, src: SocketAddr, dst: SocketAddr, datagram: &[u8])
         quoted(&r.description)
     )
     .unwrap();
-    for (label, s) in [("string 0", &r.string0), ("string 4", &r.string4)] {
+    for (label, s) in [
+        ("ignored_33", &r.ignored_33),
+        ("ignored_37", &r.ignored_37),
+        ("ignored_3e", &r.ignored_3e),
+        ("ignored_3f", &r.ignored_3f),
+    ] {
         if !s.is_empty() {
             write!(out, " {label} {}", quoted(s)).unwrap();
         }
@@ -1501,14 +1506,7 @@ fn tracker_settings(settings: &TrackerSettings) -> Result<String> {
     if let Some(groups) = settings.groups()? {
         let groups: Vec<String> = groups
             .iter()
-            .map(|g| {
-                format!(
-                    "{} {} flags {:#x}",
-                    quoted(&g.name),
-                    quoted(&g.description),
-                    g.flags
-                )
-            })
+            .map(|g| format!("{} {}", quoted(&g.name), quoted(&g.description)))
             .collect();
         parts.push(format!("groups [{}]", groups.join(", ")));
     }

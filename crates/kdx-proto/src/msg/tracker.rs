@@ -16,8 +16,8 @@ use crate::AccountKey;
 pub struct GroupListEntry {
     /// Servers listed in the group.
     pub servers: u16,
-    /// Not set by the tracker; the client ignores it.
-    pub value_02: u32,
+    /// Bytes 0x02 to 0x05; zero from the tracker, and the client ignores them.
+    pub ignored_02: [u8; 4],
     /// Group name.
     pub name: Vec<u8>,
     /// Group description.
@@ -35,12 +35,12 @@ impl GroupListEntry {
         Reader::new(buf).counted(|r| {
             r.need(Self::HEADER_LEN)?;
             let servers = r.u16()?;
-            let value_02 = r.u32()?;
+            let ignored_02 = r.array()?;
             let name_len = r.u8()?;
             let description_len = r.u8()?;
             Ok(Self {
                 servers,
-                value_02,
+                ignored_02,
                 name: r.vec(usize::from(name_len))?,
                 description: r.vec(usize::from(description_len))?,
                 padding: r.padding(),
@@ -53,7 +53,7 @@ impl GroupListEntry {
         let mut w = Writer::new();
         w.counted(list, "group list", |w, group| {
             w.u16(group.servers)
-                .u32(group.value_02)
+                .bytes(&group.ignored_02)
                 .u8(len_u8(&group.name, "group name")?)
                 .u8(len_u8(&group.description, "group description")?)
                 .bytes(&group.name)
@@ -68,9 +68,9 @@ impl GroupListEntry {
 /// The request of 702 Get Tracker Server List.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GetServerList {
-    /// Bytes 0x00 and 0x01; meaning unknown.
+    /// Bytes 0x00 and 0x01; zero from the client, and the tracker ignores them.
     pub ignored_00: [u8; 2],
-    /// Byte 0x03; meaning unknown.
+    /// Byte 0x03; zero from the client, and the tracker ignores it.
     pub ignored_03: u8,
     /// Group name; an unknown group gives 0x1000c.
     pub group: Vec<u8>,
@@ -110,13 +110,13 @@ impl GetServerList {
 pub struct ServerListEntry {
     /// When the tracker first heard from the server, in milliseconds since 1900.
     pub first_seen: u64,
-    /// Bytes 0x08 to 0x0d; meaning unknown.
+    /// Bytes 0x08 to 0x0d; zero from the tracker, and the client ignores them.
     pub ignored_08: [u8; 6],
     /// The registration's flags.
     pub flags: u16,
     /// Users logged in.
     pub users: u16,
-    /// Bytes 0x12 to 0x17; meaning unknown.
+    /// Bytes 0x12 to 0x17; zero from the tracker, and the client ignores them.
     pub ignored_12: [u8; 6],
     /// The registration's source IP address.
     pub address: Ipv4Addr,
@@ -126,7 +126,7 @@ pub struct ServerListEntry {
     pub name: Vec<u8>,
     /// Server description.
     pub description: Vec<u8>,
-    /// Opaque bytes after the description; empty from Tracker 1.110.
+    /// Bytes after the description; empty from Tracker 1.110, and the client skips them.
     pub extra: Vec<u8>,
     /// Bytes after `extra` up to the next multiple of 4, as received; empty in a new entry.
     pub padding: Vec<u8>,
@@ -214,7 +214,7 @@ pub struct TrackerStats {
     pub connections_accepted: u64,
     /// UDP datagrams received.
     pub datagrams_received: u64,
-    /// Bytes 0x18 to 0x1f; meaning unknown.
+    /// Bytes 0x18 to 0x1f; zero from the tracker, and the client ignores them.
     pub ignored_18: [u8; 8],
     /// Hours since start.
     pub hours: u32,
@@ -222,7 +222,7 @@ pub struct TrackerStats {
     pub connections: u32,
     /// Servers listed.
     pub servers: u32,
-    /// Bytes 0x2c to 0x37; meaning unknown.
+    /// Bytes 0x2c to 0x37; zero from the tracker, and the client ignores them.
     pub ignored_2c: [u8; 0x0c],
 }
 
@@ -428,20 +428,23 @@ impl TrackerSettings {
 /// The general section of [`TrackerSettings`]. Offsets below are from the section start.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GeneralSettings {
-    /// Four limits at 0x00, taken from the settings file only; 0 in 711.
-    pub limits: [u16; 4],
-    /// Bytes 0x08 to 0x1f; meaning unknown.
+    /// Four signed values that only the settings file keeps; 0 in 711, and nothing reads them.
+    /// Provisional name.
+    pub limits: [i16; 4],
+    /// Bytes 0x08 to 0x1f; zero from the tracker and the client, and neither reads them.
     pub ignored_08: [u8; 0x18],
     /// [`Self::REGISTER`] and [`Self::GREETING_ENABLED`].
     pub flags: u32,
     /// Tracker port, for both TCP and UDP; 0 or above 0xfffe means 10800.
     pub tracker_port: u32,
-    /// Bytes 0x28 to 0x2b; meaning unknown.
+    /// Bytes 0x28 to 0x2b; zero from the tracker and the client, and neither reads them.
     pub ignored_28: [u8; 4],
     /// Server ID for upstream registrations, taken from the settings file only.
     pub server_id: [u8; 12],
-    /// Bytes 0x38 to 0x45; meaning unknown.
+    /// Bytes 0x38 to 0x45; zero from the tracker and the client, and neither reads them.
     pub ignored_38: [u8; 0x0e],
+    /// Bytes 0x48 to 0x4b; zero from the tracker and the client, and neither reads them.
+    pub ignored_48: [u8; 4],
     /// Tracker name.
     pub name: Vec<u8>,
     /// Tracker description.
@@ -462,7 +465,7 @@ impl GeneralSettings {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let limits = [r.u16()?, r.u16()?, r.u16()?, r.u16()?];
+        let limits = [r.i16()?, r.i16()?, r.i16()?, r.i16()?];
         let ignored_08 = r.array()?;
         let flags = r.at(0x20).u32()?;
         let tracker_port = r.u32()?;
@@ -471,7 +474,7 @@ impl GeneralSettings {
         let ignored_38 = r.at(0x38).array()?;
         let name_len = r.at(0x46).u8()?;
         let description_len = r.u8()?;
-        r.seek(Self::HEADER_LEN)?;
+        let ignored_48 = r.array()?;
         Ok(Self {
             limits,
             ignored_08,
@@ -480,6 +483,7 @@ impl GeneralSettings {
             ignored_28,
             server_id,
             ignored_38,
+            ignored_48,
             name: r.vec(usize::from(name_len))?,
             description: r.vec(usize::from(description_len))?,
             padding: r.rest().to_vec(),
@@ -490,7 +494,7 @@ impl GeneralSettings {
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut w = Writer::new();
         for &limit in &self.limits {
-            w.u16(limit);
+            w.i16(limit);
         }
         Ok(w.bytes(&self.ignored_08)
             .at(0x20)
@@ -502,7 +506,7 @@ impl GeneralSettings {
             .at(0x46)
             .u8(len_u8(&self.name, "tracker name")?)
             .u8(len_u8(&self.description, "tracker description")?)
-            .zeros_to(Self::HEADER_LEN)
+            .bytes(&self.ignored_48)
             .bytes(&self.name)
             .bytes(&self.description)
             .bytes(&self.padding)
@@ -514,23 +518,25 @@ impl GeneralSettings {
 /// A group record of the groups section of [`TrackerSettings`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SettingsGroup {
-    /// Bytes 0x00 to 0x0b; meaning unknown.
+    /// Bytes 0x00 to 0x0b; zero from the tracker and the client, and neither reads them.
     pub ignored_00: [u8; 0x0c],
-    /// Set when the name contains `tracker`; such a group lists only trackers. 0 in 711.
-    pub flags: u32,
-    /// Never set; 0.
-    pub value_10: u16,
-    /// Never set; 0.
-    pub value_12: u16,
-    /// Bytes 0x14 to 0x17; meaning unknown.
+    /// Bytes 0x0c to 0x0f; zero from the tracker and the client, and neither reads them.
+    pub ignored_0c: [u8; 4],
+    /// Zero from the tracker, from a group field that nothing sets; nothing reads it.
+    pub ignored_10: [u8; 2],
+    /// Zero from the tracker, from a group field that nothing sets; nothing reads it.
+    pub ignored_12: [u8; 2],
+    /// Bytes 0x14 to 0x17; zero from the tracker and the client, and neither reads them.
     pub ignored_14: [u8; 4],
-    /// Bytes 0x1a and 0x1b; meaning unknown.
-    pub ignored_1a: [u8; 2],
     /// Group name.
     pub name: Vec<u8>,
     /// Group description.
     pub description: Vec<u8>,
-    /// Bytes after the description up to the next multiple of 4, as received; empty in a new record.
+    /// The string that the length at 0x1a counts; the readers step over it, and the writers leave it empty.
+    pub ignored_1a: Vec<u8>,
+    /// The string that the length at 0x1b counts; the readers step over it, and the writers leave it empty.
+    pub ignored_1b: Vec<u8>,
+    /// Bytes after the strings up to the next multiple of 4, as received; empty in a new record.
     pub padding: Vec<u8>,
 }
 
@@ -543,23 +549,23 @@ impl SettingsGroup {
         Reader::new(buf).uncounted(|r| {
             r.need(Self::HEADER_LEN)?;
             let ignored_00 = r.array()?;
-            let flags = r.at(0x0c).u32()?;
-            let value_10 = r.u16()?;
-            let value_12 = r.u16()?;
+            let ignored_0c = r.array()?;
+            let ignored_10 = r.array()?;
+            let ignored_12 = r.array()?;
             let ignored_14 = r.array()?;
-            let name_len = r.at(0x18).u8()?;
-            let description_len = r.u8()?;
-            let ignored_1a = r.array()?;
+            let [name, description, ignored_1a, ignored_1b] =
+                r.at(0x18).array::<4>()?.map(usize::from);
             r.at(Self::HEADER_LEN);
             Ok(Self {
                 ignored_00,
-                flags,
-                value_10,
-                value_12,
+                ignored_0c,
+                ignored_10,
+                ignored_12,
                 ignored_14,
-                ignored_1a,
-                name: r.vec(usize::from(name_len))?,
-                description: r.vec(usize::from(description_len))?,
+                name: r.vec(name)?,
+                description: r.vec(description)?,
+                ignored_1a: r.vec(ignored_1a)?,
+                ignored_1b: r.vec(ignored_1b)?,
                 padding: r.padding(),
             })
         })
@@ -570,16 +576,18 @@ impl SettingsGroup {
         let mut w = Writer::new();
         w.uncounted(list, |w, group| {
             w.bytes(&group.ignored_00)
-                .u32(group.flags)
-                .u16(group.value_10)
-                .u16(group.value_12)
+                .bytes(&group.ignored_0c)
+                .bytes(&group.ignored_10)
+                .bytes(&group.ignored_12)
                 .bytes(&group.ignored_14)
                 .u8(len_u8(&group.name, "group name")?)
                 .u8(len_u8(&group.description, "group description")?)
-                .bytes(&group.ignored_1a)
-                .at(Self::HEADER_LEN)
+                .u8(len_u8(&group.ignored_1a, "group string at 0x1a")?)
+                .u8(len_u8(&group.ignored_1b, "group string at 0x1b")?)
                 .bytes(&group.name)
                 .bytes(&group.description)
+                .bytes(&group.ignored_1a)
+                .bytes(&group.ignored_1b)
                 .bytes(&group.padding);
             Ok(())
         })?;
@@ -590,15 +598,15 @@ impl SettingsGroup {
 /// The admin section of [`TrackerSettings`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdminSettings {
-    /// Bytes 0x00 to 0x06; meaning unknown.
+    /// Bytes 0x00 to 0x06; zero from the tracker and the client, and neither reads them.
     pub ignored_00: [u8; 7],
-    /// The bits of the flags byte at 0x07 other than the key's.
+    /// The bits of the flags byte at 0x07 other than the key's; zero, and nothing reads them.
     pub flags_07: u8,
     /// The admin password's key, when flags bit 0 at 0x07 is set; 711 leaves it out.
     pub key: Option<AccountKey>,
-    /// Bytes 0x28 to 0x8f; meaning unknown.
+    /// Bytes 0x28 to 0x8f; zero from the tracker and the client, and neither reads them.
     pub ignored_28: [u8; 0x68],
-    /// Bytes 0x91 to 0x93; meaning unknown.
+    /// Bytes 0x91 to 0x93; zero from the tracker and the client, and neither reads them.
     pub ignored_91: [u8; 3],
     /// Admin login.
     pub login: Vec<u8>,

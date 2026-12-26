@@ -10,24 +10,32 @@ use crate::wire::{len_u8, Reader, Writer};
 pub struct Registration {
     /// Bit 0 is [`Self::FROM_TRACKER`].
     pub flags: u16,
-    /// Random words the server picks on its first run; the tracker ignores them.
+    /// Random words the sender picks on its first run; no tracker reads them.
     pub server_id: [u8; 12],
-    /// The server's TCP port; a tracker forwards it unchanged.
+    /// The sender's TCP port; part of the server's identity on the tracker.
     pub server_port: u32,
-    /// Users logged in.
+    /// Bytes 0x1c to 0x23; zero from every sender, and no tracker reads them.
+    pub ignored_1c: [u8; 8],
+    /// Users logged in; a tracker sends the number of servers it lists.
     pub users: u16,
-    /// The string of length byte 0x33; empty from Server 1.620.
-    pub string0: Vec<u8>,
+    /// Bytes 0x26 to 0x32; zero from every sender, and no tracker reads them.
+    pub ignored_26: [u8; 0x0d],
+    /// The string of length byte 0x33; no sender fills it, and no tracker reads it.
+    pub ignored_33: Vec<u8>,
     /// The Login of the server's tracker entry; the tracker skips it.
     pub login: Vec<u8>,
     /// Server name.
     pub name: Vec<u8>,
     /// Server description.
     pub description: Vec<u8>,
-    /// The string of length byte 0x37; empty from Server 1.620.
-    pub string4: Vec<u8>,
+    /// The string of length byte 0x37; no sender fills it, and no tracker reads it.
+    pub ignored_37: Vec<u8>,
     /// Group names; Server 1.620 sends the entry's Groups field as group 0.
     pub groups: [Vec<u8>; 6],
+    /// The string of length byte 0x3e; no sender fills it, and no tracker reads it.
+    pub ignored_3e: Vec<u8>,
+    /// The string of length byte 0x3f; no sender fills it, and no tracker reads it.
+    pub ignored_3f: Vec<u8>,
     /// The bytes after the strings; Server 1.620 doesn't clear its padding.
     pub padding: Vec<u8>,
 }
@@ -62,7 +70,9 @@ impl Registration {
         let stored = r.u32()?;
         let server_id = r.array()?;
         let server_port = r.u32()?;
-        let users = r.at(0x1c).skip(8)?.u16()?;
+        let ignored_1c = r.at(0x1c).array()?;
+        let users = r.u16()?;
+        let ignored_26 = r.array()?;
         let lens: [u8; 13] = r.seek(Self::LENS_AT)?.array()?;
         if lens.iter().all(|&len| len == 0) {
             return Err(DecodeError::Invalid("registration string lengths"));
@@ -87,13 +97,17 @@ impl Registration {
             flags,
             server_id,
             server_port,
+            ignored_1c,
             users,
-            string0: next(),
+            ignored_26,
+            ignored_33: next(),
             login: next(),
             name: next(),
             description: next(),
-            string4: next(),
+            ignored_37: next(),
             groups: std::array::from_fn(|_| next()),
+            ignored_3e: next(),
+            ignored_3f: next(),
             padding,
         })
     }
@@ -101,14 +115,18 @@ impl Registration {
     /// Encodes, pads with zeros past [`Self::padding`], checksums, and encrypts the datagram.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let strings: Vec<_> = [
-            (&self.string0, "registration string 0"),
+            (&self.ignored_33, "registration string at 0x33"),
             (&self.login, "registration login"),
             (&self.name, "server name"),
             (&self.description, "server description"),
-            (&self.string4, "registration string 4"),
+            (&self.ignored_37, "registration string at 0x37"),
         ]
         .into_iter()
         .chain(self.groups.iter().map(|g| (g, "group name")))
+        .chain([
+            (&self.ignored_3e, "registration string at 0x3e"),
+            (&self.ignored_3f, "registration string at 0x3f"),
+        ])
         .collect();
         let mut w = Writer::new();
         w.bytes(&Self::PROTOCOL)
@@ -117,13 +135,12 @@ impl Registration {
             .bytes(&Self::CHECKSUM_PLACEHOLDER)
             .bytes(&self.server_id)
             .u32(self.server_port)
-            .zeros_to(0x24)
+            .bytes(&self.ignored_1c)
             .u16(self.users)
-            .zeros_to(Self::LENS_AT);
+            .bytes(&self.ignored_26);
         for (s, what) in &strings {
             w.u8(len_u8(s, what)?);
         }
-        w.zeros_to(Self::HEADER_LEN);
         for (s, _) in &strings {
             w.bytes(s);
         }
@@ -195,6 +212,27 @@ mod tests {
             Registration {
                 padding: vec![0],
                 ..sample()
+            }
+        );
+    }
+
+    #[test]
+    fn keeps_unread_bytes() {
+        let reg = Registration {
+            ignored_1c: [0x81; 8],
+            ignored_26: [0x82; 0x0d],
+            ignored_33: b"s33".to_vec(),
+            ignored_37: b"s37".to_vec(),
+            ignored_3e: b"s3e".to_vec(),
+            ignored_3f: b"s3f".to_vec(),
+            ..sample()
+        };
+        let decoded = Registration::decode(&reg.encode().unwrap()).unwrap();
+        assert_eq!(
+            decoded,
+            Registration {
+                padding: vec![0],
+                ..reg
             }
         );
     }

@@ -726,7 +726,7 @@ fn nonzero_gaps_round_trip() {
     gaps(
         "711 general",
         wire,
-        &[8..0x20, 0x28..0x2c, 0x38..0x46, 0x4d..0x50],
+        &[8..0x20, 0x28..0x2c, 0x38..0x46, 0x48..0x4c, 0x4d..0x50],
         |p| GeneralSettings::decode(p).unwrap().encode().unwrap(),
     );
     let wire = SettingsGroup::encode_list(&[SettingsGroup {
@@ -734,12 +734,9 @@ fn nonzero_gaps_round_trip() {
         ..SettingsGroup::default()
     }])
     .unwrap();
-    gaps(
-        "711 groups",
-        wire,
-        &[0..0x0c, 0x14..0x18, 0x1a..0x1c, 0x1d..0x20],
-        |p| SettingsGroup::encode_list(&SettingsGroup::decode_list(p).unwrap()).unwrap(),
-    );
+    gaps("711 groups", wire, &[0..0x18, 0x1d..0x20], |p| {
+        SettingsGroup::encode_list(&SettingsGroup::decode_list(p).unwrap()).unwrap()
+    });
     let wire = AdminSettings {
         login: a(),
         ..AdminSettings::default()
@@ -793,6 +790,30 @@ fn nonzero_gaps_round_trip() {
 }
 
 const REST: &[u8] = b"\x01\xfe\x00\x7f\x55";
+
+#[test]
+fn the_unused_strings_of_a_tracker_group_round_trip() {
+    let group = SettingsGroup {
+        name: b"Lab".to_vec(),
+        description: b"Tests".to_vec(),
+        ignored_1a: b"x".to_vec(),
+        ignored_1b: b"yz".to_vec(),
+        ..SettingsGroup::default()
+    };
+    let next = SettingsGroup {
+        name: b"General".to_vec(),
+        ..SettingsGroup::default()
+    };
+    let wire = SettingsGroup::encode_list(&[group.clone(), next.clone()]).unwrap();
+    assert_eq!(wire[0x18..0x1c], [3, 5, 1, 2]);
+    assert_eq!(wire[0x1c..0x28], *b"LabTestsxyz\0");
+    let mut decoded = SettingsGroup::decode_list(&wire).unwrap();
+    assert_eq!(SettingsGroup::encode_list(&decoded).unwrap(), wire);
+    for g in &mut decoded {
+        g.padding.clear();
+    }
+    assert_eq!(decoded, [group, next]);
+}
 
 #[test]
 fn trailing_bytes_round_trip() {

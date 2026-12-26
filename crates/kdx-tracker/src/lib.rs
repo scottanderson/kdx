@@ -290,7 +290,7 @@ impl State {
                     .iter()
                     .map(|group| GroupListEntry {
                         servers: state.registry.listed(group, groups).count() as u16,
-                        value_02: 0,
+                        ignored_02: [0; 4],
                         name: group.name.clone(),
                         description: group.description.clone(),
                         ..GroupListEntry::default()

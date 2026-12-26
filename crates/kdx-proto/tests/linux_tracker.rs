@@ -70,7 +70,7 @@ fn registration() {
     assert_eq!(first.flags, 0);
     assert_eq!(first.server_port, 0x29cc);
     assert_eq!(first.users, 1);
-    assert!(first.string0.is_empty() && first.string4.is_empty());
+    assert!(first.ignored_33.is_empty() && first.ignored_37.is_empty());
     assert_eq!(first.login, b"trk-login");
     assert_eq!(first.name, b"Lab Server");
     assert!(first.description.is_empty());
@@ -260,7 +260,7 @@ fn settings() {
     assert_eq!(groups.len(), 8);
     assert!(groups
         .iter()
-        .all(|g| g.flags == 0 && g.value_10 == 0 && g.value_12 == 0));
+        .all(|g| g.ignored_0c == [0; 4] && g.ignored_10 == [0; 2] && g.ignored_12 == [0; 2]));
     assert_eq!(info.greeting().unwrap(), None);
     let section = info.admin().unwrap().unwrap();
     assert_eq!(

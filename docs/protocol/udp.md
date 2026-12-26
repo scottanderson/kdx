@@ -56,35 +56,69 @@ as typed. The server does not send Comments, Address, or the password. <!-- [O]
 --> Server 1.620 does not clear the padding: frame 255 is 86 bytes of header and
 strings, then `12 22`. <!-- [O] -->
 
+### Senders
+<!-- [S server `FUN_08060e4c`, tracker `FUN_0804df70`] -->
+
+Server 1.620 and Tracker 1.110 build the datagram in the same way. Each clears
+the 64-byte header, and then sets the protocol, the version, the flags, the
+server ID, the port, the users, and the lengths at 0x34 to 0x36 and 0x38 to
+0x3d. So the bytes at 0x1c and 0x26 are always 0, and the strings of the lengths
+at 0x33, 0x37, 0x3e, and 0x3f are always empty. <!-- [S server `FUN_08060e4c`,
+tracker `FUN_0804df70`; O frames 23, 78, 255] --> Server 0.921 for Mac does the
+same. <!-- [S server `FUN_10007e90`] -->
+
+The fields come from different places in each sender:
+
+- Server 1.620 sends its server ID, its port (settings +0x258), and its users.
+  The server makes the server ID on its first run. <!-- [S server
+  `FUN_080535b4`, `FUN_08060e4c`] --> It keeps the users XORed with 0x2ba9 in
+  memory, and sends them plain. <!-- [S server `FUN_080528c8`, `FUN_0804a930`]
+  -->
+- Tracker 1.110 sends flags bit 0, its own server ID, its own port, and in
+  `users` the number of servers that it lists (tracker +0x30, the same count as
+  `servers` in [721 TrackerServ
+  Statistics](messages/tracker.md#m721)). <!-- [S tracker `FUN_0804df70`,
+  `FUN_0804b180`] --> A new tracker makes its server ID from three random words
+  and saves it in `KDXTrackerServ.stg`. <!-- [S tracker `FUN_0804c7a8`] --> The
+  name and the description are the tracker's own, from the general section of
+  its settings. <!-- [S tracker `FUN_0804df70`] -->
+
+Both take the Login and the six groups from the tracker entry, and send one
+datagram for each entry that has an address. <!-- [S server `FUN_08060e4c`,
+tracker `FUN_0804df70`] --> Tracker 1.110 adds `:10800` to an address without a
+port, and sends again every 400000 ms while its Register with Trackers flag is
+on. <!-- [S tracker `FUN_0804df70`, `FUN_0804e350`, `FUN_080a3090`] --> No
+capture has a registration from a tracker yet.
+
 Struct `Registration` (dynamic):<a id="sRegistration"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `char[4]` | `protocol` | not stored. `"%KDX"` (0x254b4458) <!-- [S tracker `FUN_0804c048`; O frame 23] --> |
 | 0x04 | 2 | `u16` | `version` | not stored. 0x0010. The tracker drops any other value. <!-- [S tracker `FUN_0804c048`; O frame 23] --> |
-| 0x06 | 2 | `u16` | `flags` | Bit 0 is set if the sender is a tracker. Server 1.620 sends 0, and Tracker 1.110 sends 1. <!-- [O frames 23, 78] --> |
+| 0x06 | 2 | `u16` | `flags` | Bit 0 is set if the sender is a tracker. Server 1.620 sends 0, <!-- [O frames 23, 78] --> and Tracker 1.110 sends 1. <!-- [S tracker `FUN_0804df70`] --> |
 | 0x08 | 4 | `u32` | `checksum` | not stored. See [Checksum](#checksum). |
-| 0x0c | 12 | `u96` | `server_id` | Three random words that Server 1.620 makes on its first run and keeps in its settings. <!-- [S server `FUN_080535b4`] --> Tracker 1.110 ignores it. |
-| 0x18 | 4 | `u32` | `server_port` | The server's TCP port; a tracker forwards it unchanged. Server 1.620 keeps it at settings +0x258, 10700 by default. |
-| 0x1c | 8 | `u8[8]` | `ignored_1c` | 0 as sent |
-| 0x24 | 2 | `u16` | `users` | The number of users logged in. The server keeps it XORed with 0x2ba9 in memory, and sends it plain. <!-- [S server `FUN_080528c8`, `FUN_0804a930`] --> |
-| 0x26 | 13 | `u8[13]` | `ignored_26` | 0 as sent |
-| 0x33 | 1 | `u8` | `string0_len` |  |
+| 0x0c | 12 | `u96` | `server_id` | Three random words that the sender makes on its first run and keeps in its settings. No tracker reads it. |
+| 0x18 | 4 | `u32` | `server_port` | The sender's TCP port. Server 1.620 keeps it at settings +0x258, 10700 by default. |
+| 0x1c | 8 | `u8[8]` | `ignored_1c` | Unused: 0 from every sender. |
+| 0x24 | 2 | `u16` | `users` | The number of users logged in. A tracker sends the number of servers that it lists. |
+| 0x26 | 13 | `u8[13]` | `ignored_26` | Unused: 0 from every sender. |
+| 0x33 | 1 | `u8` | `ignored_33_len` |  |
 | 0x34 | 1 | `u8` | `login_len` |  |
 | 0x35 | 1 | `u8` | `name_len` |  |
 | 0x36 | 1 | `u8` | `description_len` |  |
-| 0x37 | 1 | `u8` | `string4_len` |  |
+| 0x37 | 1 | `u8` | `ignored_37_len` |  |
 | 0x38 | 6 | `u8[6]` | `groups_len` |  |
-| 0x3e | 1 | `u8` | `string11_len` |  |
-| 0x3f | 1 | `u8` | `string12_len` |  |
-| 0x40 | `string0_len` | `str` | `string0` | Empty from Server 1.620 |
-|  | `login_len` | `str` | `login` | The Login of the tracker entry in the server's settings. The tracker skips it. |
+| 0x3e | 1 | `u8` | `ignored_3e_len` |  |
+| 0x3f | 1 | `u8` | `ignored_3f_len` |  |
+| 0x40 | `ignored_33_len` | `str` | `ignored_33` | Unused: empty from every sender. |
+|  | `login_len` | `str` | `login` | The Login of the sender's tracker entry. The tracker skips it. |
 |  | `name_len` | `str` | `name` | The server name. |
 |  | `description_len` | `str` | `description` | The server description. |
-|  | `string4_len` | `str` | `string4` | Empty from Server 1.620 |
+|  | `ignored_37_len` | `str` | `ignored_37` | Unused: empty from every sender. |
 |  | `groups_len` | `str[6]` | `groups` | The group names of the tracker entry. Server 1.620 sends its Groups field as group 0, as typed. |
-|  | `string11_len` | `str` | `string11` | not stored. Empty from Server 1.620 |
-|  | `string12_len` | `str` | `string12` | not stored. Empty from Server 1.620 |
+|  | `ignored_3e_len` | `str` | `ignored_3e` | Unused: empty from every sender. |
+|  | `ignored_3f_len` | `str` | `ignored_3f` | Unused: empty from every sender. |
 |  | pad4 | `u8[]` | `padding` | The datagram is padded to a multiple of 4. Server 1.620 does not clear the padding. |
 
 ## Checksum
@@ -115,6 +149,16 @@ true: <!-- [S tracker `FUN_0804c048`] -->
 - The 13 length bytes at 0x33 to 0x3f are not all 0, and 0x40 plus their sum
   fits in the datagram.
 - The checksum, computed over the received length, matches.
+
+The tracker reads only the flags, the port, the users, the lengths, the name,
+the description, and the groups. It steps over the Login, `ignored_33`, and
+`ignored_37` by their lengths, and counts `ignored_3e` and `ignored_3f` only in
+the length check. It never reads the server ID or the bytes at 0x1c and 0x26.
+<!-- [S tracker `FUN_0804c048`, `FUN_0804b604`, `FUN_0804b960`] --> Tracker
+1.110 for Windows reads the same fields. <!-- [S tracker `FUN_00402960`,
+`FUN_00402040`, `FUN_00402330`] --> So no tracker that knows this format reads
+the server ID. Only trackers receive the datagram, so the server ID probably has
+no reader at all. <!-- [I] -->
 
 ## Tracker side
 
@@ -147,7 +191,9 @@ arrival time of frame 255, not of frame 23. <!-- [O] -->
 The tracker removes records that it has not seen for more than 850 seconds
 (0x352). The sweep runs from the [700 Get Tracker Group
 List](messages/tracker.md#m700) handler, at most once every 600 seconds. Both
-use `time()`. <!-- [S
-`FUN_0804abf4`, `FUN_08085b84`, `FUN_080a2c94`] --> Tracker 0.902 has the same
+compare `time()` values, which count seconds, and a record's last-seen time is
+also from `time()`. <!-- [S `FUN_0804abf4`, `FUN_0804b604`, `FUN_0804b960`,
+`FUN_08085b84`, `FUN_080a2c94`] --> So a record can stay listed for up to about
+1450 seconds after its last registration. <!-- [I] --> Tracker 0.902 has the same
 sweep with the same values, in seconds from the Mac's `GetDateTime`. <!-- [S
 tracker `FUN_100005f0`, tracker `FUN_10001250`] -->

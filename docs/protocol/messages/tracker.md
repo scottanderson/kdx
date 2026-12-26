@@ -6,8 +6,11 @@ Message types [700 to 721](#m700) are what a client and a tracker exchange over
 TCP, after the login that [tracker.md](../tracker.md#browsing-tcp) describes.
 The tracker also sends [1 Status](status.md#tracker-form) in its short form. It
 answers [115 Get My Address](session.md#m115) as a server does: the reply, [116
-Your Address](session.md#m116), holds the peer's address as a Pascal
-string. <!-- [S `FUN_0804b378`] -->
+Your Address](session.md#m116), holds the peer's address as a Pascal string,
+`a.b.c.d:port`. The tracker formats the address when it accepts the
+connection. <!-- [S `FUN_0804b378`, `FUN_0804bd9c`, `FUN_080a8a88`,
+`FUN_0806b2bc`] --> No capture has [115 Get My Address](session.md#m115) to a
+tracker yet.
 
 <!-- An [O] tag that gives only a frame number cites captures/linux-tracker.pcapng. -->
 
@@ -52,12 +55,18 @@ Struct `GroupListEntry` (dynamic):<a id="sGroupListEntry"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 2 | `u16` | `servers` | The number of servers in the group. |
-| 0x02 | 4 | `u8[4]` | `value_02` | The tracker does not set it, and the client ignores it. <!-- [S client `FUN_08068bcc`] --> |
+| 0x02 | 4 | `u8[4]` | `ignored_02` | Unused: 0 from the tracker, and the client ignores it. |
 | 0x06 | 1 | `u8` | `name_len` |  |
 | 0x07 | 1 | `u8` | `description_len` |  |
 | 0x08 | `name_len` | `str` | `name` |  |
 |  | `description_len` | `str` | `description` |  |
-|  | pad4 | `u8[]` | `padding` |  |
+|  | pad4 | `u8[]` | `padding` | 0 from the tracker. |
+
+The tracker builds the reply in a buffer that it clears first. It writes only
+the count, and in each record the servers, the two lengths, and the strings. So
+`ignored_02` and the padding are 0. <!-- [S `FUN_0804abf4`, `FUN_080a1684`] -->
+The client reads only the servers, the lengths, and the strings. <!-- [S client
+`FUN_08068bcc`] -->
 
 ## <a id="m702"></a>702 Get Tracker Server List
 
@@ -79,15 +88,17 @@ Struct `GetServerList` (dynamic):<a id="sGetServerList"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 2 | `u8[2]` | `ignored_00` | 0 as sent. |
+| 0x00 | 2 | `u8[2]` | `ignored_00` | Unused: 0 from the client. |
 | 0x02 | 1 | `u8` | `group_len` |  |
-| 0x03 | 1 | `u8` | `ignored_03` | 0 as sent. |
+| 0x03 | 1 | `u8` | `ignored_03` | Unused: 0 from the client. |
 | 0x04 | `group_len` | `str` | `group` |  |
 
 A payload shorter than 4 bytes plus the name gets 0x10002, and an unknown group
 gets 0x1000c. <!-- [O `captures/kdx-cli-tracker.pcapng` frame 39] --> Group
-names must match byte for byte. <!-- [S] --> The reply is [703 Tracker Server
-List](#m703).
+names must match byte for byte. <!-- [S] --> Client 1.620 beta 5 sets bytes
+0x00, 0x01, and 0x03 to 0, and the tracker reads only the length at 0x02 and the
+name. <!-- [S `FUN_0804adcc`, client `FUN_08069ac4`] --> The reply is [703
+Tracker Server List](#m703).
 
 ## <a id="m703"></a>703 Tracker Server List
 
@@ -112,10 +123,10 @@ Struct `ServerListEntry` (dynamic):<a id="sServerListEntry"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 8 | `u64` | `first_seen` | Milliseconds since 1900; see [encodings.md](../encodings.md#times). Frame 37 holds the time that registration 23 arrived. <!-- [O] --> |
-| 0x08 | 6 | `u8[6]` | `ignored_08` | 0 as sent. |
+| 0x08 | 6 | `u8[6]` | `ignored_08` | Unused: 0 from the tracker. |
 | 0x0e | 2 | `u16` | `flags` | From the registration. |
 | 0x10 | 2 | `u16` | `users` |  |
-| 0x12 | 6 | `u8[6]` | `ignored_12` | 0 as sent. |
+| 0x12 | 6 | `u8[6]` | `ignored_12` | Unused: 0 from the tracker. |
 | 0x18 | 1 | `u8` | `address_len` | 6: the address and the port. |
 | 0x19 | 1 | `u8` | `name_len` |  |
 | 0x1a | 1 | `u8` | `description_len` |  |
@@ -124,8 +135,15 @@ Struct `ServerListEntry` (dynamic):<a id="sServerListEntry"></a>
 | 0x20 | 2 | `u16` | `port` | TCP port. |
 | 0x22 | `name_len` | `str` | `name` |  |
 |  | `description_len` | `str` | `description` |  |
-|  | `extra_len` | `u8[]` | `extra` | Length 0. |
-|  | pad4 | `u8[]` | `padding` |  |
+|  | `extra_len` | `u8[]` | `extra` | Unused: length 0 from the tracker. |
+|  | pad4 | `u8[]` | `padding` | Not cleared by the tracker. |
+
+The tracker writes 0 at 0x08 to 0x0d and 0x12 to 0x17, and a length of 0 for
+`extra`. It does not clear the buffer, so the padding holds whatever the memory
+held. <!-- [S `FUN_0804adcc`, `FUN_080a15d0`] --> The client reads the first-seen
+time, the flags, the users, the four lengths, the address, the name, and the
+description. It uses `extra_len` only to find the next record. <!-- [S client
+`FUN_08068da0`] -->
 
 `kdx-proto` re-encodes [701 Tracker Group List](#m701), [702 Get Tracker Server
 List](#m702), and [703 Tracker Server List](#m703) from frames 34, 36, 37, 57,
@@ -167,11 +185,13 @@ has size 0 and the offset where it would start. <!-- [O frames 80, 82, 237, 240]
 
 ### Sections
 
-Sections 0, 1, 2, 4, and 5 are in use. Sections 3 and 6 to 11 have offset 0,
-size 0, and a present byte of 0, <!-- [O frames 80, 82, 237, 240] --> and the
-parser reads neither their table entries nor their present bytes. <!-- [S
-`FUN_0804d63c`] --> The parser rejects a blob that is shorter than 0x78 bytes,
-or that does not have the protocol, the sub-protocol, and version 1. <!-- [S
+Sections 0, 1, 2, 4, and 5 are in use. Sections 3 and 6 to 11 are unused. They
+have offset 0, size 0, and a present byte of 0, <!-- [O frames 80, 82, 237, 240]
+--> and neither the tracker's parser nor the client's reads their table entries
+or their present bytes. The tracker and the client both leave them 0. <!-- [S
+`FUN_0804d63c`, `FUN_0804cd88`, client `FUN_0806b1b0`, client `FUN_0806b68c`]
+--> The parser rejects a blob that is shorter than 0x78 bytes, or that does not
+have the protocol, the sub-protocol, and version 1. <!-- [S
 `FUN_0804d63c`] --> The client builds the sections in the order general,
 upstream trackers, groups, admin, greeting. So admin (5) comes before greeting
 (4) in the file. <!-- [S `FUN_0806b68c`; O frames 80, 82, 237, 240] -->
@@ -196,16 +216,16 @@ Struct `GeneralSettings` (dynamic):<a id="sGeneralSettings"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u16[4]` | `limits` | Four limits, from the file only. 0 in 711. |
-| 0x08 | 24 | `u8[24]` | `ignored_08` |  |
+| 0x00 | 8 | `i16[4]` | `limits` | Four values from the file only. 0 in 711. Not decidable from the Linux builds. |
+| 0x08 | 24 | `u8[24]` | `ignored_08` | Unused: 0. |
 | 0x20 | 4 | `u32` | `flags` | Bit 0: Register with Trackers. Bit 1: Enable Greeting. |
 | 0x24 | 4 | `u32` | `tracker_port` | 0, or a value above 0xfffe, means 10800. |
-| 0x28 | 4 | `u8[4]` | `ignored_28` |  |
-| 0x2c | 12 | `u96` | `server_id` | From the file only. |
-| 0x38 | 14 | `u8[14]` | `ignored_38` |  |
+| 0x28 | 4 | `u8[4]` | `ignored_28` | Unused: 0. |
+| 0x2c | 12 | `u96` | `server_id` | From the file only. 0 in 711. |
+| 0x38 | 14 | `u8[14]` | `ignored_38` | Unused: 0. |
 | 0x46 | 1 | `u8` | `name_len` |  |
 | 0x47 | 1 | `u8` | `description_len` |  |
-| 0x48 | 4 | `u8[4]` | `ignored_48` | `kdx-proto` does not keep these bytes. |
+| 0x48 | 4 | `u8[4]` | `ignored_48` | Unused: 0. |
 | 0x4c | `name_len` | `str` | `name` |  |
 |  | `description_len` | `str` | `description` |  |
 |  | pad4 | `u8[]` | `padding` |  |
@@ -216,44 +236,66 @@ Enable Greeting alone is `00 00 00 02`. <!-- [O frame 82] --> The tracker clears
 bit 0 when the name is empty, or when no upstream tracker has an address. That
 includes an absent upstream section. The tracker keeps 63 bytes of the name and
 255 of the description. A port of 0, or above 0xfffe, means
-10800. The tracker reads the limits and the server ID from the file only.
+10800.
+
+The tracker reads the limits and the server ID only when it loads
+`KDXTrackerServ.stg`, and writes them only when it saves the file. For [711
+TrackerServ Settings Info](#m711) it writes 0 there, and it ignores them in [712
+Set TrackerServ Settings](#m712). <!-- [S `FUN_0804d63c`, `FUN_0804cd88`,
+`FUN_0804cb90`] --> The server ID is the one that the tracker sends at 0x0c of
+its own registrations; see [udp.md](../udp.md#senders). <!-- [S `FUN_0804df70`,
+`FUN_0804c7a8`] --> The tracker loads the limits as four signed 16-bit
+values. No code reads them except the code that saves the file, in Tracker
+1.110 for Linux <!-- [S `FUN_0804d63c`, `FUN_0804cd88`] --> and for Windows,
+<!-- [S tracker `FUN_00404360`, `FUN_00403840`] --> and the client never sees
+them. <!-- [S client `FUN_0806b1b0`] --> Tracker 0.902 for Mac has no settings
+in this format. So their meaning is not decidable from the Linux builds, and no
+other build gives it either.
+
+The other bytes before 0x4c are unused. The tracker and the client build the
+section in a cleared buffer and write only the fields above, and neither
+reads the other bytes. <!-- [S `FUN_0804cd88`, `FUN_0804d63c`, client
+`FUN_0806b68c`, client `FUN_0806b1b0`] -->
 
 ### Upstream trackers
 
-The section is a run of entries. It is not verified whether each one is padded
-to a multiple of 4. <!-- [I] --> The strings are the same as in the server's
-tracker entry.
+The section is a run of entries. Each entry is 0x20 bytes and the strings,
+padded to a multiple of 4. <!-- [S `FUN_0804e81c`, `FUN_0804cd88`, client
+`FUN_0808ae34`, client `FUN_0808ac18`] --> The strings are the same as in the
+server's tracker entry.
 
 Struct `UpstreamTracker` (dynamic):<a id="sUpstreamTracker"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u8[8]` | `ignored_00` |  |
-| 0x08 | 12 | `u8[12]` | `ignored_08` | Raw bytes. |
+| 0x00 | 8 | `u8[8]` | `ignored_00` | Unused: 0. |
+| 0x08 | 12 | `u8[12]` | `ignored_08` | Unused. The tracker keeps them and writes them back. |
 | 0x14 | 1 | `u8` | `name_len` |  |
 | 0x15 | 1 | `u8` | `comments_len` |  |
 | 0x16 | 1 | `u8` | `address_len` |  |
 | 0x17 | 1 | `u8` | `login_len` |  |
-| 0x18 | 1 | `u8` | `key_len` |  |
-| 0x19 | 1 | `u8` | `unused_len` |  |
-| 0x1a | 1 | `u8` | `group_0_len` |  |
-| 0x1b | 1 | `u8` | `group_1_len` |  |
-| 0x1c | 1 | `u8` | `group_2_len` |  |
-| 0x1d | 1 | `u8` | `group_3_len` |  |
-| 0x1e | 1 | `u8` | `group_4_len` |  |
-| 0x1f | 1 | `u8` | `group_5_len` |  |
+| 0x18 | 1 | `u8` | `password_key_len` |  |
+| 0x19 | 1 | `u8` | `ignored_19_len` |  |
+| 0x1a | 6 | `u8[6]` | `groups_len` |  |
 | 0x20 | `name_len` | `str` | `name` |  |
 |  | `comments_len` | `str` | `comments` |  |
 |  | `address_len` | `str` | `address` |  |
 |  | `login_len` | `str` | `login` |  |
-|  | `key_len` | `u8[]` | `key` |  |
-|  | `unused_len` | `str` | `unused` |  |
-|  | `group_0_len` | `str` | `group_0` |  |
-|  | `group_1_len` | `str` | `group_1` |  |
-|  | `group_2_len` | `str` | `group_2` |  |
-|  | `group_3_len` | `str` | `group_3` |  |
-|  | `group_4_len` | `str` | `group_4` |  |
-|  | `group_5_len` | `str` | `group_5` |  |
+|  | `password_key_len` | `u8[]` | `password_key` | The client sends length 0. |
+|  | `ignored_19_len` | `str` | `ignored_19` | Unused. The tracker keeps it and writes it back. |
+|  | `groups_len` | `str[6]` | `groups` |  |
+|  | pad4 | `u8[]` | `padding` | 0 from the tracker. <!-- [S `FUN_0804cd88`, `FUN_080a1684`] --> |
+
+The tracker keeps the 12 bytes at 0x08 and all 12 strings of each entry, and
+writes them back as they are. Of these, it uses only the address, the login, and
+the groups, to register upstream. <!-- [S `FUN_0804e81c`, `FUN_0804cd88`,
+`FUN_0804df70`] --> The client writes 0 in the first 0x20 bytes except the
+lengths, and writes the name, the comments, the address, the login, and up to
+six groups. It writes no key and no `ignored_19` string. When it reads an entry,
+it takes the key only if its length is 0x20, and it steps over `ignored_19`. It
+never reads the bytes before 0x14. <!-- [S client `FUN_0808ae34`, client
+`FUN_0808ac18`] --> So the bytes at 0x00 and 0x08 and the `ignored_19` string
+have no reader.
 
 ### Groups
 
@@ -265,16 +307,19 @@ Struct `SettingsGroup` (dynamic):<a id="sSettingsGroup"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 12 | `u8[12]` | `ignored_00` |  |
-| 0x0c | 4 | `u32` | `flags` | Set when the name contains `tracker`. 0 in 711. |
-| 0x10 | 2 | `u16` | `value_10` | Nothing sets it. |
-| 0x12 | 2 | `u16` | `value_12` | Nothing sets it. |
-| 0x14 | 4 | `u8[4]` | `ignored_14` |  |
+| 0x00 | 12 | `u8[12]` | `ignored_00` | Unused: 0. |
+| 0x0c | 4 | `u8[4]` | `ignored_0c` | Unused: 0. |
+| 0x10 | 2 | `u8[2]` | `ignored_10` | Unused: 0 from the tracker. |
+| 0x12 | 2 | `u8[2]` | `ignored_12` | Unused: 0 from the tracker. |
+| 0x14 | 4 | `u8[4]` | `ignored_14` | Unused: 0. |
 | 0x18 | 1 | `u8` | `name_len` |  |
 | 0x19 | 1 | `u8` | `description_len` |  |
-| 0x1a | 2 | `u8[2]` | `ignored_1a` | The parser counts these as two more lengths. <!-- [S] --> |
+| 0x1a | 1 | `u8` | `ignored_1a_len` | 0 from the tracker and the client. |
+| 0x1b | 1 | `u8` | `ignored_1b_len` | 0 from the tracker and the client. |
 | 0x1c | `name_len` | `str` | `name` |  |
 |  | `description_len` | `str` | `description` |  |
+|  | `ignored_1a_len` | `str` | `ignored_1a` | Unused. |
+|  | `ignored_1b_len` | `str` | `ignored_1b` | Unused. |
 |  | pad4 | `u8[]` | `padding` |  |
 
 The tracker sets a group's flag (0x0c in memory) when its name contains
@@ -284,23 +329,42 @@ so a new group `Lab` goes between General and Macintosh (frame 247). <!-- [S; O]
 --> After it parses the section, the tracker adds the groups `General` and
 `Trackers` back if they are missing.
 
+Of each record, the tracker's parser and the client's reader take only the name
+and the description. Both count the bytes at 0x1a and 0x1b as the lengths of
+two more strings, and step over them. <!-- [S `FUN_0804d63c`, `FUN_0804aa30`,
+client `FUN_0806a930`] --> So their order in the table is only the likely one.
+<!-- [I] --> The tracker computes the group's flag from the name, and does not
+write it in the record: 0x0c is 0. At 0x10 and 0x12 it writes two 16-bit fields
+of the group that nothing sets, so they are 0. <!-- [S
+`FUN_0804cd88`, `FUN_0804aa30`] --> The client writes only the two lengths and
+the strings. <!-- [S client `FUN_0806a990`] --> All the other bytes before
+0x1c are 0, from cleared buffers. <!-- [S `FUN_0804cd88`, client `FUN_0806a990`] -->
+
 ### Admin
 
 Struct `AdminSettings` (dynamic):<a id="sAdminSettings"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 7 | `u8[7]` | `ignored_00` |  |
-| 0x07 | 1 | `u8` | `flags_07` | Bit 0: a key follows. |
+| 0x00 | 7 | `u8[7]` | `ignored_00` | Unused: 0. |
+| 0x07 | 1 | `u8` | `flags_07` | Bit 0: a key follows. The other bits are unused: 0. |
 | 0x08 | 32 | `u8[32]` | `key` | The `AccountKey` of the password. [711 TrackerServ Settings Info](#m711) leaves it out. |
-| 0x28 | 104 | `u8[104]` | `ignored_28` |  |
+| 0x28 | 104 | `u8[104]` | `ignored_28` | Unused: 0. |
 | 0x90 | 1 | `u8` | `login_len` |  |
-| 0x91 | 3 | `u8[3]` | `ignored_91` |  |
+| 0x91 | 3 | `u8[3]` | `ignored_91` | Unused: 0. |
 | 0x94 | `login_len` | `str` | `login` |  |
 |  | pad4 | `u8[]` | `padding` |  |
 
 The key is the `AccountKey` of the password, as for a server account. Frame 82
 holds the key of `lab-tracker-pw!2`. <!-- [O] -->
+
+The tracker's parser reads only bit 0 of 0x07, the key, the login length, and
+the login. The client's reader takes only the login. <!-- [S `FUN_0804d63c`,
+client `FUN_0806b1b0`] --> The tracker writes flags bit 0 and the key only in
+its file, and the login in both the file and [711 TrackerServ Settings
+Info](#m711). The client writes 0x94 zero bytes, then sets bit 0 and the key
+when the password field is filled, and the login. <!-- [S `FUN_0804cd88`, client
+`FUN_0806b68c`] --> So all the other bytes are unused, and 0.
 
 ### Greeting
 
@@ -436,10 +500,16 @@ Struct `TrackerStats` (56 bytes):<a id="sTrackerStats"></a>
 | 0x00 | 8 | `u64` | `start_time` | Milliseconds since 1900. |
 | 0x08 | 8 | `u64` | `connections_accepted` | TCP connections accepted (`DAT_08104b00`). |
 | 0x10 | 8 | `u64` | `datagrams_received` | UDP datagrams received (`DAT_08104b04`). |
-| 0x18 | 8 | `u8[8]` | `ignored_18` | 0 as sent. |
+| 0x18 | 8 | `u8[8]` | `ignored_18` | Unused: 0. |
 | 0x20 | 4 | `u32` | `hours` |  |
 | 0x24 | 4 | `u32` | `connections` | TCP connections open now (tracker +0x1c). |
 | 0x28 | 4 | `u32` | `servers` | The number of records listed. |
-| 0x2c | 12 | `u8[12]` | `ignored_2c` | 0 as sent. |
+| 0x2c | 12 | `u8[12]` | `ignored_2c` | Unused: 0. |
+
+The tracker clears the 0x38 bytes and writes only the named fields. So 0x18 to
+0x1f and 0x2c to 0x37 are 0. `connections_accepted` and `datagrams_received`
+are 32-bit counters, sent as u64 with a high word of 0. <!-- [S `FUN_0804b180`]
+--> The client needs at least 0x38 bytes, and reads only the named fields. <!--
+[S client `FUN_080692d0`] -->
 
 `kdx-proto` re-encodes frame 86 byte for byte. <!-- [O] -->
