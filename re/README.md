@@ -209,6 +209,7 @@ Message types the protocol reference does not cover yet are listed in
 | `0x0804b114` | post-login: sends [105 Server Info](../docs/protocol/messages/session.md#m105), [107 Server Greeting](../docs/protocol/messages/session.md#m107), [106 Server Icon](../docs/protocol/messages/session.md#m106), [213 Must Join Chat](../docs/protocol/messages/chat.md#m213) |
 | `0x0804b6d4` / `0x0804b738` | [110 Set Mini User Icon](../docs/protocol/messages/session.md#m110) handler / send [107 Server Greeting](../docs/protocol/messages/session.md#m107) |
 | `0x08061d80` | write a server history record and push [183 Server History Added](../docs/protocol/messages/administration.md#m183) |
+| `0x0804a930` | close a connection and write its [history record](../docs/protocol/messages/administration.md#m184) by the connection's kind: 0xba, 0xbb, or 0x385 |
 | `0x080969f8` / `0x08069880` / `0x08096b4c` | file path: decode / validate / join to a host path |
 | `0x0804ef00` / `0x0804f8d0` | [422 Volume Info](../docs/protocol/messages/files.md#m422) builder (editable bits `caps & 2 \| 1`) / [423 Set Volume Info](../docs/protocol/messages/files.md#m423) handler |
 | `0x08096780` / `0x08096530` / `0x08094e6c` | Linux volume stubs: capabilities (0x39) / rename (throws 0x10005) / set comments (empty) |
@@ -230,6 +231,10 @@ Message types the protocol reference does not cover yet are listed in
 | `0x0804fc40` | per-request flood counter: warnings, then a 2-hour ban |
 | `0x0804b7c8` | timer: license reminder ([155 Rcv Broadcast Message](../docs/protocol/messages/administration.md#m155)) to users whose [118 (unnamed)](../docs/protocol/messages/session.md#m118) value was 0 |
 | `0x0804b9b0` | [142 Get Connection Monitor Info](../docs/protocol/messages/monitoring.md#m142): connection and transfer records |
+| `0x0804c42c` | [150 Disconnect User](../docs/protocol/messages/administration.md#m150): ban rule, [151 Disconnect Message](../docs/protocol/messages/administration.md#m151) |
+| `0x0804c8a8` | [152 Get User Info](../docs/protocol/messages/administration.md#m152), answered with [153 User Info](../docs/protocol/messages/administration.md#m153) |
+| `0x0804d1a8` | [154 Send Broadcast Message](../docs/protocol/messages/administration.md#m154) |
+| `0x08062674` / `0x080627f8` | [180 Server History Join](../docs/protocol/messages/administration.md#m180) / [182 Server History Leave](../docs/protocol/messages/administration.md#m182) |
 | `0x08061598` / `0x0806172c` | [174 Shutdown Server](../docs/protocol/messages/administration.md#m174) / [175 Upgrade Server Software](../docs/protocol/messages/administration.md#m175) |
 | `0x0806155c` | timer: shut down after [174 Shutdown Server](../docs/protocol/messages/administration.md#m174) and [175 Upgrade Server Software](../docs/protocol/messages/administration.md#m175); mode bit 2 halts, bit 1 reboots the host |
 | `0x080916e4` | run `/sbin/shutdown -h` or `-r now` |
@@ -269,6 +274,9 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x08080a88` / `0x0812efe0` | chat commands (`/away`, `/afk`, `/back`, `/xicon`) / the 20 FNV-1 hashes (seed 0) of the `/xicon` words |
 | `KDXClientBETA5-Lnx` | `0x0804e6b8` / `0x08128ed4` | menu command dispatcher / its jump table, by command ID |
 | `KDXClientBETA5-Lnx` | `0x0804d654` | build the [100 Set Identity](../docs/protocol/messages/session.md#m100) user record |
+| `KDXClientBETA5-Lnx` | `0x08052e60` / `0x08052fd4` | [151 Disconnect Message](../docs/protocol/messages/administration.md#m151) / [153 User Info](../docs/protocol/messages/administration.md#m153) handler |
+| `KDXClientBETA5-Lnx` | `0x0806cbb4` / `0x0806bf18` | [181 Server History Join (R)](../docs/protocol/messages/administration.md#m181) handler / read a history record |
+| `KDXClientBETA5-Lnx` | `0x0806cda0` | read a connection monitor record |
 | `KDXClientBETA5-Lnx` | `0x080542b4` | draw a user list row: account color strip, background (gradient with flag bit 2), text color |
 | `KDXClientBETA5-Lnx` | `0x080561c0` / `0x08056a54` | [102 User Changed](../docs/protocol/messages/session.md#m102) handler (color timer for flag bit 1) / add a user from a record |
 | `KDXClientBETA5-Lnx` | `0x0804c444` / `0x080672ec` | user icon: decode / encode (kind 1 or 3) |

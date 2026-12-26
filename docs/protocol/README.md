@@ -156,6 +156,10 @@ Bytes that `kdx-proto` does not keep as a field have one of these names:
 The notes of an `ignored_NN` row say what is known about its bytes, such as "0
 as sent". If a struct has only one such row, its name is `ignored`.
 
+A string that no receiver reads is also named `ignored_NN`, and `kdx-proto`
+keeps it. There, NN is the offset of its length byte, since the string itself
+has no fixed offset.
+
 This example is a record with ignored and reserved bytes, a name, and padding:
 
 Struct `ExampleRecord` (dynamic):<a id="sExampleRecord"></a>

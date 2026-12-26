@@ -194,6 +194,8 @@ pub(crate) struct Inner {
     pub history: History,
     /// The connections from each address, for the flood block.
     flood: ConnectionFlood,
+    /// The mode of a pending 174 Shutdown Server, or 0.
+    pub shutdown_mode: u8,
 }
 
 impl Inner {
@@ -662,12 +664,15 @@ impl SharedState {
     /// Departed and leaves the history. The history records 185 Disconnected,
     /// or 191 Login Failed after a failed handshake. The connection takes its
     /// transfer connections with it, and the others get 104 User Departed.
+    /// When the last connection closes during a shutdown, the server stops at once.
+    /// A connection in its handshake counts, and an attached transfer connection does not.
     pub(crate) fn remove(&self, user_id: u32) {
         let mut inner = self.lock();
         if let Some(at) = inner.users.iter().position(|e| e.user.user_id == user_id) {
             let entry = inner.users.remove(at);
             inner.leave_all(user_id);
             inner.history.members.retain(|&m| m != user_id);
+            let last_out = inner.shutdown_mode != 0 && inner.users.is_empty();
             drop(inner);
             let kind = if entry.login_failed {
                 MessageType::HISTORY_LOGIN_FAILED
@@ -687,6 +692,9 @@ impl SharedState {
             };
             self.send_all(MessageType::USER_DEPARTED, &departed.encode(), None);
             self.emit(ServerEvent::Disconnected { user_id });
+            if last_out {
+                self.shutdown();
+            }
             return;
         }
         for entry in &mut inner.users {
@@ -744,10 +752,10 @@ impl SharedState {
             time: crate::time::now(),
             kind,
             user_id: user.user_id,
-            ignored_10: [0; 0x32],
+            error_code: 0,
+            ignored_14: [0; 0x2e],
             ignored_44: 0,
             class_index: user.class_index,
-            ignored_4a: [0; 2],
             address: if user.user_id == 0 {
                 Vec::new()
             } else {
@@ -756,6 +764,8 @@ impl SharedState {
             nick: user.record.nick.clone(),
             login: user.login.clone(),
             detail: detail[..detail.len().min(0xff)].to_vec(),
+            ignored_4a: Vec::new(),
+            ignored_4b: Vec::new(),
             path,
             padding: Vec::new(),
         };
@@ -773,7 +783,9 @@ impl SharedState {
             }
         }
         drop(inner);
-        self.emit(ServerEvent::Recorded { record });
+        self.emit(ServerEvent::Recorded {
+            record: Box::new(record),
+        });
     }
 
     /// Gives a user the nick `wanted`, made unique; see [`Inner::unique_nick`].

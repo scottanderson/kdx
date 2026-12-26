@@ -62,12 +62,12 @@ pub(super) async fn monitor_info(ctx: &Ctx<'_>) -> Handled {
         records.push(MonitoredConnection {
             user_id: user.user_id,
             login_time: time::kdx_time(user.connected),
-            time_10: time::kdx_time(user.active),
-            time_18: now,
+            last_active: time::kdx_time(user.active),
+            now,
             class_index: user.class_index,
             nick: short(&user.record.nick),
             login: short(&login),
-            account: short(&class_name),
+            class_name: short(&class_name),
             address: short(user.address.to_string().as_bytes()),
             ..MonitoredConnection::default()
         });
@@ -185,8 +185,8 @@ pub(super) async fn user_info(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let info = UserInfo {
         user_id: user.user_id,
         login_time: time::kdx_time(user.connected),
-        time_10: time::kdx_time(user.active),
-        time_18: time::now(),
+        last_active: time::kdx_time(user.active),
+        now: time::now(),
         address: short(user.address.to_string().as_bytes()),
         nick: short(&user.record.nick),
         info: short(&user.record.info),
@@ -246,8 +246,9 @@ pub(super) async fn set_settings(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 /// 174 Shutdown Server.
 ///
 /// Every user gets 151 Disconnect Message, the server stops taking new
-/// connections, and it closes every connection 5 seconds later. The
-/// application decides what the mode asks of the computer.
+/// connections, and it closes every connection 5 seconds later, or as soon
+/// as the last one closes. The application decides what the mode asks of the
+/// computer.
 pub(super) fn shutdown(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let request = ShutdownServer::decode(payload).map_err(invalid)?;
     if request.mode & 7 == 0 {
@@ -265,6 +266,7 @@ pub(super) fn shutdown(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     };
     ctx.state
         .send_all(MessageType::DISCONNECT_MESSAGE, &notice.encode()?, None);
+    ctx.state.lock().shutdown_mode = request.mode;
     ctx.state.stop_listening();
     ctx.state.emit(ServerEvent::ShuttingDown {
         user_id: requester.user_id,
