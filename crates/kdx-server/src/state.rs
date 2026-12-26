@@ -1,4 +1,4 @@
-//! What every session shares: the user list, the chats, and the providers.
+//! What every session shares: the user list, the chats, the news, and the providers.
 
 use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, RwLock};
@@ -15,6 +15,7 @@ use crate::closing::{self, Closer, Closing, GRACE};
 use crate::config::{ConfigError, ServerConfig};
 use crate::error::StartError;
 use crate::event::ServerEvent;
+use crate::news::Newsgroup;
 use crate::providers::Providers;
 
 /// A connection in the user list, as the server sees it.
@@ -175,6 +176,8 @@ pub(crate) struct Inner {
     pub rooms: Vec<Room>,
     /// The number in the name of the last private chat, from 1 to 999.
     pub private_chat_number: u16,
+    /// The newsgroups, in list order.
+    pub newsgroups: Vec<Newsgroup>,
 }
 
 impl Inner {
@@ -302,6 +305,7 @@ impl SharedState {
     ) -> Result<Self, StartError> {
         config.check()?;
         let started = SystemTime::now();
+        let newsgroups = providers.news.groups()?;
         let rooms = providers
             .chats
             .chats()?
@@ -323,6 +327,7 @@ impl SharedState {
             table,
             inner: Mutex::new(Inner {
                 rooms,
+                newsgroups,
                 ..Inner::default()
             }),
             events: broadcast::channel(256).0,
