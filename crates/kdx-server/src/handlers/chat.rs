@@ -9,10 +9,10 @@ use kdx_proto::msg::chat::{
     PUBLIC_CHAT,
 };
 use kdx_proto::msg::Privilege;
-use kdx_proto::MessageType;
+use kdx_proto::{ErrorCode, MessageType};
 
 use super::{invalid, Ctx, Handled, Reply};
-use crate::error::{code, Refusal};
+use crate::error::Refusal;
 use crate::random::random;
 use crate::state::{Room, User};
 use crate::time;
@@ -37,7 +37,7 @@ const MAX_DESCRIPTION: usize = 0x7f;
 
 /// The session's user; every handler here runs for a logged-in user.
 fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
-    ctx.user().ok_or(Refusal(code::ACCESS_DENIED))
+    ctx.user().ok_or(Refusal(ErrorCode::ACCESS_DENIED))
 }
 
 /// A random chat ID of at least 2 that no chat has, or the next free one after it.
@@ -54,7 +54,7 @@ fn random_u32() -> Result<u32, Refusal> {
         Ok(bytes) => Ok(u32::from_be_bytes(bytes)),
         Err(err) => {
             tracing::warn!("no random bytes: {err}");
-            Err(Refusal(code::UNKNOWN))
+            Err(Refusal(ErrorCode::UNKNOWN))
         }
     }
 }
@@ -89,7 +89,7 @@ pub(super) fn create_private(ctx: &Ctx<'_>) -> Handled {
         .filter(|r| r.is_private() && r.members.contains(&ctx.user_id))
         .count();
     if joined > MAX_PRIVATE_CHATS {
-        return Err(Refusal(code::LIMIT));
+        return Err(Refusal(ErrorCode::LIMIT));
     }
     let chat_id = new_chat_id(&inner.rooms)?;
     let key = random_u32()?;
@@ -138,9 +138,9 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             .rooms
             .iter()
             .position(|r| r.record.chat_id == chat_id)
-            .ok_or(Refusal(code::NOT_FOUND))?;
+            .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
         if chat_id == PUBLIC_CHAT {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         inner.rooms.remove(at)
     };
@@ -162,13 +162,13 @@ pub(super) fn join(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let mut inner = ctx.state.lock();
     let room = inner
         .room_mut(request.chat_id)
-        .ok_or(Refusal(code::NOT_FOUND))?;
+        .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let admitted = request.key == room.record.key && user.in_classes(room.record.join_classes);
     if !user.can(Privilege::Override) && !admitted {
-        return Err(Refusal(code::ACCESS_DENIED));
+        return Err(Refusal(ErrorCode::ACCESS_DENIED));
     }
     if room.members.contains(&ctx.user_id) {
-        return Err(Refusal(code::EXISTS));
+        return Err(Refusal(ErrorCode::EXISTS));
     }
     let others = room.members.clone();
     room.members.push(ctx.user_id);
@@ -250,7 +250,7 @@ pub(super) fn send_text(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             return Ok(Reply::None);
         };
         if !user.allowed_by_classes(room.record.send_classes) {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         if !room.members.contains(&ctx.user_id) {
             return Ok(Reply::None);
@@ -278,7 +278,7 @@ pub(super) fn set_topic(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             return Ok(Reply::None);
         };
         if !user.allowed_by_classes(room.record.topic_classes) {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         if !room.members.contains(&ctx.user_id) {
             return Ok(Reply::None);
@@ -309,9 +309,9 @@ pub(super) fn invite(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         let inner = ctx.state.lock();
         let room = inner
             .room(request.chat_id)
-            .ok_or(Refusal(code::NOT_FOUND))?;
+            .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
         if !room.members.contains(&ctx.user_id) {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         let invitees: Vec<u32> = request
             .user_ids
@@ -379,7 +379,7 @@ pub(super) fn list(ctx: &Ctx<'_>) -> Handled {
 fn sent_record(payload: &[u8]) -> Result<ChatRecord, Refusal> {
     let sent = ChatRecord::decode(payload).map_err(invalid)?;
     if sent.name.is_empty() {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     Ok(ChatRecord {
         chat_id: sent.chat_id,
@@ -400,7 +400,7 @@ fn sent_record(payload: &[u8]) -> Result<ChatRecord, Refusal> {
 pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let mut record = sent_record(payload)?;
     if has_space(&record.irc_server) || has_space(&record.irc_channel) {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     let name = record.name.clone();
     {
@@ -424,7 +424,7 @@ pub(super) fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         .lock()
         .room(chat_id)
         .map(|r| r.record.clone())
-        .ok_or(Refusal(code::NOT_FOUND))?;
+        .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     ctx.record(MessageType::GET_CHAT, &record.name);
     Ok(Reply::Message(MessageType::CHAT_INFO, record.encode()?))
 }
@@ -444,9 +444,9 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         let mut inner = ctx.state.lock();
         let room = inner
             .room_mut(record.chat_id)
-            .ok_or(Refusal(code::NOT_FOUND))?;
+            .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
         if room.is_private() {
-            return Err(Refusal(code::PROTOCOL_BREACH));
+            return Err(Refusal(ErrorCode::PROTOCOL_BREACH));
         }
         room.record = record;
     }
@@ -460,9 +460,9 @@ pub(super) fn dcc_addresses(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let ChatId(chat_id) = ChatId::decode(payload).map_err(invalid)?;
     let members = {
         let inner = ctx.state.lock();
-        let room = inner.room(chat_id).ok_or(Refusal(code::NOT_FOUND))?;
+        let room = inner.room(chat_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
         if room.record.flags & ChatRecord::VOICE == 0 || !room.members.contains(&ctx.user_id) {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         room.members.clone()
     };

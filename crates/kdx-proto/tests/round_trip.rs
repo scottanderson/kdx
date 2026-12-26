@@ -35,7 +35,7 @@ use kdx_proto::msg::{
     Decoded, FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord, UserTransfer,
 };
 use kdx_proto::session::MessageType;
-use kdx_proto::AccountKey;
+use kdx_proto::{AccountKey, ErrorCode};
 
 mod common;
 
@@ -338,7 +338,7 @@ fn nonzero_gaps_round_trip() {
 
     // Status and server information.
     let error = Status::Error {
-        code: 1,
+        code: ErrorCode(1),
         request: MessageType(2),
         module: 0,
         line: 0,
@@ -403,7 +403,7 @@ fn nonzero_gaps_round_trip() {
         time: 0,
         kind: MessageType(184),
         user_id: 0,
-        error_code: 0,
+        error_code: ErrorCode(0),
         ignored_14: [0; 0x2e],
         ignored_44: 0,
         class_index: 0,

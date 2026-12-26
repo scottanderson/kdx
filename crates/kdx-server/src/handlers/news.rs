@@ -7,10 +7,10 @@ use kdx_proto::msg::news::{
     NewsgroupInfo, PostNewsMessage, NEWS_DELETE, NEWS_POST, NEWS_READ,
 };
 use kdx_proto::msg::Privilege;
-use kdx_proto::MessageType;
+use kdx_proto::{ErrorCode, MessageType};
 
 use super::{invalid, Ctx, Handled, Reply};
-use crate::error::{code, Causes, Refusal};
+use crate::error::{Causes, Refusal};
 use crate::news::Newsgroup;
 use crate::state::User;
 use crate::time;
@@ -41,7 +41,7 @@ const GUEST: &[u8] = b"guest";
 
 /// The session's user; every handler here runs for a logged-in user.
 fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
-    ctx.user().ok_or(Refusal(code::ACCESS_DENIED))
+    ctx.user().ok_or(Refusal(ErrorCode::ACCESS_DENIED))
 }
 
 /// `text` cut to `max` bytes.
@@ -61,7 +61,7 @@ fn count_u32(len: usize) -> u32 {
 fn sent_group(payload: &[u8]) -> Result<NewsgroupInfo, Refusal> {
     let sent = NewsgroupInfo::decode(payload).map_err(invalid)?;
     if sent.name.is_empty() {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     Ok(sent)
 }
@@ -117,7 +117,7 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let NewsgroupId(group_id) = NewsgroupId::decode(payload).map_err(invalid)?;
     let group = {
         let mut inner = ctx.state.lock();
-        let at = find(&inner.newsgroups, group_id).ok_or(Refusal(code::NOT_FOUND))?;
+        let at = find(&inner.newsgroups, group_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
         inner.newsgroups.remove(at)
     };
     save(ctx).await?;
@@ -129,7 +129,7 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 pub(super) fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let NewsgroupId(group_id) = NewsgroupId::decode(payload).map_err(invalid)?;
     let inner = ctx.state.lock();
-    let at = find(&inner.newsgroups, group_id).ok_or(Refusal(code::NOT_FOUND))?;
+    let at = find(&inner.newsgroups, group_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let group = &inner.newsgroups[at];
     let info = NewsgroupInfo {
         group_id: group.group_id,
@@ -154,7 +154,7 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let sent = sent_group(payload)?;
     {
         let mut inner = ctx.state.lock();
-        let at = find(&inner.newsgroups, sent.group_id).ok_or(Refusal(code::NOT_FOUND))?;
+        let at = find(&inner.newsgroups, sent.group_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
         apply(&mut inner.newsgroups[at], &sent);
     }
     save(ctx).await?;
@@ -209,7 +209,7 @@ pub(super) fn messages(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     let NewsgroupId(group_id) = NewsgroupId::decode(payload).map_err(invalid)?;
     let inner = ctx.state.lock();
-    let at = find(&inner.newsgroups, group_id).ok_or(Refusal(code::NOT_FOUND))?;
+    let at = find(&inner.newsgroups, group_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let group = &inner.newsgroups[at];
     let reply = if user.allowed_by_classes(group.read_classes) {
         let permissions = if user.can(Privilege::Override) {
@@ -238,7 +238,7 @@ pub(super) fn messages(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         };
         return Ok(Reply::Message(MessageType::NEWS_MESSAGES, header.encode()?));
     } else {
-        return Err(Refusal(code::ACCESS_DENIED));
+        return Err(Refusal(ErrorCode::ACCESS_DENIED));
     };
     let name = group.name.clone();
     drop(inner);
@@ -251,17 +251,17 @@ pub(super) fn message(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let user = requester(ctx)?;
     let id = NewsMessageId::decode(payload).map_err(invalid)?;
     let inner = ctx.state.lock();
-    let at = find(&inner.newsgroups, id.group_id).ok_or(Refusal(code::NOT_FOUND))?;
+    let at = find(&inner.newsgroups, id.group_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let group = &inner.newsgroups[at];
     if !user.allowed_by_classes(group.read_classes) {
-        return Err(Refusal(code::ACCESS_DENIED));
+        return Err(Refusal(ErrorCode::ACCESS_DENIED));
     }
     let message = group
         .messages
         .iter()
         .rev()
         .find(|m| m.message_id == id.message_id)
-        .ok_or(Refusal(code::NOT_FOUND))?;
+        .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     Ok(Reply::Message(
         MessageType::NEWS_MESSAGE,
         as_seen(&user, message).encode()?,
@@ -332,10 +332,10 @@ pub(super) async fn post(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let now = time::now();
     let (change, name, read_classes) = {
         let mut inner = ctx.state.lock();
-        let at = find(&inner.newsgroups, sent.group_id).ok_or(Refusal(code::NOT_FOUND))?;
+        let at = find(&inner.newsgroups, sent.group_id).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
         let group = &mut inner.newsgroups[at];
         if !user.allowed_by_classes(group.post_classes) {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         group.time = now;
         group.last_message_id = group.last_message_id.wrapping_add(1).max(1);
@@ -379,7 +379,7 @@ pub(super) async fn delete_message(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         };
         let group = &mut inner.newsgroups[at];
         if !user.allowed_by_classes(group.read_classes) {
-            return Err(Refusal(code::ACCESS_DENIED));
+            return Err(Refusal(ErrorCode::ACCESS_DENIED));
         }
         let name = group.name.clone();
         let found = group
@@ -392,7 +392,7 @@ pub(super) async fn delete_message(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
                     && !user.login.eq_ignore_ascii_case(GUEST)
                     && group.messages[at].login == user.login;
                 if !user.can(Privilege::DeleteNewsMessages) && !own_last {
-                    return Err(Refusal(code::ACCESS_DENIED));
+                    return Err(Refusal(ErrorCode::ACCESS_DENIED));
                 }
                 group.messages.remove(at);
                 Some(NewsMessageChange {

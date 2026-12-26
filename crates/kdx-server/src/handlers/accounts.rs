@@ -6,12 +6,12 @@ use kdx_proto::msg::admin::{
     Account, AccountClass, AccountClassIndex, AccountListEntry, AccountLogin, ChangeOwnPassword,
 };
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
-use kdx_proto::{AccountKey, MessageType};
+use kdx_proto::{AccountKey, ErrorCode, MessageType};
 use tokio::sync::MutexGuard;
 
 use super::{check_privilege, invalid, Ctx, Handled, Reply};
 use crate::account::{account_color, account_with_class, effective_privileges, merged_privileges};
-use crate::error::{code, Causes, Refusal};
+use crate::error::{Causes, Refusal};
 use crate::state::User;
 use crate::{limits, text, time};
 
@@ -59,7 +59,7 @@ fn check_grant(requester: &User, wanted: Privileges) -> Result<(), Refusal> {
     if wanted & !ignored & !held == Privileges::NONE {
         Ok(())
     } else {
-        Err(Refusal(code::PRIVILEGE_NOT_HELD))
+        Err(Refusal(ErrorCode::PRIVILEGE_NOT_HELD))
     }
 }
 
@@ -71,7 +71,7 @@ const fn sets(account: &Account, privilege: Privilege) -> bool {
 /// Refuses a target with Protected Account, unless the requester has Override.
 const fn check_protected(requester: &User, target: &Account) -> Result<(), Refusal> {
     if sets(target, Privilege::ProtectedAccount) && !requester.can(Privilege::Override) {
-        Err(Refusal(code::ACCESS_DENIED))
+        Err(Refusal(ErrorCode::ACCESS_DENIED))
     } else {
         Ok(())
     }
@@ -106,7 +106,7 @@ async fn begin<'a>(
 ) -> Result<(MutexGuard<'a, ()>, User), Refusal> {
     let changing = ctx.state.changing_accounts.lock().await;
     check_privilege(ctx, kind)?;
-    let user = ctx.user().ok_or(Refusal(code::ACCESS_DENIED))?;
+    let user = ctx.user().ok_or(Refusal(ErrorCode::ACCESS_DENIED))?;
     Ok((changing, user))
 }
 
@@ -176,7 +176,7 @@ pub(super) async fn get_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         .accounts
         .class(index)
         .await?
-        .ok_or(Refusal(code::NOT_FOUND))?;
+        .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     ctx.record(MessageType::GET_ACCOUNT_CLASS, &class.name);
     Ok(Reply::Message(
         MessageType::ACCOUNT_CLASS_INFO,
@@ -188,7 +188,7 @@ pub(super) async fn get_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 pub(super) async fn set_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let (_changing, user) = begin(ctx, MessageType::SET_ACCOUNT_CLASS).await?;
     if payload.len() < MIN_CLASS_LEN {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     let sent =
         AccountClass::decode_set(&without_editor(payload, CLASS_EDITOR_LEN_AT)).map_err(invalid)?;
@@ -197,7 +197,7 @@ pub(super) async fn set_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     accounts
         .class(sent.index)
         .await?
-        .ok_or(Refusal(code::NOT_FOUND))?;
+        .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let index = sent.index;
     let class = AccountClass {
         privileges: sent.privileges,
@@ -271,13 +271,13 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let class = accounts.class(sent.class_index).await?;
     check_grant(&user, merged_privileges(class.as_ref(), &sent))?;
     if !valid_login(&sent.login) {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     if accounts.account(&sent.login).await?.is_some() {
-        return Err(Refusal(code::EXISTS));
+        return Err(Refusal(ErrorCode::EXISTS));
     }
     if class.is_none() {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     let now = time::now();
     let account = Account {
@@ -300,9 +300,9 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         true => None,
         false => accounts.account(&login).await?,
     }
-    .ok_or(Refusal(code::NOT_FOUND))?;
+    .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     if sets(&target, Privilege::Override) {
-        return Err(Refusal(code::ACCESS_DENIED));
+        return Err(Refusal(ErrorCode::ACCESS_DENIED));
     }
     check_protected(&user, &target)?;
     accounts.delete(&login).await?;
@@ -320,7 +320,7 @@ pub(super) async fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         true => None,
         false => ctx.state.providers().accounts.account(&login).await?,
     }
-    .ok_or(Refusal(code::NOT_FOUND))?;
+    .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     let has_password = account.key != AccountKey::EMPTY_PASSWORD.0;
     account.key = [0; AccountKey::LEN];
     account.key[0] = u8::from(has_password);
@@ -343,17 +343,17 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         true => None,
         false => accounts.account(&current).await?,
     }
-    .ok_or(Refusal(code::NOT_FOUND))?;
+    .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     check_protected(&user, &old)?;
     if class.is_none() {
-        return Err(Refusal(code::INVALID_VALUE));
+        return Err(Refusal(ErrorCode::INVALID_VALUE));
     }
     if sent.login != current {
         if !valid_login(&sent.login) {
-            return Err(Refusal(code::INVALID_VALUE));
+            return Err(Refusal(ErrorCode::INVALID_VALUE));
         }
         if accounts.account(&sent.login).await?.is_some() {
-            return Err(Refusal(code::EXISTS));
+            return Err(Refusal(ErrorCode::EXISTS));
         }
     }
     let key = if sent.key == [0; AccountKey::LEN] {
@@ -437,7 +437,7 @@ pub(super) async fn change_own_password(ctx: &Ctx<'_>, payload: &[u8]) -> Handle
     let mut account = accounts
         .account(&user.login)
         .await?
-        .ok_or(Refusal(code::NOT_FOUND))?;
+        .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
     account.key = key.0;
     accounts.update(&user.login, account).await?;
     ctx.record(MessageType::CHANGE_OWN_PASSWORD, &[]);
@@ -470,7 +470,7 @@ mod tests {
         state.update_user(user.user_id, |u| u.privileges = Privileges::NONE);
         drop(changing);
         let refused = deleting.await.unwrap().unwrap_err();
-        assert_eq!(refused.0, code::ACCESS_DENIED);
+        assert_eq!(refused.0, ErrorCode::ACCESS_DENIED);
         let accounts = &state.providers().accounts;
         assert!(accounts.account(b"guest").await.unwrap().is_some());
     }

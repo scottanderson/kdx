@@ -48,7 +48,7 @@ use kdx_proto::msg::{
     Color, FilePath, PrivateMessage, Privileges, ServerInfo, Status, UserInfo, UserRecord,
 };
 use kdx_proto::registration::Registration;
-use kdx_proto::{AccountKey, MessageType};
+use kdx_proto::{AccountKey, ErrorCode, MessageType};
 
 use crate::{quoted, time_1900};
 
@@ -219,7 +219,7 @@ macro_rules! inline {
     )*};
 }
 
-scalars!(u8 u16 u32 u64 i16 bool MessageType Ipv4Addr Color gconsole::Color);
+scalars!(u8 u16 u32 u64 i16 bool ErrorCode MessageType Ipv4Addr Color gconsole::Color);
 inline!(u16 u32 i16 bool);
 
 impl Inline for Vec<u8> {
@@ -483,7 +483,7 @@ fields! {
     RcvBroadcast { user_id, ignored, relayed as hex, text }
     ShutdownServer { ignored_00, mode as hex, ignored_02, message }
     HistoryRecord {
-        time as time, kind, user_id, error_code as hex, ignored_14, ignored_44, class_index,
+        time as time, kind, user_id, error_code, ignored_14, ignored_44, class_index,
         address, nick, login, detail, ignored_4a, ignored_4b, path, padding as blob,
     }
     HistoryList { ignored, records }
@@ -675,7 +675,7 @@ impl Fields for Status {
                 extra,
                 ignored,
             } => {
-                out.field("code", &hex(&code));
+                out.line("code", code);
                 out.field("request", &request);
                 out.field("module", &hex(&module));
                 out.field("line", &line);
@@ -683,7 +683,7 @@ impl Fields for Status {
                 out.field("ignored", &hex(&ignored));
             }
             Self::TrackerError { code, request } => {
-                out.field("code", &hex(&code));
+                out.line("code", code);
                 out.field("request", &request);
             }
         }

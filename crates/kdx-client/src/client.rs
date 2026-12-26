@@ -13,7 +13,7 @@ use kdx_proto::msg::news::{
 use kdx_proto::msg::transfer::{DownloadFile, DownloadInfo, FileStrings, UploadFile, UploadReply};
 use kdx_proto::msg::{FilePath, PrivateMessage, ServerInfo, Status, UserInfo, UserRecord};
 use kdx_proto::session::{Header, MessageType};
-use kdx_proto::{AccountKey, ChallengeTable};
+use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
 use tokio::io::{AsyncRead, AsyncSeek, AsyncSeekExt, AsyncWrite};
 use tokio::net::{lookup_host, ToSocketAddrs};
 
@@ -21,12 +21,12 @@ use crate::{Connection, Login, Responses};
 
 /// A request the server refused with 1 Status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("server refused {request}: error {code:#x}")]
+#[error("server refused {request}: error {code}")]
 pub struct ServerError {
     /// The refused request's type.
     pub request: MessageType,
-    /// Error code, such as 0x10014 Access Denied.
-    pub code: u32,
+    /// Why the server refused it.
+    pub code: ErrorCode,
 }
 
 /// A message that no request waits for: one the server sent on its own, such as

@@ -4,9 +4,9 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use kdx_proto::msg::{FilePath, Privilege, Status};
-use kdx_proto::MessageType;
+use kdx_proto::{ErrorCode, MessageType};
 
-use crate::error::{code, Refusal};
+use crate::error::Refusal;
 use crate::state::{SharedState, User};
 
 mod accounts;
@@ -193,7 +193,7 @@ fn check_privilege(ctx: &Ctx<'_>, kind: MessageType) -> Result<(), Refusal> {
         {
             Ok(())
         }
-        _ => Err(Refusal(code::ACCESS_DENIED)),
+        _ => Err(Refusal(ErrorCode::ACCESS_DENIED)),
     }
 }
 
@@ -261,7 +261,7 @@ pub(crate) async fn dispatch(ctx: &Ctx<'_>, kind: MessageType, payload: &[u8]) -
         T::MOVE_FILE_FOLDER => files::move_items(ctx, payload).await,
         T::GET_FILE_FOLDER_INFO => files::info(ctx, payload).await,
         T::SET_FILE_FOLDER_INFO => files::set_info(ctx, payload).await,
-        T::LAUNCH_FILE => Err(Refusal(code::ACCESS_DENIED)),
+        T::LAUNCH_FILE => Err(Refusal(ErrorCode::ACCESS_DENIED)),
         T::EMPTY_TRASH => files::empty_trash(ctx).await,
         T::SET_VOLUME_INFO => unserved::set_volume_info(payload),
         T::GENERATE_CATALOG => unserved::generate_catalog(payload),
@@ -284,7 +284,7 @@ pub(crate) async fn dispatch(ctx: &Ctx<'_>, kind: MessageType, payload: &[u8]) -
 
 /// Refuses a malformed request with 0x10002, as most handlers do.
 pub(crate) fn invalid<E>(_: E) -> Refusal {
-    Refusal(code::INVALID_VALUE)
+    Refusal(ErrorCode::INVALID_VALUE)
 }
 
 /// The payload of 1 Status success with `value`.
@@ -293,7 +293,7 @@ pub(crate) fn success(value: u32) -> Vec<u8> {
 }
 
 /// The payload of 1 Status error for a request of type `request`.
-pub(crate) fn error(code: u32, request: MessageType) -> Vec<u8> {
+pub(crate) fn error(code: ErrorCode, request: MessageType) -> Vec<u8> {
     Status::Error {
         code,
         request,

@@ -8,18 +8,14 @@ use kdx_proto::msg::admin::Account;
 use kdx_proto::msg::chat::{ChatText, PUBLIC_CHAT};
 use kdx_proto::msg::{PrivateMessage, Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
-use kdx_proto::{AccountKey, ChallengeTable};
+use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
 use kdx_server::{Providers, Server, ServerConfig};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"admin-pw";
-const NOT_FOUND: u32 = 0x1_000c;
 #[cfg(unix)]
-const FILE_MISSING: u32 = 0x3_0067;
 #[cfg(unix)]
-const FOLDER_MISSING: u32 = 0x3_0068;
-const ACCESS_DENIED: u32 = 0x1_0014;
 const GENERAL_NEWS: u32 = 1;
 
 async fn start() -> SocketAddr {
@@ -51,7 +47,7 @@ async fn login(addr: SocketAddr, name: &[u8], password: &[u8]) -> anyhow::Result
     Client::login(addr, &login, &me, ChallengeTable::default()).await
 }
 
-fn code(err: &anyhow::Error) -> u32 {
+fn code(err: &anyhow::Error) -> ErrorCode {
     err.downcast_ref::<ServerError>()
         .expect("a 1 Status error")
         .code
@@ -119,7 +115,7 @@ async fn chat_and_private_messages() {
 
     admin.leave_chat(PUBLIC_CHAT).await.unwrap();
     let err = admin.join_chat(0x7777, 0).await.unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -156,7 +152,7 @@ async fn news() {
         .news_message(GENERAL_NEWS, message.message_id)
         .await
         .unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
     admin
         .delete_news(GENERAL_NEWS, message.message_id)
         .await
@@ -197,7 +193,7 @@ async fn accounts() {
 
     let mut member = login(addr, b"member", b"pw").await.unwrap();
     let err = member.account_classes().await.unwrap_err();
-    assert_eq!(code(&err), ACCESS_DENIED);
+    assert_eq!(code(&err), ErrorCode::ACCESS_DENIED);
     member.change_password(b"new-pw").await.unwrap();
     drop(member);
     assert!(login(addr, b"member", b"pw").await.is_err());
@@ -205,9 +201,9 @@ async fn accounts() {
 
     admin.delete_account(b"member").await.unwrap();
     let err = admin.delete_account(b"member").await.unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
     let err = admin.account(b"member").await.unwrap_err();
-    assert_eq!(code(&err), NOT_FOUND);
+    assert_eq!(code(&err), ErrorCode::NOT_FOUND);
 }
 
 /// A server whose files are in a new folder under the system's temporary folder.
@@ -240,7 +236,7 @@ async fn files() {
         .file_list(&kdx_proto::msg::FilePath::new(["nowhere"]))
         .await
         .unwrap_err();
-    assert_eq!(code(&err), FOLDER_MISSING);
+    assert_eq!(code(&err), ErrorCode::FOLDER_MISSING);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -270,6 +266,6 @@ async fn transfers() {
     let missing = kdx_proto::msg::FilePath::new(["gone.bin"]);
     let mut sink = std::io::Cursor::new(Vec::new());
     let err = admin.download(&missing, 0, &mut sink).await.unwrap_err();
-    assert_eq!(code(&err), FILE_MISSING);
+    assert_eq!(code(&err), ErrorCode::FILE_MISSING);
     let _ = std::fs::remove_dir_all(dir);
 }

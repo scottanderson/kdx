@@ -14,7 +14,7 @@ use kdx_proto::msg::news::{NewsgroupId, NewsgroupInfo};
 use kdx_proto::msg::server_info::ServerSettings;
 use kdx_proto::msg::{Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
-use kdx_proto::{AccountKey, Story};
+use kdx_proto::{AccountKey, ErrorCode, Story};
 use kdx_server::error::{StartError, StoreError};
 use kdx_server::settings::{InMemorySettingsProvider, SettingsProvider};
 use kdx_server::{ConfigError, Providers, Server, ServerConfig};
@@ -23,11 +23,6 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 const ADMIN_PASSWORD: &[u8] = b"lab-only-pw!1";
-const INVALID_VALUE: u32 = 0x1_0002;
-const PROTOCOL_BREACH: u32 = 0x1_0003;
-const NOT_FOUND: u32 = 0x1_000c;
-const EXISTS: u32 = 0x1_000d;
-const ACCESS_DENIED: u32 = 0x1_0014;
 
 async fn start(providers: Providers) -> SocketAddr {
     let table = kdx_test_tables::table(Story::Kdx);
@@ -74,7 +69,7 @@ async fn member(boss: &mut Client, addr: SocketAddr, name: &[u8], own: &[Privile
     login(addr, name, b"pw", name).await
 }
 
-fn code(err: &anyhow::Error) -> u32 {
+fn code(err: &anyhow::Error) -> ErrorCode {
     err.downcast_ref::<ServerError>()
         .expect("a 1 Status error")
         .code
@@ -190,7 +185,7 @@ async fn a_disconnect_needs_the_right_privileges() {
         .request(MessageType::DISCONNECT_USER, &disconnect(0xffff, 0, 0, b""))
         .await
         .unwrap_err();
-    assert_eq!(code(&unknown), NOT_FOUND);
+    assert_eq!(code(&unknown), ErrorCode::NOT_FOUND);
     let protected = kicker
         .request(
             MessageType::DISCONNECT_USER,
@@ -198,7 +193,7 @@ async fn a_disconnect_needs_the_right_privileges() {
         )
         .await
         .unwrap_err();
-    assert_eq!(code(&protected), ACCESS_DENIED);
+    assert_eq!(code(&protected), ErrorCode::ACCESS_DENIED);
     let ban = kicker
         .request(
             MessageType::DISCONNECT_USER,
@@ -206,12 +201,12 @@ async fn a_disconnect_needs_the_right_privileges() {
         )
         .await
         .unwrap_err();
-    assert_eq!(code(&ban), ACCESS_DENIED);
+    assert_eq!(code(&ban), ErrorCode::ACCESS_DENIED);
     let short = kicker
         .request(MessageType::DISCONNECT_USER, &[0; 0x17])
         .await
         .unwrap_err();
-    assert_eq!(code(&short), INVALID_VALUE);
+    assert_eq!(code(&short), ErrorCode::INVALID_VALUE);
 
     kicker
         .request(
@@ -252,7 +247,7 @@ async fn user_info_names_the_account_and_its_class() {
         .request(MessageType::GET_USER_INFO, &0xffff_u32.to_be_bytes())
         .await
         .unwrap_err();
-    assert_eq!(code(&missing), NOT_FOUND);
+    assert_eq!(code(&missing), ErrorCode::NOT_FOUND);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -265,7 +260,7 @@ async fn the_connection_monitor_lists_every_connection_while_open() {
         .request(MessageType::GET_CONNECTION_MONITOR_INFO, &[])
         .await
         .unwrap_err();
-    assert_eq!(code(&closed), PROTOCOL_BREACH);
+    assert_eq!(code(&closed), ErrorCode::PROTOCOL_BREACH);
     boss.send_checked(MessageType::OPEN_CONNECTION_MONITOR, &[])
         .await
         .unwrap();
@@ -298,7 +293,7 @@ async fn the_connection_monitor_lists_every_connection_while_open() {
         .request(MessageType::GET_CONNECTION_MONITOR_INFO, &[])
         .await
         .unwrap_err();
-    assert_eq!(code(&closed), PROTOCOL_BREACH);
+    assert_eq!(code(&closed), ErrorCode::PROTOCOL_BREACH);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -316,7 +311,7 @@ async fn the_history_records_logins_departures_and_requests() {
         .request(MessageType::SERVER_HISTORY_JOIN, &[])
         .await
         .unwrap_err();
-    assert_eq!(code(&again), EXISTS);
+    assert_eq!(code(&again), ErrorCode::EXISTS);
 
     let mut guest = login(addr, b"", b"", b"visitor").await;
     let address = format!(
@@ -504,17 +499,17 @@ async fn shutdown_needs_a_mode_and_the_privilege() {
         .request(MessageType::SHUTDOWN_SERVER, &request(1))
         .await
         .unwrap_err();
-    assert_eq!(code(&denied), ACCESS_DENIED);
+    assert_eq!(code(&denied), ErrorCode::ACCESS_DENIED);
     let no_mode = boss
         .request(MessageType::SHUTDOWN_SERVER, &request(8))
         .await
         .unwrap_err();
-    assert_eq!(code(&no_mode), INVALID_VALUE);
+    assert_eq!(code(&no_mode), ErrorCode::INVALID_VALUE);
     let upgrade = boss
         .request(MessageType::UPGRADE_SERVER_SOFTWARE, &[])
         .await
         .unwrap_err();
-    assert_eq!(code(&upgrade), 0x3_0067);
+    assert_eq!(code(&upgrade), ErrorCode::FILE_MISSING);
 }
 
 #[tokio::test]

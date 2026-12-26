@@ -5,10 +5,10 @@
 
 use kdx_proto::msg::admin::{FolderAccess, FolderAccessItem, GetFolderAccessList};
 use kdx_proto::msg::Privilege;
-use kdx_proto::MessageType;
+use kdx_proto::{ErrorCode, MessageType};
 
 use super::{Ctx, Handled, Reply};
-use crate::error::{code, Refusal};
+use crate::error::Refusal;
 use crate::folder_access::{find, order, valid_name};
 
 /// In 1106 Get Folder Access List, a user without View Folder Access gets no reply.
@@ -22,7 +22,7 @@ const LIST_BYTE: usize = 0xac - 0x90;
 /// The payload must be the record's length, padded to a multiple of 4,
 /// counting all 11 length bytes at 0xad.
 fn sent_record(payload: &[u8]) -> Result<FolderAccess, Refusal> {
-    let corrupt = Refusal(code::CORRUPT);
+    let corrupt = Refusal(ErrorCode::CORRUPT);
     if payload.len() < FolderAccess::HEADER_LEN {
         return Err(corrupt);
     }
@@ -59,13 +59,13 @@ async fn save(ctx: &Ctx<'_>) -> Result<(), Refusal> {
 pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let item = sent_record(payload)?;
     if !valid_name(&item.name) {
-        return Err(Refusal(code::INVALID_NAME));
+        return Err(Refusal(ErrorCode::INVALID_NAME));
     }
     let name = item.name.clone();
     {
         let mut inner = ctx.state.lock();
         if find(&inner.folder_access, &name).is_some() {
-            return Err(Refusal(code::EXISTS));
+            return Err(Refusal(ErrorCode::EXISTS));
         }
         insert(&mut inner.folder_access, item);
     }
@@ -81,7 +81,7 @@ pub(super) async fn delete(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         find(&inner.folder_access, payload).map(|at| inner.folder_access.remove(at))
     };
     if payload.is_empty() || removed.is_none() {
-        return Err(Refusal(code::NOT_FOUND));
+        return Err(Refusal(ErrorCode::NOT_FOUND));
     }
     save(ctx).await?;
     ctx.notify(MessageType::FOLDER_ACCESS_DELETED, payload.to_vec());
@@ -97,8 +97,8 @@ pub(super) fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     };
     let record = record
         .filter(|_| !payload.is_empty())
-        .ok_or(Refusal(code::NOT_FOUND))?
-        .map_err(|_| Refusal(code::CORRUPT))?;
+        .ok_or(Refusal(ErrorCode::NOT_FOUND))?
+        .map_err(|_| Refusal(ErrorCode::CORRUPT))?;
     ctx.record(MessageType::GET_FOLDER_ACCESS, payload);
     Ok(Reply::Message(MessageType::FOLDER_ACCESS_INFO, record))
 }
@@ -110,15 +110,15 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     {
         let mut inner = ctx.state.lock();
         let items = &mut inner.folder_access;
-        let at = find(items, &current).ok_or(Refusal(code::NOT_FOUND))?;
+        let at = find(items, &current).ok_or(Refusal(ErrorCode::NOT_FOUND))?;
         if item.name == current {
             items[at] = item;
         } else {
             if !valid_name(&item.name) {
-                return Err(Refusal(code::INVALID_NAME));
+                return Err(Refusal(ErrorCode::INVALID_NAME));
             }
             if find(items, &item.name).is_some_and(|other| other != at) {
-                return Err(Refusal(code::EXISTS));
+                return Err(Refusal(ErrorCode::EXISTS));
             }
             items.remove(at);
             insert(items, item);
@@ -131,13 +131,13 @@ pub(super) async fn set(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 1106 Get Folder Access List.
 pub(super) fn list(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
-    let user = ctx.user().ok_or(Refusal(code::ACCESS_DENIED))?;
+    let user = ctx.user().ok_or(Refusal(ErrorCode::ACCESS_DENIED))?;
     if !user.can(Privilege::ViewFolderAccess) {
         let sent = GetFolderAccessList::decode(payload).unwrap_or_default();
         if sent.flags.is_some_and(|f| f & QUIET != 0) {
             return Ok(Reply::None);
         }
-        return Err(Refusal(code::ACCESS_DENIED));
+        return Err(Refusal(ErrorCode::ACCESS_DENIED));
     }
     let list: Vec<FolderAccessItem> = ctx
         .state
@@ -154,7 +154,7 @@ pub(super) fn list(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             ..FolderAccessItem::default()
         })
         .collect();
-    let payload = FolderAccessItem::encode_list(&list).map_err(|_| Refusal(code::LIMIT))?;
+    let payload = FolderAccessItem::encode_list(&list).map_err(|_| Refusal(ErrorCode::LIMIT))?;
     ctx.record(MessageType::GET_FOLDER_ACCESS_LIST, &[]);
     Ok(Reply::Message(MessageType::FOLDER_ACCESS_LIST, payload))
 }

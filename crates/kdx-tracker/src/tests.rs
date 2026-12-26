@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 use kdx_proto::handshake::{Hello, Proof};
 use kdx_proto::msg::tracker::ServerListEntry;
 use kdx_proto::session::{Header, MessageType, SessionCipher};
-use kdx_proto::{AccountKey, ChallengeTable};
+use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
 
-use crate::{error, status, Reply, Settings, State, Tracker};
+use crate::{status, Reply, Settings, State, Tracker};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../kdx-proto/tests/fixtures");
 const ADMIN_PASSWORD: &[u8] = b"lab-tracker-pw!1";
@@ -62,7 +62,9 @@ impl Session {
             .find(|(h, _)| h.txid == header.txid && h.is_reply())
             .unwrap();
         let reply = match reply.kind {
-            MessageType::STATUS => Reply::Error(u32::from_be_bytes(body[..4].try_into().unwrap())),
+            MessageType::STATUS => {
+                Reply::Error(ErrorCode(u32::from_be_bytes(body[..4].try_into().unwrap())))
+            }
             kind => Reply::Message(kind, body.clone()),
         };
         (payload, reply)
@@ -151,7 +153,10 @@ fn guest_browses_a_fresh_tracker() {
         .find(|(h, _)| h.kind == MessageType::STATUS)
         .unwrap();
     assert_eq!(
-        status(error::ACCESS_DENIED, MessageType::GET_TRACKERSERV_SETTINGS),
+        status(
+            ErrorCode::ACCESS_DENIED,
+            MessageType::GET_TRACKERSERV_SETTINGS
+        ),
         *body
     );
 }
@@ -251,7 +256,7 @@ fn admin_reads_and_changes_the_settings() {
             &[],
             false
         ),
-        Reply::Error(error::ACCESS_DENIED)
+        Reply::Error(ErrorCode::ACCESS_DENIED)
     );
 }
 
@@ -261,15 +266,15 @@ fn bad_server_list_requests() {
     let kind = MessageType::GET_TRACKER_SERVER_LIST;
     assert_eq!(
         reply(&mut state, kind, &[0, 0], false),
-        Reply::Error(error::SHORT)
+        Reply::Error(ErrorCode::INVALID_VALUE)
     );
     assert_eq!(
         reply(&mut state, kind, &[0, 0, 5, 0, b'G'], false),
-        Reply::Error(error::SHORT)
+        Reply::Error(ErrorCode::INVALID_VALUE)
     );
     assert_eq!(
         reply(&mut state, kind, &[0, 0, 1, 0, b'G'], false),
-        Reply::Error(error::NOT_FOUND)
+        Reply::Error(ErrorCode::NOT_FOUND)
     );
     assert_eq!(reply(&mut state, MessageType(999), &[], false), Reply::None);
 }

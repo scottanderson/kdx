@@ -2,7 +2,7 @@
 
 use super::DecodeError;
 use crate::wire::Reader;
-use crate::MessageType;
+use crate::{ErrorCode, MessageType};
 
 /// A 1 Status reply: a request failed, or succeeded with a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,8 +14,8 @@ pub enum Status {
     },
     /// The request failed.
     Error {
-        /// Error code, such as 0x10014 Access Denied.
-        code: u32,
+        /// Why it failed.
+        code: ErrorCode,
         /// Type of the failed request.
         request: MessageType,
         /// Source module tag of the server code that raised the error.
@@ -29,8 +29,8 @@ pub enum Status {
     },
     /// The request failed; Tracker 1.110's short form.
     TrackerError {
-        /// Error code, such as 0x10014 Access Denied.
-        code: u32,
+        /// Why it failed.
+        code: ErrorCode,
         /// Type of the failed request.
         request: MessageType,
     },
@@ -56,7 +56,7 @@ impl Status {
         let second = r.u32()?;
         if buf.len() == Self::ERROR_LEN {
             return Ok(Self::Error {
-                code,
+                code: ErrorCode(code),
                 request: MessageType(second),
                 module: r.at(8).u32()?,
                 line: r.at(0x0c).u32()?,
@@ -68,7 +68,7 @@ impl Status {
             Ok(Self::Success { value: second })
         } else {
             Ok(Self::TrackerError {
-                code,
+                code: ErrorCode(code),
                 request: MessageType(second),
             })
         }
@@ -85,14 +85,14 @@ impl Status {
                 line,
                 extra,
                 ignored,
-            } => &[code, request.0, module, line, extra, ignored],
-            Self::TrackerError { code, request } => &[code, request.0],
+            } => &[code.0, request.0, module, line, extra, ignored],
+            Self::TrackerError { code, request } => &[code.0, request.0],
         };
         words.iter().flat_map(|w| w.to_be_bytes()).collect()
     }
 
     /// The error code, or `None` for success.
-    pub const fn code(&self) -> Option<u32> {
+    pub const fn code(&self) -> Option<ErrorCode> {
         match self {
             Self::Success { .. } => None,
             Self::Error { code, .. } | Self::TrackerError { code, .. } => Some(*code),
@@ -111,7 +111,7 @@ mod tests {
             0, 1, 0, 0x0c, 0, 0, 0, 0x98, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         let status = Status::decode(&missing).unwrap();
-        assert_eq!(status.code(), Some(0x1000c));
+        assert_eq!(status.code(), Some(ErrorCode::NOT_FOUND));
         assert_eq!(status.encode(), missing);
 
         // 400 Get File List with a malformed path.
@@ -121,7 +121,7 @@ mod tests {
         assert_eq!(
             Status::decode(&corrupt).unwrap(),
             Status::Error {
-                code: 0x1000a,
+                code: ErrorCode::CORRUPT,
                 request: MessageType::GET_FILE_LIST,
                 module: 0x46,
                 line: 0x98,

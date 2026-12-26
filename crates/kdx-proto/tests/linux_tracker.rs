@@ -11,7 +11,7 @@ use kdx_proto::msg::tracker::{
 use kdx_proto::msg::Status;
 use kdx_proto::registration::{self, Registration};
 use kdx_proto::session::{Header, MessageType};
-use kdx_proto::AccountKey;
+use kdx_proto::{AccountKey, ErrorCode};
 
 mod common;
 
@@ -363,7 +363,7 @@ fn guest_denied() {
     assert_eq!(
         status,
         Status::TrackerError {
-            code: 0x10014,
+            code: ErrorCode::ACCESS_DENIED,
             request: MessageType::GET_TRACKERSERV_SETTINGS,
         }
     );

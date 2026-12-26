@@ -16,8 +16,9 @@ use kdx_proto::msg::file::{
     ATTR_ALIAS, ATTR_ALIAS_FOLDER, ATTR_DEVICE, ATTR_FILE, ATTR_FOLDER, ATTR_UNATTACHED,
 };
 use kdx_proto::msg::Privilege;
+use kdx_proto::ErrorCode;
 
-use crate::error::{code, Refusal};
+use crate::error::Refusal;
 use crate::state::User;
 use crate::time;
 
@@ -96,20 +97,20 @@ impl FileStore {
         };
         let root = folder
             .canonicalize()
-            .map_err(|_| Refusal(code::FOLDER_MISSING))?;
+            .map_err(|_| Refusal(ErrorCode::FOLDER_MISSING))?;
         Ok(Base { root })
     }
 
     /// Moves `item` to the trash, as its name or its name with a number from 2 to 30.
     pub(crate) fn trash_item(&self, item: &Path) -> Result<(), Refusal> {
-        let name = item.file_name().ok_or(Refusal(code::ITEM_MISSING))?;
+        let name = item.file_name().ok_or(Refusal(ErrorCode::ITEM_MISSING))?;
         create_private_dir_all(&self.trash).map_err(refusal)?;
         let _names = changing_names();
         let mut place = self.trash.join(name);
         let mut copy = 2;
         while place.symlink_metadata().is_ok() {
             if copy > MAX_TRASH_COPIES {
-                return Err(Refusal(code::NAME_EXISTS));
+                return Err(Refusal(ErrorCode::NAME_EXISTS));
             }
             let mut numbered = name.to_os_string();
             numbered.push(copy.to_string());
@@ -139,7 +140,7 @@ pub(crate) struct Base {
 impl Base {
     /// The folder at `path`, which must be inside the base folder.
     pub fn folder(&self, path: &[Vec<u8>]) -> Result<PathBuf, Refusal> {
-        let missing = Refusal(code::FOLDER_MISSING);
+        let missing = Refusal(ErrorCode::FOLDER_MISSING);
         if !path.iter().all(|n| valid_name(n)) {
             return Err(missing);
         }
@@ -151,7 +152,7 @@ impl Base {
             return Err(missing);
         }
         if !folder.is_dir() {
-            return Err(Refusal(code::NOT_A_FOLDER));
+            return Err(Refusal(ErrorCode::NOT_A_FOLDER));
         }
         Ok(folder)
     }
@@ -160,16 +161,16 @@ impl Base {
     pub fn item(&self, folder: &Path, name: &[u8]) -> Result<PathBuf, Refusal> {
         let item = self
             .new_item(folder, name)
-            .map_err(|_| Refusal(code::ITEM_MISSING))?;
+            .map_err(|_| Refusal(ErrorCode::ITEM_MISSING))?;
         item.symlink_metadata()
-            .map_err(|_| Refusal(code::ITEM_MISSING))?;
+            .map_err(|_| Refusal(ErrorCode::ITEM_MISSING))?;
         Ok(item)
     }
 
     /// The place for a new item named `name` in `folder`.
     pub fn new_item(&self, folder: &Path, name: &[u8]) -> Result<PathBuf, Refusal> {
         if !valid_name(name) {
-            return Err(Refusal(code::BAD_NAME));
+            return Err(Refusal(ErrorCode::BAD_NAME));
         }
         Ok(folder.join(os_name(name)))
     }
@@ -181,7 +182,7 @@ impl Base {
             Some((name, parent)) => {
                 let folder = self
                     .folder(parent)
-                    .map_err(|_| Refusal(code::ITEM_MISSING))?;
+                    .map_err(|_| Refusal(ErrorCode::ITEM_MISSING))?;
                 self.item(&folder, name)
             }
         }
@@ -228,14 +229,14 @@ impl Base {
 
     /// Opens the file `item` to read, or the original of an alias to a file inside the base folder.
     pub fn open_file(&self, item: &Path) -> Result<(fs::File, u64), Refusal> {
-        let missing = Refusal(code::FILE_MISSING);
+        let missing = Refusal(ErrorCode::FILE_MISSING);
         let target = item.canonicalize().map_err(|_| missing)?;
         if !target.starts_with(&self.root) {
             return Err(missing);
         }
         // Before it opens: to open a FIFO waits for a writer.
         if !target.metadata().map_err(refusal)?.is_file() {
-            return Err(Refusal(code::NOT_A_FILE));
+            return Err(Refusal(ErrorCode::NOT_A_FILE));
         }
         let file = fs::File::open(&target).map_err(refusal)?;
         let size = file.metadata().map_err(refusal)?.len();
@@ -250,19 +251,22 @@ impl Base {
         place: &Path,
         uploads: &ActiveUploads,
     ) -> Result<(fs::File, ActivePartial, u64), Refusal> {
-        let mut name = place.file_name().ok_or(Refusal(code::BAD_NAME))?.to_owned();
+        let mut name = place
+            .file_name()
+            .ok_or(Refusal(ErrorCode::BAD_NAME))?
+            .to_owned();
         name.push(PARTIAL_EXTENSION);
         if name_bytes(&name).len() > MAX_NAME {
-            return Err(Refusal(code::BAD_NAME));
+            return Err(Refusal(ErrorCode::BAD_NAME));
         }
         let partial = place.with_file_name(name);
         // An upload that just ended has its file in place by now.
         let active = uploads.claim(&partial)?;
         if place.symlink_metadata().is_ok() {
-            return Err(Refusal(code::NAME_EXISTS));
+            return Err(Refusal(ErrorCode::NAME_EXISTS));
         }
         if partial.symlink_metadata().is_ok_and(|m| !m.is_file()) {
-            return Err(Refusal(code::NAME_EXISTS));
+            return Err(Refusal(ErrorCode::NAME_EXISTS));
         }
         let mut options = fs::OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
@@ -329,7 +333,7 @@ impl ActiveUploads {
     /// Marks the partial file at `path` as in use, unless it is already.
     fn claim(&self, path: &Path) -> Result<ActivePartial, Refusal> {
         if !self.lock().insert(path.to_path_buf()) {
-            return Err(Refusal(code::NAME_EXISTS));
+            return Err(Refusal(ErrorCode::NAME_EXISTS));
         }
         Ok(ActivePartial {
             uploads: self.clone(),
@@ -402,7 +406,7 @@ pub(crate) fn create_folder(folder: &Path) -> Result<(), Refusal> {
 
 /// Moves `item` into `folder`, unless an item there has its name.
 pub(crate) fn move_item(item: &Path, folder: &Path) -> Result<(), Refusal> {
-    let name = item.file_name().ok_or(Refusal(code::ITEM_MISSING))?;
+    let name = item.file_name().ok_or(Refusal(ErrorCode::ITEM_MISSING))?;
     rename_to(item, &folder.join(name))
 }
 
@@ -410,7 +414,7 @@ pub(crate) fn move_item(item: &Path, folder: &Path) -> Result<(), Refusal> {
 pub(crate) fn rename_to(item: &Path, place: &Path) -> Result<(), Refusal> {
     let _names = changing_names();
     if place.symlink_metadata().is_ok() {
-        return Err(Refusal(code::NAME_EXISTS));
+        return Err(Refusal(ErrorCode::NAME_EXISTS));
     }
     fs::rename(item, place).map_err(refusal)
 }
@@ -631,18 +635,18 @@ pub(crate) fn valid_name(name: &[u8]) -> bool {
 pub(crate) fn refusal(err: io::Error) -> Refusal {
     use io::ErrorKind as K;
     Refusal(match err.kind() {
-        K::PermissionDenied => code::ACCESS_DENIED,
-        K::NotFound => code::ITEM_MISSING,
-        K::AlreadyExists => code::NAME_EXISTS,
-        K::NotADirectory => code::NOT_A_FOLDER,
-        K::IsADirectory => code::NOT_A_FILE,
-        K::InvalidInput => code::INVALID_VALUE,
-        K::ArgumentListTooLong => code::LIMIT,
-        K::ReadOnlyFilesystem => code::READ_ONLY,
-        K::InvalidFilename => code::BAD_NAME,
-        K::ResourceBusy => code::BUSY,
-        K::OutOfMemory => code::NO_MEMORY,
-        _ => code::OS_ERROR,
+        K::PermissionDenied => ErrorCode::ACCESS_DENIED,
+        K::NotFound => ErrorCode::ITEM_MISSING,
+        K::AlreadyExists => ErrorCode::NAME_EXISTS,
+        K::NotADirectory => ErrorCode::NOT_A_FOLDER,
+        K::IsADirectory => ErrorCode::NOT_A_FILE,
+        K::InvalidInput => ErrorCode::INVALID_VALUE,
+        K::ArgumentListTooLong => ErrorCode::LIMIT,
+        K::ReadOnlyFilesystem => ErrorCode::READ_ONLY,
+        K::InvalidFilename => ErrorCode::BAD_NAME,
+        K::ResourceBusy => ErrorCode::BUSY,
+        K::OutOfMemory => ErrorCode::NO_MEMORY,
+        _ => ErrorCode::OS_ERROR,
     })
 }
 
@@ -780,7 +784,7 @@ mod tests {
         };
         // To open a socket fails with another error.
         let refused = base.open_file(&path).unwrap_err();
-        assert_eq!(refused.0, code::NOT_A_FILE);
+        assert_eq!(refused.0, ErrorCode::NOT_A_FILE);
     }
 
     #[cfg(unix)]

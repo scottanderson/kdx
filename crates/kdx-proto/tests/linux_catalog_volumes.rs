@@ -7,6 +7,7 @@ use kdx_proto::msg::file::{
 };
 use kdx_proto::msg::{Color, FilePath, Privilege, Status};
 use kdx_proto::session::{Header, MessageType};
+use kdx_proto::ErrorCode;
 
 mod common;
 
@@ -259,7 +260,7 @@ fn set_volume_info() {
     assert!(matches!(
         Status::decode(reply.1).unwrap(),
         Status::Error {
-            code: 0x10005,
+            code: ErrorCode::UNSUPPORTED,
             module: 0x46,
             line: 2175,
             ..

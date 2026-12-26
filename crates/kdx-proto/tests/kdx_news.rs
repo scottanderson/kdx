@@ -3,7 +3,7 @@
 use kdx_proto::msg::news::{NewsMessage, NewsMessageChange, NewsMessageId, PostNewsMessage};
 use kdx_proto::msg::Status;
 use kdx_proto::session::{Header, MessageType};
-use kdx_proto::AccountKey;
+use kdx_proto::{AccountKey, ErrorCode};
 
 mod common;
 
@@ -85,6 +85,9 @@ fn guest_may_not_post() {
     assert!(header.is_reply());
     assert!(matches!(
         Status::decode(wire).unwrap(),
-        Status::Error { code: 0x10014, .. }
+        Status::Error {
+            code: ErrorCode::ACCESS_DENIED,
+            ..
+        }
     ));
 }

@@ -81,7 +81,7 @@ In `captures/linux-dcc-voice-failed.pcapng`, frames 139 and 141 are
 
 ## Error codes
 
-These are the codes in [1 Status](#m1).
+These are the codes in [1 Status](#m1). `kdx-proto` names them in `ErrorCode`.
 
 The server's table of error names has 79 entries. <!-- [S `FUN_08066d04`] codes
 at 0x080b1dc0, text pointers at 0x080b1f00 --> The high 16 bits give the class.
@@ -118,8 +118,11 @@ at 0x080b1dc0, text pointers at 0x080b1f00 --> The high 16 bits give the class.
 | 0x1001c | not initialized |
 | 0x1001d | re-entry not allowed |
 | 0x1001e | invalid name |
-| 0x20064-0x20066 | memory errors |
-| 0x30064-0x30065 | file system errors |
+| 0x20064 | unknown memory error |
+| 0x20065 | out of memory |
+| 0x20066 | invalid memory block |
+| 0x30064 | unknown file system error |
+| 0x30065 | bad file system reference |
 | 0x30066 | file, folder, or item missing |
 | 0x30067 | file missing |
 | 0x30068 | folder missing |
@@ -136,12 +139,23 @@ at 0x080b1dc0, text pointers at 0x080b1f00 --> The high 16 bits give the class.
 | 0x30073 | name already exists |
 | 0x30074 | end of file |
 | 0x30075 | file is open |
-| 0x30076 | invalid name |
+| 0x30076 | invalid file name |
 | 0x30077 | access denied by the file system |
 | 0x30078 | cross-volume operation |
 | 0x30079 | folder too deep or alias loop |
 | 0x3007a | volume missing |
-| 0x40064-0x4006f | network errors |
+| 0x40064 | unknown network error |
+| 0x40065 | bad network reference |
+| 0x40066 | wrong network state |
+| 0x40067 | bad network address |
+| 0x40068 | out of network resources |
+| 0x40069 | address or port in use |
+| 0x4006a | connection closed by the peer |
+| 0x4006b | connection refused by the peer |
+| 0x4006c | the connection took too long |
+| 0x4006d | connection aborted |
+| 0x4006e | disconnected by this end |
+| 0x4006f | no route to the peer |
 | 0x40070 | Incorrect login and/or password. |
 | 0x40071 | The network protocol is unknown. |
 | 0x40072 | the peer's protocol is too old |
@@ -150,7 +164,9 @@ at 0x080b1dc0, text pointers at 0x080b1f00 --> The high 16 bits give the class.
 | 0x40075 | A limit in the net protocol was exceeded. |
 | 0x40076 | can't send fast enough |
 | 0x40077 | Banned for flooding. |
-| 0x50064-0x50066 | sound errors |
+| 0x50064 | unknown sound error |
+| 0x50065 | can't open the sound output |
+| 0x50066 | can't open the sound input |
 
 Some codes are not in the table. [507 Create Account](accounts.md#m507) and [511
 Set Account](accounts.md#m511) give 0x640005 if the account would get a

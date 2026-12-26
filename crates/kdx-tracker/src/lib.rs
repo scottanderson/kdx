@@ -31,7 +31,7 @@ use kdx_proto::msg::tracker::{
 };
 use kdx_proto::registration::Registration;
 use kdx_proto::session::MessageType;
-use kdx_proto::ChallengeTable;
+use kdx_proto::{ChallengeTable, ErrorCode};
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::watch;
 
@@ -52,13 +52,16 @@ pub const MAX_PAYLOAD_LEN: u32 = 0x10000;
 pub const MAX_CONNECTIONS_PER_IP: usize = 5;
 
 /// Error codes of the tracker's 1 Status.
+#[deprecated(note = "use `kdx_proto::ErrorCode`")]
 pub mod error {
+    use kdx_proto::ErrorCode;
+
     /// The request is too short.
-    pub const SHORT: u32 = 0x10002;
+    pub const SHORT: u32 = ErrorCode::INVALID_VALUE.0;
     /// No such group.
-    pub const NOT_FOUND: u32 = 0x1000c;
+    pub const NOT_FOUND: u32 = ErrorCode::NOT_FOUND.0;
     /// The request needs the admin login.
-    pub const ACCESS_DENIED: u32 = 0x10014;
+    pub const ACCESS_DENIED: u32 = ErrorCode::ACCESS_DENIED.0;
 }
 
 /// Milliseconds from 1900 to 1970.
@@ -113,7 +116,7 @@ enum Reply {
     /// A reply message.
     Message(MessageType, Vec<u8>),
     /// A 1 Status error.
-    Error(u32),
+    Error(ErrorCode),
 }
 
 impl Tracker {
@@ -279,7 +282,7 @@ impl State {
                 | MessageType::GET_TRACKERSERV_STATISTICS
         );
         if admin_only && !admin {
-            return Reply::Error(error::ACCESS_DENIED);
+            return Reply::Error(ErrorCode::ACCESS_DENIED);
         }
         match kind {
             MessageType::GET_MY_ADDRESS => {
@@ -306,11 +309,11 @@ impl State {
             }
             MessageType::GET_TRACKER_SERVER_LIST => {
                 let Ok(request) = GetServerList::decode(payload) else {
-                    return Reply::Error(error::SHORT);
+                    return Reply::Error(ErrorCode::INVALID_VALUE);
                 };
                 let groups = &state.settings.groups;
                 let Some(group) = groups.iter().find(|g| g.name == request.group) else {
-                    return Reply::Error(error::NOT_FOUND);
+                    return Reply::Error(ErrorCode::NOT_FOUND);
                 };
                 let list: Vec<_> = state
                     .registry
@@ -369,8 +372,8 @@ impl Drop for ConnectionGuard {
 }
 
 /// The tracker's 1 Status: the error code, then the request type.
-fn status(code: u32, request: MessageType) -> Vec<u8> {
-    let mut status = code.to_be_bytes().to_vec();
+fn status(code: ErrorCode, request: MessageType) -> Vec<u8> {
+    let mut status = code.0.to_be_bytes().to_vec();
     status.extend_from_slice(&request.0.to_be_bytes());
     status
 }

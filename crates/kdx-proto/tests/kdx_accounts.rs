@@ -3,7 +3,7 @@
 use kdx_proto::msg::admin::{Account, AccountListEntry};
 use kdx_proto::msg::Status;
 use kdx_proto::session::{Header, MessageType};
-use kdx_proto::AccountKey;
+use kdx_proto::{AccountKey, ErrorCode};
 
 mod common;
 
@@ -106,7 +106,10 @@ fn delete() {
     let session = connection!("33090");
     assert!(matches!(
         Status::decode(one(&session, MessageType::STATUS).1).unwrap(),
-        Status::Error { code: 0x1000c, .. }
+        Status::Error {
+            code: ErrorCode::NOT_FOUND,
+            ..
+        }
     ));
 }
 

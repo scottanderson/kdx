@@ -1,7 +1,7 @@
 //! Administration: the connection monitor, disconnects, broadcasts, server
 //! history, accounts, processes, and folder access.
 
-use crate::{AccountKey, MessageType};
+use crate::{AccountKey, ErrorCode, MessageType};
 
 use super::{Color, DecodeError, EncodeError, FilePath, Privileges};
 use crate::wire::{len_u16, len_u8, Reader, Writer};
@@ -559,7 +559,7 @@ pub struct HistoryRecord {
     /// The user it is about; 0 for the server itself.
     pub user_id: u32,
     /// An error code that the client shows as text; Server 1.620 always writes 0.
-    pub error_code: u32,
+    pub error_code: ErrorCode,
     /// Bytes 0x14 to 0x41; 0 from the server, and the client never reads them.
     pub ignored_14: [u8; 0x2e],
     /// Byte 0x44; 0 from the server, and the client never reads it.
@@ -601,7 +601,7 @@ impl HistoryRecord {
         let time = r.u64()?;
         let kind = MessageType(r.u32()?);
         let user_id = r.u32()?;
-        let error_code = r.u32()?;
+        let error_code = ErrorCode(r.u32()?);
         let ignored_14 = r.array()?;
         let path_len = r.at(0x42).u16()?;
         let ignored_44 = r.u8()?;
@@ -641,7 +641,7 @@ impl HistoryRecord {
         w.u64(self.time)
             .u32(self.kind.0)
             .u32(self.user_id)
-            .u32(self.error_code)
+            .u32(self.error_code.0)
             .bytes(&self.ignored_14)
             .u16(len_u16(&path, "path")?)
             .u8(self.ignored_44)
