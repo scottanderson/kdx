@@ -78,15 +78,16 @@ impl Out {
 
     /// Prints one field whose value fits on its line.
     pub fn line(&mut self, name: &str, value: impl Display) {
-        writeln!(self.text, "{}{name:<20} {value}", self.indent).unwrap();
+        let _ = writeln!(self.text, "{}{name:<20} {value}", self.indent);
     }
 
     /// Prints `name` alone, then what `inner` prints, indented under it.
     pub fn nested(&mut self, name: &str, inner: impl FnOnce(&mut Self)) {
-        writeln!(self.text, "{}{name}", self.indent).unwrap();
+        let _ = writeln!(self.text, "{}{name}", self.indent);
+        let depth = self.indent.len();
         self.indent.push_str("  ");
         inner(self);
-        self.indent.truncate(self.indent.len() - 2);
+        self.indent.truncate(depth);
     }
 
     /// Prints a field of type `T`.
@@ -103,7 +104,7 @@ impl Out {
 
     /// Prints a problem line, which `tests/captures.rs` collects.
     pub fn error(&mut self, err: impl Display) {
-        writeln!(self.text, "{}! {err}", self.indent).unwrap();
+        let _ = writeln!(self.text, "{}! {err}", self.indent);
     }
 }
 
@@ -139,10 +140,10 @@ impl Value for Blob<'_> {
         match self.0.len() {
             0 => out.line(name, "(empty)"),
             n if n <= INLINE_BLOB => out.line(name, hex::encode(self.0)),
-            n => out.line(
-                name,
-                format_args!("{n} bytes: {}…", hex::encode(&self.0[..BLOB_PREFIX])),
-            ),
+            n => {
+                let prefix = self.0.get(..BLOB_PREFIX).unwrap_or(self.0);
+                out.line(name, format_args!("{n} bytes: {}…", hex::encode(prefix)));
+            }
         }
     }
 }

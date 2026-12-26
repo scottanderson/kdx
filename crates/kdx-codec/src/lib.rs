@@ -21,6 +21,20 @@
 //!
 //! The codecs do no authentication of their own: checking a
 //! [`Proof`](kdx_proto::handshake::Proof) is up to the caller.
+//!
+//! Decoders never panic: they return an error for a malformed stream.
+
+#![warn(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
 
 mod handshake;
 mod session;

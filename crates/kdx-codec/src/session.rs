@@ -113,7 +113,7 @@ impl Decoder for SessionCodec {
             match self.read {
                 Read::Header => {
                     let Some(block) = src.first_chunk() else {
-                        src.reserve(Header::LEN - src.len());
+                        src.reserve(Header::LEN.saturating_sub(src.len()));
                         return Ok(None);
                     };
                     let header = self.cipher.open_data_header(block)?;
@@ -135,7 +135,7 @@ impl Decoder for SessionCodec {
                 Read::Payload(header) => {
                     let padded = header.padded_len() as usize;
                     if src.len() < padded {
-                        src.reserve(padded - src.len());
+                        src.reserve(padded.saturating_sub(src.len()));
                         return Ok(None);
                     }
                     let mut payload = src.split_to(padded);
@@ -146,7 +146,7 @@ impl Decoder for SessionCodec {
                 }
                 Read::Data { left, padded } => {
                     let window = padded.min(DATA_CHUNK as u64) as usize;
-                    let n = (src.len() / BLOCK_LEN * BLOCK_LEN).min(window);
+                    let n = whole_blocks(src.len()).min(window);
                     if n == 0 {
                         src.reserve(window);
                         return Ok(None);
@@ -159,8 +159,8 @@ impl Decoder for SessionCodec {
                         Read::Header
                     } else {
                         Read::Data {
-                            left: left - keep,
-                            padded: padded - n as u64,
+                            left: left.saturating_sub(keep),
+                            padded: padded.saturating_sub(n as u64),
                         }
                     };
                     return Ok(Some(Frame::Data(chunk.freeze())));
@@ -203,21 +203,22 @@ impl Encoder<Frame> for SessionCodec {
             Frame::Data(data) => {
                 let write = self.write.as_mut().ok_or(Error::NoDataStream)?;
                 let len = data.len() as u64;
-                if len > write.left {
-                    return Err(Error::DataOverrun(len - write.left));
-                }
-                write.left -= len;
+                write.left = write
+                    .left
+                    .checked_sub(len)
+                    .ok_or(Error::DataOverrun(len.saturating_sub(write.left)))?;
                 write.tail.extend_from_slice(&data);
                 if write.left == 0 {
                     let end = write.tail.len().next_multiple_of(BLOCK_LEN);
                     let fill = write.fill;
-                    write
-                        .tail
-                        .extend((write.tail.len()..end).map(|i| fill[i % 4]));
+                    write.tail.extend(
+                        fill.iter()
+                            .cycle()
+                            .skip(write.tail.len() % 4)
+                            .take(end.saturating_sub(write.tail.len())),
+                    );
                 }
-                let mut blocks = write
-                    .tail
-                    .split_to(write.tail.len() / BLOCK_LEN * BLOCK_LEN);
+                let mut blocks = write.tail.split_to(whole_blocks(write.tail.len()));
                 self.cipher.encrypt_blocks(&mut blocks)?;
                 dst.extend_from_slice(&blocks);
                 if write.left == 0 {
@@ -227,6 +228,11 @@ impl Encoder<Frame> for SessionCodec {
         }
         Ok(())
     }
+}
+
+/// The length of the whole blocks in `len` bytes.
+const fn whole_blocks(len: usize) -> usize {
+    len.saturating_sub(len % BLOCK_LEN)
 }
 
 impl SessionCodec {

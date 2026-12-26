@@ -3,6 +3,20 @@
 //! [`Settings::apply`] reads a blob the way Tracker 1.110 does in
 //! `FUN_0804d63c`, for both 712 Set TrackerServ Settings and the settings
 //! file. The file is the same blob with the secrets, not XOR'd.
+//!
+//! A malformed blob never panics: the parts that do not fit are skipped.
+
+#![warn(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
 
 use std::path::Path;
 
@@ -155,17 +169,29 @@ impl Settings {
 
     /// The text of 107 Server Greeting to send after login, if any.
     pub fn greeting_text(&self) -> Option<&[u8]> {
-        (self.greeting_enabled && self.greeting.len() > 4).then(|| &self.greeting[..])
+        (self.greeting_enabled && self.greeting.len() > 4).then_some(self.greeting.as_slice())
     }
 
     /// The blob of 711 TrackerServ Settings Info, or of the file when `secrets` is set.
     ///
     /// 711 leaves out the limits, the server ID, and the admin key.
+    ///
+    /// # Panics
+    ///
+    /// If `name`, `description`, or `admin_login` is longer than 255 bytes, which
+    /// [`Settings::apply`] and [`Settings::set_admin_login`] never leave.
+    #[allow(clippy::expect_used)]
     pub fn to_blob(&self, secrets: bool) -> TrackerSettings {
+        let mut flags = 0;
+        if self.register {
+            flags |= GeneralSettings::REGISTER;
+        }
+        if self.greeting_enabled {
+            flags |= GeneralSettings::GREETING_ENABLED;
+        }
         let general = GeneralSettings {
             limits: if secrets { self.limits } else { [0; 4] },
-            flags: (u32::from(self.register) * GeneralSettings::REGISTER)
-                | (u32::from(self.greeting_enabled) * GeneralSettings::GREETING_ENABLED),
+            flags,
             tracker_port: u32::from(self.tracker_port),
             server_id: if secrets {
                 self.server_id
@@ -228,11 +254,11 @@ impl Settings {
         if let Some(section) = present(blob, TrackerSettings::TRACKERS) {
             let entries = upstream_entries(section);
             has_upstream = entries.iter().any(|&(at, len)| {
-                !upstream_string(&section[at..at + len], UPSTREAM_ADDRESS).is_empty()
+                !upstream_string(entry(section, at, len), UPSTREAM_ADDRESS).is_empty()
             });
             self.upstream = entries
                 .iter()
-                .flat_map(|&(at, len)| &section[at..at + len])
+                .flat_map(|&(at, len)| entry(section, at, len))
                 .copied()
                 .collect();
         }
@@ -285,52 +311,91 @@ impl Settings {
 
 /// A section whose present byte is 1; absent sections read as empty.
 fn present(blob: &TrackerSettings, index: usize) -> Option<&[u8]> {
-    (blob.present[index] == 1).then(|| blob.sections[index].as_deref().unwrap_or_default())
+    (blob.present.get(index) == Some(&1)).then(|| {
+        blob.sections
+            .get(index)
+            .and_then(Option::as_deref)
+            .unwrap_or_default()
+    })
 }
 
 /// The offset and length of each whole upstream tracker entry.
 fn upstream_entries(section: &[u8]) -> Vec<(usize, usize)> {
     let mut entries = Vec::new();
     let mut at = 0;
-    while let Some(entry) = section.get(at..).filter(|e| e.len() >= UPSTREAM_HEADER_LEN) {
-        let strings: usize = entry[0x14..0x20].iter().map(|&len| usize::from(len)).sum();
-        let len = (UPSTREAM_HEADER_LEN + strings + 3) & !3;
-        if len > entry.len() {
+    while let Some(rest) = section.get(at..) {
+        let Some(lens) = rest.get(0x14..UPSTREAM_HEADER_LEN) else {
+            break;
+        };
+        let len = padded(UPSTREAM_HEADER_LEN.saturating_add(sum(lens)));
+        if len > rest.len() {
             break;
         }
         entries.push((at, len));
-        at += len;
+        at = at.saturating_add(len);
     }
     entries
 }
 
-/// String `index` of an upstream tracker entry.
+/// The `len` bytes of `section` at `at`, or nothing if they run past its end.
+fn entry(section: &[u8], at: usize, len: usize) -> &[u8] {
+    section
+        .get(at..)
+        .and_then(|rest| rest.get(..len))
+        .unwrap_or_default()
+}
+
+/// String `index` of an upstream tracker entry, or nothing if the entry is too short.
 fn upstream_string(entry: &[u8], index: usize) -> &[u8] {
-    let start = UPSTREAM_HEADER_LEN
-        + entry[0x14..0x14 + index]
-            .iter()
-            .map(|&len| usize::from(len))
-            .sum::<usize>();
-    &entry[start..start + usize::from(entry[0x14 + index])]
+    let Some((&len, before)) = entry
+        .get(0x14..)
+        .and_then(|lens| lens.get(..=index)?.split_last())
+    else {
+        return &[];
+    };
+    let start = UPSTREAM_HEADER_LEN.saturating_add(sum(before));
+    entry
+        .get(start..)
+        .and_then(|rest| rest.get(..usize::from(len)))
+        .unwrap_or_default()
 }
 
 /// Reads group records, sorted by name, skipping duplicates.
 fn decode_groups(mut section: &[u8]) -> Vec<Group> {
     let mut groups = Vec::new();
     while section.len() > GROUP_HEADER_LEN {
-        let lens = &section[0x18..0x1c];
-        let len =
-            (GROUP_HEADER_LEN + 3 + lens.iter().map(|&len| usize::from(len)).sum::<usize>()) & !3;
-        if len > section.len() {
+        let Some((fixed, strings)) = section.split_at_checked(GROUP_HEADER_LEN) else {
             break;
-        }
-        let name_end = GROUP_HEADER_LEN + usize::from(lens[0]);
-        let name = &section[GROUP_HEADER_LEN..name_end];
-        let description = &section[name_end..name_end + usize::from(lens[1])];
+        };
+        let lens = fixed.get(0x18..).unwrap_or_default();
+        let Some((_, rest)) =
+            section.split_at_checked(padded(GROUP_HEADER_LEN.saturating_add(sum(lens))))
+        else {
+            break;
+        };
+        let (name_len, description_len) = match lens {
+            [name, description, ..] => (usize::from(*name), usize::from(*description)),
+            _ => (0, 0),
+        };
+        let name = strings.get(..name_len).unwrap_or_default();
+        let description = strings
+            .get(name_len..)
+            .and_then(|rest| rest.get(..description_len))
+            .unwrap_or_default();
         insert_group(&mut groups, Group::new(name, description));
-        section = &section[len..];
+        section = rest;
     }
     groups
+}
+
+/// The sum of string lengths.
+fn sum(lens: &[u8]) -> usize {
+    lens.iter().map(|&len| usize::from(len)).sum()
+}
+
+/// `len` rounded up to a multiple of 4.
+const fn padded(len: usize) -> usize {
+    len.saturating_add(3) & !3
 }
 
 /// Encodes group records: two unset u16 values, the lengths, and the strings.
@@ -343,7 +408,7 @@ fn encode_groups(groups: &[Group]) -> Vec<u8> {
         out.extend_from_slice(&fixed);
         out.extend_from_slice(&group.name);
         out.extend_from_slice(&group.description);
-        out.resize((out.len() + 3) & !3, 0);
+        out.resize(padded(out.len()), 0);
     }
     out
 }
@@ -356,12 +421,102 @@ fn insert_group(groups: &mut Vec<Group>, group: Group) {
 }
 
 fn truncated(s: &[u8], max: usize) -> Vec<u8> {
-    s[..s.len().min(max)].to_vec()
+    s.get(..max).unwrap_or(s).to_vec()
 }
 
 #[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use super::*;
+
+    /// A small deterministic generator, so a failure repeats.
+    struct XorShift(u64);
+
+    impl XorShift {
+        const fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        const fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+
+        fn bytes(&mut self, len: usize) -> Vec<u8> {
+            (0..len).map(|_| self.next() as u8).collect()
+        }
+    }
+
+    /// Applies `blob` both ways, then checks that the result encodes again.
+    fn apply_both(blob: &TrackerSettings) {
+        for from_file in [false, true] {
+            let mut settings = Settings::new(b"admin", b"pw");
+            settings.apply(blob, from_file);
+            let _ = settings.to_blob(true).encode();
+        }
+    }
+
+    /// A blob with every section present and set to `section`.
+    fn blob_of(section: &[u8]) -> TrackerSettings {
+        let mut blob = TrackerSettings::default();
+        for index in 0..TrackerSettings::SECTIONS {
+            blob.set_section(index, section.to_vec());
+            blob.present[index] = 1;
+        }
+        blob
+    }
+
+    #[test]
+    fn apply_never_panics_on_any_section() {
+        let mut rng = XorShift(0x9e37_79b9_7f4a_7c15);
+        for fill in [0x00, 0x01, 0x80, 0xff] {
+            let section = vec![fill; 0x200];
+            for len in 0..=section.len() {
+                apply_both(&blob_of(&section[..len]));
+            }
+        }
+        for _ in 0..2000 {
+            let len = rng.below(0x400);
+            let mut blob = blob_of(&[]);
+            for index in 0..TrackerSettings::SECTIONS {
+                let section_len = rng.below(len + 1);
+                blob.set_section(index, rng.bytes(section_len));
+                blob.present[index] = (rng.below(3) != 0).into();
+            }
+            apply_both(&blob);
+        }
+    }
+
+    #[test]
+    fn apply_never_panics_on_a_mutated_blob() {
+        let mut rng = XorShift(0x2545_f491_4f6c_dd1d);
+        let mut settings = Settings::new(b"admin", b"pw");
+        settings.name = b"T".to_vec();
+        settings.greeting = b"\0\0\0\0hi".to_vec();
+        let mut entry = vec![0; UPSTREAM_HEADER_LEN];
+        entry[0x14 + UPSTREAM_ADDRESS] = 9;
+        entry.extend_from_slice(b"127.0.0.1");
+        entry.resize(0x2c, 0);
+        settings.upstream = [&entry[..], &entry[..]].concat();
+        let wire = settings.to_blob(true).encode();
+        for len in 0..=wire.len() {
+            if let Ok(blob) = TrackerSettings::decode(&wire[..len]) {
+                apply_both(&blob);
+            }
+        }
+        for _ in 0..2000 {
+            let mut input = wire.clone();
+            for _ in 0..1 + rng.below(4) {
+                let at = rng.below(input.len());
+                input[at] ^= 1 << rng.below(8);
+            }
+            if let Ok(blob) = TrackerSettings::decode(&input) {
+                apply_both(&blob);
+            }
+        }
+    }
 
     #[test]
     fn fresh_settings_round_trip_through_the_file_format() {
