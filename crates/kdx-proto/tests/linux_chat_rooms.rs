@@ -1,6 +1,8 @@
 //! Checks against `captures/linux-chat-rooms.pcapng`: Client 1.620 for Linux as `admin`.
 
-use kdx_proto::msg::chat::{ChatDeleted, ChatId, ChatRecord, ChatUserChange, PUBLIC_CHAT};
+use kdx_proto::msg::chat::{
+    ChatDeleted, ChatId, ChatRecord, ChatUserChange, DccAddress, PUBLIC_CHAT,
+};
 use kdx_proto::msg::Status;
 use kdx_proto::session::{Header, MessageType};
 
@@ -179,6 +181,33 @@ fn get_chat_dcc_addresses() {
 }
 
 #[test]
+fn dcc_address_reads_the_string_at_0x0f() {
+    // The client adds the length at 0x0f to the address length to find the next entry.
+    let list = [
+        DccAddress {
+            user_id: 1,
+            address: b"10.0.0.1:1".to_vec(),
+            ignored_0f: b"xy".to_vec(),
+            ..Default::default()
+        },
+        DccAddress {
+            user_id: 2,
+            address: b"10.0.0.2:2".to_vec(),
+            ..Default::default()
+        },
+    ];
+    let wire = DccAddress::encode_list(&list).unwrap();
+    assert_eq!(wire[0x0e..0x1c], *b"\x0a\x0210.0.0.1:1xy");
+    assert_eq!(wire[0x1c..0x20], 2u32.to_be_bytes());
+    let back = DccAddress::decode_list(&wire).unwrap();
+    assert_eq!(
+        (back[0].ignored_0f.as_slice(), back[1].user_id),
+        (&b"xy"[..], 2)
+    );
+    assert_eq!(DccAddress::encode_list(&back).unwrap(), wire);
+}
+
+#[test]
 fn member_sees_join_and_delete() {
     let session = member();
     // Frame 117: the client joins `lab-chat`.
@@ -189,7 +218,7 @@ fn member_sees_join_and_delete() {
         ChatUserChange {
             chat_id: LAB_CHAT,
             user_id: CLIENT,
-            ignored_08: 0,
+            kind: 0,
             ..ChatUserChange::default()
         }
     );

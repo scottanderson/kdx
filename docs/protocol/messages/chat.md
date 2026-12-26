@@ -111,8 +111,10 @@ The server checks the request in this order: <!-- [S `FUN_08058710`] -->
    0x10014. Override (0) skips this check.
 4. A member gets 0x1000d.
 
-So every chat has a key, and a client must send it; the default chats have key
-0. <!-- [S `FUN_08058710`] -->
+So every chat has a key, and a client must send it. The server's own chats and
+those that the client's chat editor makes have key 0. A private chat gets a
+random key; see [216 Create Private Chat (R)](#m216). <!-- [S `FUN_08058710`]
+-->
 
 ## <a id="m203"></a>203 Chat Window Info
 Initiator: Server. Reply to [202 Join Chat](#m202).
@@ -128,19 +130,19 @@ Struct `ChatWindowInfo` (dynamic):<a id="sChatWindowInfo"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u64` | `time` |  |
+| 0x00 | 8 | `u64` | `time` | When the topic was last set. |
 | 0x08 | 4 | `u32` | `chat_id` |  |
 | 0x0c | 4 | `u32` | `key` |  |
-| 0x10 | 4 | `u8[4]` | `ignored_10` |  |
-| 0x14 | 2 | `u16` | `flags` | Bit 0: private. Bit 1: voice. |
+| 0x10 | 4 | `u8[4]` | `ignored_10` | Unused. 0 as sent. |
+| 0x14 | 2 | `u16` | `flags` | Bit 0: private. Bit 1: voice. Bit 2: Interview Mode. |
 | 0x16 | 2 | `u16` | `members_count` |  |
-| 0x18 | 6 | `u8[6]` | `ignored_18` |  |
+| 0x18 | 6 | `u8[6]` | `ignored_18` | Unused. 0 as sent. |
 | 0x1e | 1 | `u8` | `irc_server_len` |  |
 | 0x1f | 1 | `u8` | `irc_channel_len` |  |
 | 0x20 | 1 | `u8` | `name_len` |  |
 | 0x21 | 1 | `u8` | `topic_len` |  |
 | 0x22 | 1 | `u8` | `topic_setter_len` |  |
-| 0x23 | 1 | `u8` | `ignored_23` |  |
+| 0x23 | 1 | `u8` | `ignored_23` | Unused. 0 as sent. |
 | 0x24 | `members_count` | `u32[]` | `members` |  |
 |  | `name_len` | `str` | `name` | <!-- [O] --> |
 |  | `topic_len` | `str` | `topic` |  |
@@ -153,10 +155,27 @@ and the payload is not padded.
 
 In `captures/linux-chat-rooms.pcapng`, the flags are 2 for a voice chat (frames
 70 and 115) and 0 for Public Chat (frame 176). The time is set for Public Chat,
-and 0 for chats made with [217 Create Chat](#m217). <!-- [O] --> The time is
-the last [209 Set Chat Topic](#m209). The server sets Public Chat's time to
-its start time each time it starts, and the other chats start at 0.
-<!-- [S `FUN_08058140`] [S `FUN_08058eac`] -->
+and 0 for chats made with [217 Create Chat](#m217). <!-- [O] -->
+
+The server clears the 0x24-byte header, then fills in every field above except
+`ignored_10` and `ignored_18`, and writes 0 to `ignored_23`. It takes the IRC
+lengths at 0x1e and 0x1f from the strings that
+[217 Create Chat](#m217) or
+[220 Set Chat](#m220)
+stored. <!-- [S `FUN_08058710`] --> The time is the time of the
+last [209 Set Chat Topic](#m209). The server also sets it for Public Chat each
+time it starts, with or without a joke topic, so it is not 0 there. The other
+chats start at 0. <!-- [S `FUN_08058eac`, `FUN_08058140`] -->
+
+The client reads the chat ID, flags, member IDs, and strings. It does not read
+the key here, nor `ignored_10` and `ignored_18`. It adds `ignored_23` to the
+other five lengths when it checks the payload size, but reads no string for it.
+<!-- [S client `FUN_08082b90`] --> When the topic is set, the client shows it as
+`topic  <setter time>`. If the voice flag is set, the client sends [222 Get Chat
+DCC Addresses](#m222) at once. If both IRC strings are set, it connects to the
+IRC server and sets bit 2 in its own copy of the flags, so the window shows no
+join and leave lines, as with Interview Mode (see [205 Chat User
+Joined](#m205)).
 
 ## <a id="m204"></a>204 Leave Chat
 Initiator: Client.
@@ -204,13 +223,27 @@ Struct `ChatUserChange` (12 bytes):<a id="sChatUserChange"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `chat_id` |  |
 | 0x04 | 4 | `u32` | `user_id` | The user who joined or left. |
-| 0x08 | 1 | `u8` | `ignored_08` | 0 in [205 Chat User Joined](#m205), and 1 in [206 Chat User Departed](#m206). |
-| 0x09 | 3 | `u8[3]` | `ignored_09` |  |
+| 0x08 | 1 | `u8` | `kind` | 0 in [205 Chat User Joined](#m205), and 1 in [206 Chat User Departed](#m206). |
+| 0x09 | 3 | `u8[3]` | `ignored_09` | Unused. 0 as sent. |
 
 In [205 Chat User Joined](#m205), the last four bytes are 0
 (`captures/kdx-cli.pcapng` frame 417, `captures/linux-chat-rooms.pcapng` frames
 117 and 177, and `captures/linux-chat-admin.pcapng` frame 68). <!-- [O] -->
 `kdx_proto::msg::chat::ChatUserChange` re-encodes it byte for byte.
+
+The server writes the last four bytes as one u32 in the host's byte order, which
+is little-endian: 0 for a join and 1 for a departure. So `kind` is the low byte,
+and `ignored_09` is always 0. <!-- [S `FUN_08058710`, `FUN_08058c0c`] --> Server
+1.600 for Windows writes the same values. <!-- [S `FUN_00409e60`,
+`FUN_0040a4e0`] -->
+
+The client adds or removes the member, then writes a `+++` or `---` line in the
+chat window. It writes no join line when bit 0 of `kind` is set, and no
+departure line when `kind` is 9, the quiet kind of [104 User
+Departed](session.md#m104). The server never sends those values. The client
+also writes neither line when bit 2 of its copy of the chat's flags is set, for
+Interview Mode or an IRC gateway. <!-- [S client `FUN_08082fe4`, `FUN_08083208`]
+-->
 
 ## <a id="m206"></a>206 Chat User Departed
 Initiator: Server. The server sends this to the other members after
@@ -223,8 +256,11 @@ Struct `ChatUserDeparted` (12 bytes):<a id="sChatUserDeparted"></a>
 | 0x00 | 12 | [`ChatUserChange`](#sChatUserChange) | `change` | The byte at 0x08 is 1, and 3 zero bytes follow. |
 
 The payload is a u32 chat ID, a u32 user ID, a byte 1, and 3 zero bytes
-(`captures/kdx-cli.pcapng` frame 424). <!-- [O] --> The meaning of the 1 is
-unknown; [205 Chat User Joined](#m205) has 0 there. `ChatUserChange` in
+(`captures/kdx-cli.pcapng` frame 424). <!-- [O] --> The 1 marks a departure;
+[205 Chat User Joined](#m205) has 0 there. Only [204 Leave Chat](#m204) makes
+the server send it. When a user disconnects, each client removes the user from
+its chat windows when it gets [104 User Departed](session.md#m104). <!-- [S
+`FUN_08058c0c`, client `FUN_08056718`] --> `ChatUserChange` in
 `kdx_proto::msg::chat` re-encodes [206 Chat User Departed](#m206) byte for byte
 (tests `linux_chat_rooms` and `kdx_cli`).
 
@@ -251,8 +287,9 @@ Struct `ChatText` (dynamic):<a id="sChatText"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `chat_id` |  |
 | 0x04 | 4 | `u32` | `user_id` | The server fills in the sender. |
-| 0x08 | 4 | `u8[4]` | `ignored` |  |
-| 0x0c | rest | `str` | `text` |  |
+| 0x08 | 2 | `u16` | `flags` | Bit 0: an action, sent with `/me`. |
+| 0x0a | 2 | `u8[2]` | `ignored_0a` | Unused. 0 from the client. |
+| 0x0c | rest | `str` | `text` | At least 1 byte. |
 
 The server forwards it as [208 Receive Chat Text](#m208). It cuts the whole
 payload to 0x1000 bytes, so the text keeps at most 0xff4 bytes.
@@ -266,6 +303,18 @@ all: <!-- [S `FUN_08058d74`] -->
 3. A class that is not in the chat's send classes gets [1 Status](status.md#m1)
    0x10014. Override (0) skips this check.
 4. Text from a user who is not a member is ignored.
+
+The client sets bit 0 of `flags` when the line starts with `/me`, and sends the
+rest of the line as the text. <!-- [S client `FUN_0808118c`] --> A receiving
+client shows a line with bit 0 as `*** nick text`, and other lines as `<nick>
+text`. It reads no other byte from 0x08 to 0x0b. <!-- [S client `FUN_08083408`]
+--> No capture has an action yet. <!-- [O] -->
+
+The server reads only the chat ID. It needs Send Chat (31) and the send classes
+of the chat, unless the user has Override (0). It writes the sender's ID at
+0x04, cuts the payload to 0x1000 bytes, and forwards the rest without reading
+it. A payload of 0xc bytes or fewer, an unknown chat, or a sender who is not a
+member gets no reply. <!-- [S `FUN_08058d74`] -->
 
 ## <a id="m208"></a>208 Receive Chat Text
 Initiator: Server. Forwarded from [207 Send Chat Text](#m207).
@@ -301,15 +350,22 @@ Struct `SetChatTopic` (dynamic):<a id="sSetChatTopic"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `chat_id` |  |
-| 0x04 | 6 | `u8[6]` | `ignored_04` | 0 from the client. |
+| 0x04 | 6 | `u8[6]` | `ignored_04` | Unused. 0 from the client. |
 | 0x0a | 1 | `u8` | `topic_len` |  |
-| 0x0b | 1 | `u8` | `ignored_0b` | 0 from the client. |
-| 0x0c | `topic_len` | `str` | `topic` |  |
+| 0x0b | 1 | `u8` | `ignored_0b` | Unused. 0 from the client. |
+| 0x0c | `topic_len` | `str` | `topic` | The server keeps at most 0x7f bytes. |
 |  | rest | `u8[]` | `rest` | The server ignores it. Empty from the client. |
+
+The client writes the chat ID, the length, and the topic, and 0 in the other
+bytes. <!-- [S client `FUN_08081954`] --> The server reads only the chat ID, the
+length, and the topic. <!-- [S `FUN_08058eac`] -->
 
 A probe that put `Hello` at 0x10 with length 5 got the topic `00 00 00 00 48`,
 so the server reads from 0x0c (`captures/probe.pcapng` frames 73 and
-74). <!-- [O] -->
+74). <!-- [O] --> That payload was a wrong guess at the layout, not a
+deliberate test: `kdx-probe` sends the hex that its command line gives, and
+`captures/probe.md` lists the payload. Client 1.620 beta 5 puts the topic at
+0x0c (`captures/linux-chat-admin.pcapng` frame 76). <!-- [O] -->
 
 The members receive [210 Chat Topic Changed](#m210). The server keeps at most
 0x7f bytes of the topic, with no filter, and at most 0x3f bytes of the
@@ -333,15 +389,22 @@ Struct `ChatTopicChanged` (dynamic):<a id="sChatTopicChanged"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u64` | `time` |  |
+| 0x00 | 8 | `u64` | `time` | When the topic was set. |
 | 0x08 | 4 | `u32` | `chat_id` |  |
-| 0x0c | 4 | `u32` | `user_id` |  |
-| 0x10 | 8 | `u8[8]` | `ignored_10` | 0 as sent. |
+| 0x0c | 4 | `u32` | `user_id` | The user who set the topic. |
+| 0x10 | 8 | `u8[8]` | `ignored_10` | Unused. 0 as sent. |
 | 0x18 | 1 | `u8` | `topic_len` |  |
 | 0x19 | 1 | `u8` | `nick_len` |  |
-| 0x1a | 2 | `u8[2]` | `ignored_1a` | 0 as sent. |
+| 0x1a | 2 | `u8[2]` | `ignored_1a` | Unused. 0 as sent. |
 | 0x1c | `topic_len` | `str` | `topic` |  |
-|  | `nick_len` | `str` | `nick` |  |
+|  | `nick_len` | `str` | `nick` | The setter's nick, at most 0x3f bytes. |
+
+The server stores the topic, the setter's nick, and the time in the chat, so a
+later [203 Chat Window Info](#m203) carries them. It writes 0 in `ignored_10`
+and `ignored_1a`. <!-- [S `FUN_08058eac`] --> The client does not read them. It
+writes a `<<` line that names the setter, and shows the topic as `topic  <nick
+time>`. <!-- [S client `FUN_080838e8`] --> `captures/linux-chat-admin.pcapng`
+frames 77 and 79 hold zeros there. <!-- [O] -->
 
 ## <a id="m211"></a>211 Chat Invite
 Initiator: Client. <!-- [S `FUN_080591ac`; O `captures/linux-chat-admin.pcapng` frames 87 to 88, 118 to 120] -->
@@ -363,12 +426,16 @@ Struct `ChatInvite` (dynamic):<a id="sChatInvite"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `chat_id` |  |
-| 0x04 | 4 | `u8[4]` | `ignored_04` |  |
+| 0x04 | 4 | `u8[4]` | `ignored_04` | Unused. 0 from the client. |
 | 0x08 | 2 | `u16` | `user_ids_count` |  |
-| 0x0a | 5 | `u8[5]` | `ignored_0a` |  |
+| 0x0a | 5 | `u8[5]` | `ignored_0a` | Unused. 0 from the client. |
 | 0x0f | 1 | `u8` | `message_len` |  |
-| 0x10 | `user_ids_count` | `u32[]` | `user_ids` | At most 20. |
+| 0x10 | `user_ids_count` | `u32[]` | `user_ids` | The server invites at most 20. |
 |  | `message_len` | `str` | `message` |  |
+
+The client clears the 0x10-byte header and sends at most 0x40 user IDs.
+<!-- [S client `FUN_08081aa8`] --> The server reads only the chat ID, the count,
+the length, the IDs, and the message. <!-- [S `FUN_080591ac`] -->
 
 Each invitee receives [212 Chat Invitation](#m212). The server sends it to the
 first 20 user IDs at most, and skips the IDs of users who are not logged in or
@@ -399,23 +466,30 @@ Struct `ChatInvitation` (dynamic):<a id="sChatInvitation"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `chat_id` |  |
 | 0x04 | 4 | `u32` | `key` | For [202 Join Chat](#m202). |
-| 0x08 | 4 | `u32` | `user_id` |  |
-| 0x0c | 2 | `u8[2]` | `ignored_0c` | 0 as sent. |
-| 0x0e | 2 | `u16` | `invitee_count` | The request's `user_ids_count`. |
-| 0x10 | 2 | `u16` | `member_count` | The chat's members. |
-| 0x12 | 6 | `u8[6]` | `ignored_12` | 0 as sent. |
+| 0x08 | 4 | `u32` | `user_id` | The inviter. |
+| 0x0c | 2 | `u8[2]` | `ignored_0c` | Unused. 0 as sent. |
+| 0x0e | 2 | `u16` | `invitee_count` | `user_ids_count` of the request. |
+| 0x10 | 2 | `u16` | `member_count` |  |
+| 0x12 | 6 | `u8[6]` | `ignored_12` | Unused. 0 as sent. |
 | 0x18 | 1 | `u8` | `message_len` |  |
 | 0x19 | 1 | `u8` | `name_len` |  |
 | 0x1a | 1 | `u8` | `topic_len` |  |
-| 0x1b | 1 | `u8` | `ignored_1b` | 0 as sent. |
-| 0x1c | `message_len` | `str` | `message` | The message of [211 Chat Invite](#m211). |
-|  | `name_len` | `str` | `name` | The chat's name. |
-|  | `topic_len` | `str` | `topic` | The chat's topic. |
+| 0x1b | 1 | `u8` | `ignored_1b` | Unused. 0 as sent. |
+| 0x1c | `message_len` | `str` | `message` | The request's message. |
+|  | `name_len` | `str` | `name` |  |
+|  | `topic_len` | `str` | `topic` |  |
 
-<!-- [S `FUN_080591ac`] -->
+The server clears the 0x1c-byte header. It copies the request's invitee count
+as sent, and its message, then adds the chat's member count, name, and topic.
+<!-- [S `FUN_080591ac`] --> The client shows the message, or a default text when
+there is none, then `Chat Topic:` and the topic. It shows both counts in the
+invitation window. It does not read `ignored_0c`, `ignored_12`, or
+`ignored_1b`. <!-- [S client `FUN_08083c98`] -->
 
-Frames 88 and 120 are 37 bytes each. The invitee count is 1 at frame 88 and 2
-at frame 120, and the member count is 1 in both. <!-- [O] -->
+Frames 88 and 120 are 37 bytes each, with no message and no topic. <!-- [O] -->
+The invitee count is 1 at frame 88 and 2 at frame 120. At frame 120, only one
+of the two invitees got an invitation, so the count is the request's and not
+the number of invitations sent. The member count is 1, the creator. <!-- [O] -->
 `ChatInvitation` in `kdx_proto::msg::chat` re-encodes it byte for byte (test
 `linux_chat_admin`).
 
@@ -491,8 +565,8 @@ Struct `ChatListEntry` (dynamic):<a id="sChatListEntry"></a>
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `chat_id` |  |
 | 0x04 | 4 | `u32` | `key` |  |
-| 0x08 | 6 | `u8[6]` | `ignored` |  |
-| 0x0e | 2 | `u16` | `flags` | Bit 1: voice. |
+| 0x08 | 6 | `u8[6]` | `ignored` | Unused. 0 as sent. |
+| 0x0e | 2 | `u16` | `flags` | Bit 1: voice. Bit 2: Interview Mode. |
 | 0x10 | 2 | `u16` | `member_count` |  |
 | 0x12 | 1 | `u8` | `name_len` |  |
 | 0x13 | 1 | `u8` | `description_len` |  |
@@ -504,6 +578,12 @@ The lab has Public Chat (1), Voice Chat (2, flags 2), and Admin Lounge (3).
 Chats made with [217 Create Chat](#m217) follow, with random chat IDs
 (0xc217598c and 0xe8df4d29 in `captures/linux-chat-rooms.pcapng` frames 47 and
 90). <!-- [O] -->
+
+The list holds each chat that is not private and whose join classes hold the
+user's class. With Create/Modify Chats (37), it holds every chat. The server
+allocates the reply as zeros and does not write `ignored` or the padding.
+<!-- [S `FUN_080594dc`, `FUN_0808f788`] --> The client does not read them, and
+keeps at most 0x400 entries. <!-- [S client `FUN_08084040`] -->
 
 ## <a id="m216"></a>216 Create Private Chat (R)
 Initiator: Server. Reply to [200 Create Private Chat](#m200).
@@ -522,6 +602,14 @@ Struct `CreatePrivateChatReply` (dynamic):<a id="sCreatePrivateChatReply"></a>
 The 49-byte reply at frame 85 holds time 0, chat ID 0xb06d05e6, key 0x4ca93520,
 1 member, user 2, and `Private 1`. <!-- [O] --> The u32 at 0x24 is the member
 list of [203 Chat Window Info](#m203), not a separate creator field.
+
+The server clears the 0x24-byte header, and writes only the chat ID, a random
+key, a member count of 1, the name length, the creator, and the name. So the
+flags are 0, although the chat has the private flag. It gives the new chat all
+three class bitmaps set, and names it `Private` and a number from 1 to 999.
+<!-- [S `FUN_08058420`] --> The client opens the chat window with the chat ID,
+key, and name from this reply, then handles the payload as a [203 Chat Window
+Info](#m203), which does not read the key. <!-- [S client `FUN_08084344`] -->
 `kdx_proto::msg::chat::ChatWindowInfo` re-encodes it byte for byte (test
 `linux_chat_admin`).
 
@@ -584,13 +672,20 @@ In `captures/linux-chat-rooms.pcapng`: <!-- [O] -->
 - [219 Chat Info](#m219) reads Public Chat (frame 137).
 
 The three class masks are `ff ff ff ff` for Public Chat, and `80 00 00 00` for a
-chat whose Access was left at the default. Their bits are probably account
-classes, MSB first (Administrator is class 0), for join, send, and topic. <!--
-[I] --> The client sends [505 Get Account Class List](accounts.md#m505) before
-it opens the new-chat window (frame 39). [217 Create Chat](#m217) gets [1
-Status](status.md#m1) success 0xd9, and [220 Set Chat](#m220) gets 0xdc (frames
-45 and 55). `ChatRecord` and `ChatId` in `kdx_proto::msg::chat` re-encode 217 to
-220 byte for byte (test `linux_chat_rooms`).
+chat whose Access was left at the default. <!-- [O] --> Each bit is an account
+class, MSB first, so Administrator (class 0) is the top bit.
+[202 Join Chat](#m202) checks the join classes,
+[207 Send Chat Text](#m207) the send classes, and
+[209 Set Chat Topic](#m209)
+the topic classes. <!-- [S `FUN_08058710`, `FUN_08058d74`, `FUN_08058eac`] -->
+The client sends [505 Get Account Class List](accounts.md#m505) before it opens
+the new-chat window (frame 39).
+[217 Create Chat](#m217) gets
+[1 Status](status.md#m1) success 0xd9, and
+[220 Set Chat](#m220)
+gets 0xdc (frames 45 and 55). `ChatRecord` and `ChatId` in
+`kdx_proto::msg::chat` re-encode [217 to 220](#m217) byte for byte (test
+`linux_chat_rooms`).
 
 ## <a id="m218"></a>218 Get Chat
 Initiator: Client. <!-- [S `FUN_08059be8`; O] -->
@@ -704,10 +799,11 @@ Struct `DccAddress` (dynamic):<a id="sDccAddress"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `user_id` |  |
-| 0x04 | 10 | `u8[10]` | `ignored_04` | 0 as sent. |
+| 0x04 | 10 | `u8[10]` | `ignored_04` | Unused. 0 as sent. |
 | 0x0e | 1 | `u8` | `address_len` |  |
-| 0x0f | 1 | `u8` | `ignored_0f` | 0 as sent. |
+| 0x0f | 1 | `u8` | `ignored_0f_len` | 0 as sent. |
 | 0x10 | `address_len` | `str` | `address` | `ip:port`: the member's address and DCC port. |
+|  | `ignored_0f_len` | `str` | `ignored_0f` | No reader. |
 |  | pad4 | `u8[]` | `padding` |  |
 
 In `captures/linux-chat-rooms.pcapng`, the reply was empty when the client was
@@ -717,7 +813,11 @@ out. <!-- [S] -->
 
 In `captures/linux-dcc-voice-failed.pcapng`, the reply has one entry: user 1,
 length 0xf, and `127.0.0.1:10600`, padded with 0x22 rather than 0 (frames 109
-and 155). <!-- [O] --> The padding byte is probably uninitialized. <!-- [I] -->
-`DccAddress::padding` keeps it. `DccAddress` re-encodes [223 Chat DCC
-Addresses](#m223) byte for byte (tests `linux_chat_rooms` and
-`linux_dcc_voice_failed`).
+and 155). <!-- [O] --> The padding is uninitialized memory: the server
+allocates the reply without clearing it, and clears only the 0x10-byte header
+of each entry. <!-- [S `FUN_0805a110`, `FUN_0808f6cc`] --> `DccAddress::padding`
+keeps it. The client reads the user ID and the address. It adds
+`ignored_0f_len` to `address_len` to find the next entry, but reads no string
+for it. <!-- [S client `FUN_08084b28`] --> So `DccAddress` reads `ignored_0f` as
+a string. It re-encodes [223 Chat DCC Addresses](#m223) byte for byte (tests
+`linux_chat_rooms` and `linux_dcc_voice_failed`).

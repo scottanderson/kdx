@@ -464,7 +464,7 @@ fn nonzero_gaps_round_trip() {
     gaps(
         "207",
         ChatText::default().encode().unwrap(),
-        &[8..0x0c],
+        &[0x0a..0x0c],
         |p| ChatText::decode(p).unwrap().encode().unwrap(),
     );
     let wire = with(

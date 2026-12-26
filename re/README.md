@@ -247,6 +247,9 @@ Message types the protocol reference does not cover yet are listed in
 | `0x0805e790` | write all the newsgroups and their messages to the news file |
 | `0x0805ed88` | move old news into `News Archives` past 1.5 × the archive size |
 | `0x0805a110` | [222 Get Chat DCC Addresses](../docs/protocol/messages/chat.md#m222) |
+| `0x08058710` / `0x08058d74` / `0x08058eac` | [202 Join Chat](../docs/protocol/messages/chat.md#m202) / [207 Send Chat Text](../docs/protocol/messages/chat.md#m207) / [209 Set Chat Topic](../docs/protocol/messages/chat.md#m209); each checks one class bitmap of the chat |
+| `0x080591ac` / `0x080594dc` | [211 Chat Invite](../docs/protocol/messages/chat.md#m211) / [214 Get Chat List](../docs/protocol/messages/chat.md#m214) |
+| `0x0808f788` / `0x0808f6cc` | allocate zeroed memory / allocate without zeroing |
 | `0x0804a310` | "Unknown!" stub of the name table at `0x080abc6c` |
 | `0x0804d454` | a user's base folder from privileges 22, 24, and 23, the login, and the class |
 | `0x0804d938` / `0x0804e0f8` / `0x0804e4ec` | [400 Get File List](../docs/protocol/messages/files.md#m400) / [402 Create Folder](../docs/protocol/messages/files.md#m402) / [403 Create Alias](../docs/protocol/messages/files.md#m403) |
@@ -269,6 +272,10 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x08126aac` | message name jump table, indexed by type − 8 |
 | `KDXClientBETA5-Lnx` | `0x0804d7b4` | message dispatcher (type → handler) |
 | `KDXClientBETA5-Lnx` | `0x08084020` / `0x08080734` | [213 Must Join Chat](../docs/protocol/messages/chat.md#m213) handler / open a chat window and send [202 Join Chat](../docs/protocol/messages/chat.md#m202) |
+| `KDXClientBETA5-Lnx` | `0x08082b90` / `0x08084344` | [203 Chat Window Info](../docs/protocol/messages/chat.md#m203) handler / [216 Create Private Chat (R)](../docs/protocol/messages/chat.md#m216) handler |
+| `KDXClientBETA5-Lnx` | `0x0808118c` / `0x08083408` | send [207 Send Chat Text](../docs/protocol/messages/chat.md#m207) / [208 Receive Chat Text](../docs/protocol/messages/chat.md#m208) handler |
+| `KDXClientBETA5-Lnx` | `0x080823a0` / `0x080846b0` | chat editor: send [217 Create Chat](../docs/protocol/messages/chat.md#m217) or [220 Set Chat](../docs/protocol/messages/chat.md#m220) / [219 Chat Info](../docs/protocol/messages/chat.md#m219) handler |
+| `KDXClientBETA5-Lnx` | `0x08141c6c` | chat editor window resource: the Interview Mode check box (`intv`) |
 | `KDXClientBETA5-Lnx` | `0x0804bac0` | connect; default port by type (10700, 10600, 10800, 10900) |
 | `KDXClientBETA5-Lnx` | `0x0812c760` | account editor privilege table: {label, bit} pairs |
 | `KDXClientBETA5-Lnx` | `0x0804c01c` | send [118 (unnamed)](../docs/protocol/messages/session.md#m118) (license report) on a timer |

@@ -168,12 +168,9 @@ pub(crate) struct Room {
 }
 
 impl Room {
-    /// Flag bit 0 of a chat: private.
-    pub const PRIVATE: u16 = 1;
-
     /// Whether only invited users can join the chat.
     pub const fn is_private(&self) -> bool {
-        self.record.flags & Self::PRIVATE != 0
+        self.record.flags & ChatRecord::PRIVATE != 0
     }
 }
 
@@ -950,7 +947,7 @@ mod tests {
         let private = |chat_id, members: &[u32]| Room {
             record: ChatRecord {
                 chat_id,
-                flags: Room::PRIVATE,
+                flags: ChatRecord::PRIVATE,
                 ..ChatRecord::default()
             },
             members: members.to_vec(),
