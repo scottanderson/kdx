@@ -12,19 +12,28 @@ use kdx_proto::msg::{FilePath, ServerInfo, Status, UserRecord};
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
 use kdx_server::Acceptor;
+use tokio::io::{duplex, AsyncRead, AsyncWrite, DuplexStream};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::Framed;
 
-use crate::{Client, Login, Responses, ServerError, Tracker};
+use crate::{Client, Login, ServerError, Tracker};
 
 const SESSION_KEY: AccountKey = AccountKey::from_bytes([9; AccountKey::LEN]);
 const USER_ID: UserId = UserId(7);
 
-type Session = Framed<TcpStream, SessionCodec>;
+type Session<S = TcpStream> = Framed<S, SessionCodec>;
 
 /// Accepts a connection and runs the server side of the handshake for `key`.
 async fn accept(listener: &TcpListener, key: &AccountKey) -> (Session, Vec<u8>) {
     let (stream, _) = listener.accept().await.unwrap();
+    accept_over(stream, key).await
+}
+
+/// Runs the server side of the handshake over `stream`.
+async fn accept_over<S>(stream: S, key: &AccountKey) -> (Session<S>, Vec<u8>)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let table = ChallengeTable::default();
     let accepted = Acceptor::new(&table)
         .accept(stream, |_| Ok(Some(key.clone())))
@@ -34,14 +43,25 @@ async fn accept(listener: &TcpListener, key: &AccountKey) -> (Session, Vec<u8>) 
     (session, accepted.client.name)
 }
 
-async fn recv(session: &mut Session) -> (Header, Bytes) {
+async fn recv<S>(session: &mut Session<S>) -> (Header, Bytes)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     match session.next().await.unwrap().unwrap() {
         Frame::Message(header, payload) => (header, payload),
         other => panic!("expected a message, got {other:?}"),
     }
 }
 
-async fn send(session: &mut Session, txid: u32, kind: MessageType, reply: bool, payload: Vec<u8>) {
+async fn send<S>(
+    session: &mut Session<S>,
+    txid: u32,
+    kind: MessageType,
+    reply: bool,
+    payload: Vec<u8>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let header = Header {
         txid,
         kind,
@@ -54,6 +74,45 @@ async fn send(session: &mut Session, txid: u32, kind: MessageType, reply: bool, 
         .unwrap();
 }
 
+/// Answers a login with an event, the user list, and the server info.
+async fn serve_login<S>(session: &mut Session<S>)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let (header, payload) = recv(session).await;
+    assert_eq!(header.kind, MessageType::SET_IDENTITY);
+    let (me, _) = UserRecord::decode(&payload).unwrap();
+    // An event before the replies must wait in the queue.
+    send(session, 1, MessageType::RECEIVE_CHAT_TEXT, false, vec![1]).await;
+    let users = UserRecord::encode_list(&[UserRecord {
+        user_id: USER_ID,
+        ..me
+    }])
+    .unwrap();
+    send(session, header.txid, MessageType::USER_LIST, true, users).await;
+    let info = ServerInfo {
+        session_key: SESSION_KEY,
+        user_id: USER_ID,
+        name: b"Fake".to_vec(),
+        ..ServerInfo::default()
+    };
+    let info = info.encode().unwrap();
+    send(session, header.txid, MessageType::SERVER_INFO, true, info).await;
+}
+
+/// The login and the identity that every test client uses.
+fn admin() -> (Login, UserRecord) {
+    let login = Login {
+        name: b"admin".to_vec(),
+        password: b"pw".to_vec(),
+    };
+    let me = UserRecord {
+        nick: b"me".to_vec(),
+        ..UserRecord::default()
+    };
+    (login, me)
+}
+
 /// Logs a client in to a server task that runs `serve` after the login replies.
 async fn login<F>(serve: impl FnOnce(TcpListener, Session) -> F + Send + 'static) -> Client
 where
@@ -64,64 +123,15 @@ where
     tokio::spawn(async move {
         let (mut session, name) = accept(&listener, &AccountKey::from_password(b"pw")).await;
         assert_eq!(name, b"admin");
-        let (header, payload) = recv(&mut session).await;
-        assert_eq!(header.kind, MessageType::SET_IDENTITY);
-        let (me, _) = UserRecord::decode(&payload).unwrap();
-        // An event before the replies must wait in the queue.
-        send(
-            &mut session,
-            1,
-            MessageType::RECEIVE_CHAT_TEXT,
-            false,
-            vec![1],
-        )
-        .await;
-        let users = UserRecord::encode_list(&[UserRecord {
-            user_id: USER_ID,
-            ..me
-        }])
-        .unwrap();
-        send(
-            &mut session,
-            header.txid,
-            MessageType::USER_LIST,
-            true,
-            users,
-        )
-        .await;
-        let info = ServerInfo {
-            session_key: SESSION_KEY,
-            user_id: USER_ID,
-            name: b"Fake".to_vec(),
-            ..ServerInfo::default()
-        };
-        let info = info.encode().unwrap();
-        send(
-            &mut session,
-            header.txid,
-            MessageType::SERVER_INFO,
-            true,
-            info,
-        )
-        .await;
+        serve_login(&mut session).await;
         serve(listener, session).await;
     });
-    let login = Login {
-        name: b"admin".to_vec(),
-        password: b"pw".to_vec(),
-    };
-    let me = UserRecord {
-        nick: b"me".to_vec(),
-        ..UserRecord::default()
-    };
-    Client::login_with(
-        addr,
-        &login,
-        &me,
-        Responses::Table(ChallengeTable::default()),
-    )
-    .await
-    .unwrap()
+    let (login, me) = admin();
+    // Nothing listens on port 1, so the client must go on to the second address.
+    let addrs = [([127, 0, 0, 1], 1).into(), addr];
+    Client::login(&addrs[..], &login, &me, ChallengeTable::default())
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -265,123 +275,228 @@ async fn download_starting_late() {
     assert!(sink[0x11000..] == file[0x11000..]);
 }
 
+/// The bytes of a file to download.
+fn test_file() -> Vec<u8> {
+    (0..200_000u32).map(|i| (i % 251) as u8).collect()
+}
+
+/// Answers a download of `served`, starting `late` bytes past where it should.
+async fn serve_download<S>(transfer: &mut Session<S>, served: &[u8], late: usize)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let (header, payload) = recv(transfer).await;
+    assert_eq!(header.kind, MessageType::DOWNLOAD_FILE);
+    let request = DownloadFile::decode(&payload).unwrap();
+    assert_eq!(request.path, FilePath::new(["a", "b"]));
+    let start = (request.data_offset & !0xfff) as usize + late;
+    let info = DownloadInfo {
+        data_size: served.len() as u64,
+        ..DownloadInfo::default()
+    };
+    let info = info.encode().unwrap();
+    send(
+        transfer,
+        header.txid,
+        MessageType::DOWNLOAD_FILE,
+        true,
+        info,
+    )
+    .await;
+    let data = Header {
+        txid: header.txid,
+        kind: MessageType::DOWNLOAD_FILE_DATA,
+        flags: Header::FLAG_REPLY,
+        len: (served.len() - start) as u64,
+    };
+    transfer.feed(Frame::DataHeader(data)).await.unwrap();
+    for chunk in served[start..].chunks(30_000) {
+        let chunk = Bytes::copy_from_slice(chunk);
+        transfer.feed(Frame::Data(chunk)).await.unwrap();
+    }
+    let rsrc = Header {
+        txid: 99,
+        flags: 0,
+        len: 0,
+        ..data
+    };
+    transfer.send(Frame::DataHeader(rsrc)).await.unwrap();
+}
+
 /// Downloads a 200000-byte file from `offset` off a server that starts `late` bytes past where it should.
 async fn download_from(offset: u64, late: usize) -> (u64, Vec<u8>, Vec<u8>) {
-    const LEN: u32 = 200_000;
-    let file: Vec<u8> = (0..LEN).map(|i| (i % 251) as u8).collect();
+    let file = test_file();
     let served = file.clone();
     let mut client = login(move |listener, _session| async move {
         let (mut transfer, name) = accept(&listener, &SESSION_KEY).await;
         assert_eq!(name, [0, 0, 0, 0, USER_ID.0 as u8]);
-        let (header, payload) = recv(&mut transfer).await;
-        assert_eq!(header.kind, MessageType::DOWNLOAD_FILE);
-        let request = DownloadFile::decode(&payload).unwrap();
-        assert_eq!(request.path, FilePath::new(["a", "b"]));
-        let start = (request.data_offset & !0xfff) as usize + late;
-        let info = DownloadInfo {
-            data_size: LEN.into(),
-            ..DownloadInfo::default()
-        };
-        let info = info.encode().unwrap();
-        send(
-            &mut transfer,
-            header.txid,
-            MessageType::DOWNLOAD_FILE,
-            true,
-            info,
-        )
-        .await;
-        let data = Header {
-            txid: header.txid,
-            kind: MessageType::DOWNLOAD_FILE_DATA,
-            flags: Header::FLAG_REPLY,
-            len: (served.len() - start) as u64,
-        };
-        transfer.feed(Frame::DataHeader(data)).await.unwrap();
-        for chunk in served[start..].chunks(30_000) {
-            let chunk = Bytes::copy_from_slice(chunk);
-            transfer.feed(Frame::Data(chunk)).await.unwrap();
-        }
-        let rsrc = Header {
-            txid: 99,
-            flags: 0,
-            len: 0,
-            ..data
-        };
-        transfer.send(Frame::DataHeader(rsrc)).await.unwrap();
+        serve_download(&mut transfer, &served, late).await;
     })
     .await;
 
     let mut sink = Cursor::new(Vec::new());
     let path = FilePath::new(["a", "b"]);
     let (info, start) = client.download(&path, offset, &mut sink).await.unwrap();
-    assert_eq!(info.data_size, LEN.into());
+    assert_eq!(info.data_size, file.len() as u64);
     (start, sink.into_inner(), file)
+}
+
+/// A stream that can move between threads but not be shared, so it is the hardest case for `Send`.
+type Boxed = Box<dyn Stream + Send>;
+
+trait Stream: AsyncRead + AsyncWrite + Unpin {}
+impl Stream for DuplexStream {}
+
+#[tokio::test]
+async fn sessions_over_given_streams() {
+    let (near, far) = duplex(0x1000);
+    let (near_download, far_download) = duplex(0x1000);
+    let (near_upload, far_upload) = duplex(0x1000);
+    let file = test_file();
+    let served = file.clone();
+    let server = tokio::spawn(async move {
+        let (mut session, name) = accept_over(far, &AccountKey::from_password(b"pw")).await;
+        assert_eq!(name, b"admin");
+        serve_login(&mut session).await;
+        let (mut transfer, name) = accept_over(far_download, &SESSION_KEY).await;
+        assert_eq!(name, [0, 0, 0, 0, USER_ID.0 as u8]);
+        serve_download(&mut transfer, &served, 0).await;
+        let (mut transfer, _) = accept_over(far_upload, &SESSION_KEY).await;
+        serve_upload(&mut transfer).await;
+    });
+
+    // Spawning checks that the futures are `Send`.
+    let client = tokio::spawn(async move {
+        let (login, me) = admin();
+        let near: Boxed = Box::new(near);
+        let mut client = Client::login_over(near, &login, &me, ChallengeTable::default())
+            .await
+            .unwrap();
+        let (event, _) = client.next_event().await.unwrap();
+        assert_eq!(event.kind, MessageType::RECEIVE_CHAT_TEXT);
+        let near: Boxed = Box::new(near_download);
+        let mut sink = Cursor::new(Vec::new());
+        let path = FilePath::new(["a", "b"]);
+        client
+            .download_over(near, &path, 0, &mut sink)
+            .await
+            .unwrap();
+        assert!(sink.into_inner() == file);
+        let near: Boxed = Box::new(near_upload);
+        let (folder, mut source) = upload_args();
+        let start = client
+            .upload_over(near, &folder, b"f", UPLOAD_LEN as u64, &mut source)
+            .await
+            .unwrap();
+        assert_eq!(start, 0x2000);
+    });
+    client.await.unwrap();
+    server.await.unwrap();
+}
+
+const UPLOAD_LEN: usize = 100_000;
+
+/// The bytes of a file to upload.
+fn upload_file() -> Vec<u8> {
+    (0..UPLOAD_LEN).map(|i| (i % 253) as u8).collect()
+}
+
+/// Takes the upload of [`upload_args`], as a server that has its first 0x2345 bytes.
+async fn serve_upload<S>(transfer: &mut Session<S>)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let (header, payload) = recv(transfer).await;
+    assert_eq!(header.kind, MessageType::UPLOAD_FILE);
+    let request = UploadFile::decode(&payload).unwrap();
+    assert_eq!(
+        (request.data_size, &request.strings.name[..]),
+        (UPLOAD_LEN as u64, &b"f"[..])
+    );
+    let reply = UploadReply {
+        data_offset: 0x2345,
+        rsrc_offset: u64::MAX,
+        ..UploadReply::default()
+    };
+    let reply = reply.encode().to_vec();
+    send(transfer, header.txid, MessageType::UPLOAD_FILE, true, reply).await;
+
+    let mut forks = Vec::new();
+    while forks.len() < 2 {
+        let Some(Ok(Frame::DataHeader(data))) = transfer.next().await else {
+            panic!("no data header");
+        };
+        assert_eq!(data.kind, MessageType::UPLOAD_FILE_DATA);
+        let mut fork = Vec::new();
+        while fork.len() < data.len as usize {
+            let Some(Ok(Frame::Data(chunk))) = transfer.next().await else {
+                panic!("data ended at {}", fork.len());
+            };
+            fork.extend_from_slice(&chunk);
+        }
+        forks.push(fork);
+    }
+    assert!(forks[0] == upload_file()[0x2000..] && forks[1].is_empty());
+    send(
+        transfer,
+        5,
+        MessageType::UPLOAD_FILE_COMPLETE,
+        false,
+        Vec::new(),
+    )
+    .await;
+}
+
+/// The arguments of an upload of [`upload_file`] that [`serve_upload`] takes.
+fn upload_args() -> (FilePath, Cursor<Vec<u8>>) {
+    (FilePath::new(["up"]), Cursor::new(upload_file()))
 }
 
 #[tokio::test]
 async fn upload() {
-    const LEN: usize = 100_000;
-    let file: Vec<u8> = (0..LEN).map(|i| (i % 253) as u8).collect();
-    let expected = file[0x2000..].to_vec();
-    let mut client = login(move |listener, _session| async move {
+    let mut client = login(|listener, _session| async move {
         let (mut transfer, _) = accept(&listener, &SESSION_KEY).await;
-        let (header, payload) = recv(&mut transfer).await;
-        assert_eq!(header.kind, MessageType::UPLOAD_FILE);
-        let request = UploadFile::decode(&payload).unwrap();
-        assert_eq!(
-            (request.data_size, &request.strings.name[..]),
-            (LEN as u64, &b"f"[..])
-        );
-        let reply = UploadReply {
-            data_offset: 0x2345,
-            rsrc_offset: u64::MAX,
-            ..UploadReply::default()
-        };
-        let reply = reply.encode().to_vec();
-        send(
-            &mut transfer,
-            header.txid,
-            MessageType::UPLOAD_FILE,
-            true,
-            reply,
-        )
-        .await;
-
-        let mut forks = Vec::new();
-        while forks.len() < 2 {
-            let Some(Ok(Frame::DataHeader(data))) = transfer.next().await else {
-                panic!("no data header");
-            };
-            assert_eq!(data.kind, MessageType::UPLOAD_FILE_DATA);
-            let mut fork = Vec::new();
-            while fork.len() < data.len as usize {
-                let Some(Ok(Frame::Data(chunk))) = transfer.next().await else {
-                    panic!("data ended at {}", fork.len());
-                };
-                fork.extend_from_slice(&chunk);
-            }
-            forks.push(fork);
-        }
-        assert!(forks[0] == expected && forks[1].is_empty());
-        send(
-            &mut transfer,
-            5,
-            MessageType::UPLOAD_FILE_COMPLETE,
-            false,
-            Vec::new(),
-        )
-        .await;
+        serve_upload(&mut transfer).await;
     })
     .await;
 
-    let folder = FilePath::new(["up"]);
-    let mut source = Cursor::new(file);
+    let (folder, mut source) = upload_args();
     let start = client
-        .upload(&folder, b"f", LEN as u64, &mut source)
+        .upload(&folder, b"f", UPLOAD_LEN as u64, &mut source)
         .await
         .unwrap();
     assert_eq!(start, 0x2000);
+}
+
+/// Answers the requests of [`check_tracker`].
+async fn serve_tracker<S>(session: &mut Session<S>)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    send(session, 1, MessageType::SERVER_GREETING, false, vec![0; 5]).await;
+
+    let (header, _) = recv(session).await;
+    assert_eq!(header.kind, MessageType::GET_TRACKER_GROUP_LIST);
+    let groups = GroupListEntry::encode_list(&[GroupListEntry {
+        servers: 1,
+        name: b"General".to_vec(),
+        ..GroupListEntry::default()
+    }])
+    .unwrap();
+    let kind = MessageType::TRACKER_GROUP_LIST;
+    send(session, header.txid, kind, true, groups).await;
+
+    let (header, payload) = recv(session).await;
+    assert_eq!(header.kind, MessageType::GET_TRACKER_SERVER_LIST);
+    assert_eq!(GetServerList::decode(&payload).unwrap().group, b"Lab");
+    let kind = MessageType::TRACKER_SERVER_LIST;
+    send(session, header.txid, kind, true, Vec::new()).await;
+
+    // A guest's 720 gives the tracker's 8-byte error Status.
+    let (header, _) = recv(session).await;
+    assert_eq!(header.kind, MessageType::GET_TRACKERSERV_STATISTICS);
+    let status = vec![0, 1, 0, 0x14, 0, 0, 2, 0xd0];
+    send(session, header.txid, MessageType::STATUS, true, status).await;
 }
 
 #[tokio::test]
@@ -391,46 +506,39 @@ async fn tracker() {
     tokio::spawn(async move {
         let (mut session, name) = accept(&listener, &AccountKey::from_password(b"")).await;
         assert!(name.is_empty());
-        send(
-            &mut session,
-            1,
-            MessageType::SERVER_GREETING,
-            false,
-            vec![0; 5],
-        )
-        .await;
-
-        let (header, _) = recv(&mut session).await;
-        assert_eq!(header.kind, MessageType::GET_TRACKER_GROUP_LIST);
-        let groups = GroupListEntry::encode_list(&[GroupListEntry {
-            servers: 1,
-            name: b"General".to_vec(),
-            ..GroupListEntry::default()
-        }])
-        .unwrap();
-        let kind = MessageType::TRACKER_GROUP_LIST;
-        send(&mut session, header.txid, kind, true, groups).await;
-
-        let (header, payload) = recv(&mut session).await;
-        assert_eq!(header.kind, MessageType::GET_TRACKER_SERVER_LIST);
-        assert_eq!(GetServerList::decode(&payload).unwrap().group, b"Lab");
-        let kind = MessageType::TRACKER_SERVER_LIST;
-        send(&mut session, header.txid, kind, true, Vec::new()).await;
-
-        // A guest's 720 gives the tracker's 8-byte error Status.
-        let (header, _) = recv(&mut session).await;
-        assert_eq!(header.kind, MessageType::GET_TRACKERSERV_STATISTICS);
-        let status = vec![0, 1, 0, 0x14, 0, 0, 2, 0xd0];
-        send(&mut session, header.txid, MessageType::STATUS, true, status).await;
+        serve_tracker(&mut session).await;
     });
 
-    let mut tracker = Tracker::login_with(
-        addr,
-        &Login::default(),
-        &Responses::Table(ChallengeTable::default()),
-    )
-    .await
-    .unwrap();
+    let tracker = Tracker::login(addr, &Login::default(), ChallengeTable::default())
+        .await
+        .unwrap();
+    check_tracker(tracker).await;
+}
+
+#[tokio::test]
+async fn tracker_over_a_given_stream() {
+    let (near, far) = duplex(0x1000);
+    let server = tokio::spawn(async move {
+        let (mut session, _) = accept_over(far, &AccountKey::from_password(b"")).await;
+        serve_tracker(&mut session).await;
+    });
+
+    let client = tokio::spawn(async move {
+        let near: Boxed = Box::new(near);
+        let tracker = Tracker::login_over(near, &Login::default(), ChallengeTable::default())
+            .await
+            .unwrap();
+        check_tracker(tracker).await;
+    });
+    client.await.unwrap();
+    server.await.unwrap();
+}
+
+/// Checks each request that [`serve_tracker`] answers.
+async fn check_tracker<S>(mut tracker: Tracker<S>)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let groups = tracker.groups().await.unwrap();
     assert_eq!(
         (groups[0].servers, &groups[0].name[..]),

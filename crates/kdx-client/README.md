@@ -7,6 +7,12 @@ An async library, on tokio, for writing clients of the Haxial KDX protocol.
   news, and accounts.
 - `Tracker` does the same for a tracker.
 
+Each one connects over TCP, or takes a connected stream through a function whose
+name ends in `_over`: a proxy's tunnel, or an in-memory stream in a test. Any
+stream works that has tokio's `AsyncRead` and `AsyncWrite`. A transfer needs a
+connection of its own, so `Client::download_over` and `Client::upload_over` take
+a second stream.
+
 A request can run under a timeout. If it is dropped, the client stays usable and
 drops the late reply. The API documentation says which calls are cancel-safe.
 

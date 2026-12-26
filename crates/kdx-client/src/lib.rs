@@ -4,6 +4,9 @@
 //! does the same for a tracker. Underneath, [`Connection::connect`] runs the
 //! handshake and returns a connection that sends and receives raw session
 //! messages through `kdx-codec`.
+//!
+//! Each of them connects over TCP. Its `_over` function takes a connected
+//! stream instead, such as a proxy's tunnel or [`tokio::io::duplex`].
 
 use anyhow::{bail, Context, Result};
 use bytes::Bytes;
@@ -37,29 +40,24 @@ pub struct Login {
 }
 
 /// An authenticated connection to a KDX server.
+///
+/// It runs over TCP unless it was given another stream.
 #[derive(Debug)]
-pub struct Connection {
-    framed: Framed<TcpStream, SessionCodec>,
+pub struct Connection<S = TcpStream> {
+    framed: Framed<S, SessionCodec>,
     txids: Txids,
     /// The server's hello.
     pub server_hello: Hello,
 }
 
 impl Connection {
-    /// Connects and runs the handshake.
+    /// Connects over TCP and runs the handshake.
     pub async fn connect(
         addr: impl ToSocketAddrs,
         login: &Login,
         table: &ChallengeTable,
     ) -> Result<Self> {
-        let key = AccountKey::from_password(&login.password);
-        Self::connect_with_key(
-            addr,
-            login.name.clone(),
-            key,
-            &Responses::Table(table.clone()),
-        )
-        .await
+        Self::connect_over(open_tcp(addr).await?, login, table).await
     }
 
     /// Opens a second connection on behalf of a logged-in user, as file
@@ -72,28 +70,48 @@ impl Connection {
         session_key: &AccountKey,
         table: &ChallengeTable,
     ) -> Result<Self> {
-        Self::attach_with(addr, user_id, session_key, &Responses::Table(table.clone())).await
+        Self::attach_over(open_tcp(addr).await?, user_id, session_key, table).await
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
+    /// Runs the handshake over `stream`, which is already connected and has carried nothing yet.
+    ///
+    /// A TCP stream should have [`TcpStream::set_nodelay`] set, as [`Self::connect`] does.
+    pub async fn connect_over(stream: S, login: &Login, table: &ChallengeTable) -> Result<Self> {
+        let key = AccountKey::from_password(&login.password);
+        let responses = Responses::Table(table.clone());
+        Self::handshake(stream, login.name.clone(), key, &responses).await
+    }
+
+    /// Runs the handshake of [`Self::attach`] over `stream`, as [`Self::connect_over`] does.
+    pub async fn attach_over(
+        stream: S,
+        user_id: UserId,
+        session_key: &AccountKey,
+        table: &ChallengeTable,
+    ) -> Result<Self> {
+        let responses = Responses::Table(table.clone());
+        Self::attach_with(stream, user_id, session_key, &responses).await
     }
 
     async fn attach_with(
-        addr: impl ToSocketAddrs,
+        stream: S,
         user_id: UserId,
         session_key: &AccountKey,
         responses: &Responses,
     ) -> Result<Self> {
         let mut name = vec![0];
         name.extend_from_slice(&user_id.0.to_be_bytes());
-        Self::connect_with_key(addr, name, session_key.clone(), responses).await
+        Self::handshake(stream, name, session_key.clone(), responses).await
     }
 
-    async fn connect_with_key(
-        addr: impl ToSocketAddrs,
+    async fn handshake(
+        stream: S,
         name: Vec<u8>,
         key: AccountKey,
         responses: &Responses,
     ) -> Result<Self> {
-        let stream = TcpStream::connect(addr).await.context("connecting")?;
-        stream.set_nodelay(true)?;
         let mut framed = Framed::new(stream, HandshakeCodec::new());
 
         let hello = Hello {
@@ -243,6 +261,13 @@ impl Connection {
     async fn next_frame(&mut self) -> Result<Frame> {
         Ok(self.framed.next().await.context("connection closed")??)
     }
+}
+
+/// Connects over TCP, without the delay that Nagle's algorithm adds to small messages.
+async fn open_tcp(addr: impl ToSocketAddrs) -> Result<TcpStream> {
+    let stream = TcpStream::connect(addr).await.context("connecting")?;
+    stream.set_nodelay(true)?;
+    Ok(stream)
 }
 
 /// Bytes of upload data read from the source at a time.

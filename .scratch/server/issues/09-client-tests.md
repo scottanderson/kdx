@@ -15,7 +15,8 @@ handles.
 `crates/kdx-client/tests/server.rs` runs each typed request of `Client` that
 the server handles against `kdx-server`: the login, user info, chats, private
 messages, news, accounts, the file list, and the transfers, with an error for
-each area. It uses loopback TCP, since `Client` connects to an address, and the
-default challenge table, so it needs no secret. The scripted server in
+each area. It uses loopback TCP, as most clients do, and the default challenge
+table, so it needs no secret. The scripted server in
 `crates/kdx-client/src/tests.rs` stays for the tracker, which the server does
-not serve, and for the order of events and replies.
+not serve, for the order of events and replies, and for sessions and transfers
+over duplex streams.

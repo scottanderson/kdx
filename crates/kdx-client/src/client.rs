@@ -1,7 +1,6 @@
 //! A logged-in session with typed requests.
 
 use std::collections::VecDeque;
-use std::net::SocketAddr;
 
 use anyhow::{bail, Context, Result};
 use kdx_proto::msg::admin::{Account, AccountClass, AccountListEntry};
@@ -16,9 +15,9 @@ use kdx_proto::msg::{FilePath, PrivateMessage, ServerInfo, Status, UserInfo, Use
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::{AccountKey, ChallengeTable, ErrorCode};
 use tokio::io::{AsyncRead, AsyncSeek, AsyncSeekExt, AsyncWrite};
-use tokio::net::{lookup_host, ToSocketAddrs};
+use tokio::net::{TcpStream, ToSocketAddrs};
 
-use crate::{Connection, Login, Responses};
+use crate::{open_tcp, Connection, Login, Responses};
 
 /// A request the server refused with 1 Status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -34,7 +33,7 @@ pub struct ServerError {
 /// 208 Receive Chat Text, or a late error.
 pub type Event = (Header, Vec<u8>);
 
-/// A logged-in user session.
+/// A logged-in user session, over TCP unless it was given another stream.
 ///
 /// # Cancel safety
 ///
@@ -44,13 +43,12 @@ pub type Event = (Header, Vec<u8>);
 /// 1 Status error, which becomes an event. [`Self::next_event`] loses nothing
 /// when it is dropped.
 ///
-/// [`Self::download`] and [`Self::upload`] use a connection of their own.
-/// Dropping one closes that connection and cuts the transfer short, but does not
-/// affect the client.
+/// [`Client::download`] and [`Client::upload`] use a connection of their own,
+/// and so do their `_over` forms. Dropping one closes that connection and cuts
+/// the transfer short, but does not affect the client.
 #[derive(Debug)]
-pub struct Client {
-    conn: Connection,
-    addr: SocketAddr,
+pub struct Client<S = TcpStream> {
+    conn: Connection<S>,
     responses: Responses,
     events: VecDeque<Event>,
     /// The 105 Server Info received at login.
@@ -60,29 +58,72 @@ pub struct Client {
 }
 
 impl Client {
-    /// Connects, logs in, and sends `me` as 100 Set Identity.
+    /// Connects over TCP, logs in, and sends `me` as 100 Set Identity.
     pub async fn login(
         addr: impl ToSocketAddrs,
         login: &Login,
         me: &UserRecord,
         table: ChallengeTable,
     ) -> Result<Self> {
-        Self::login_with(addr, login, me, Responses::Table(table)).await
+        Self::login_over(open_tcp(addr).await?, login, me, table).await
     }
 
-    pub(crate) async fn login_with(
-        addr: impl ToSocketAddrs,
+    /// Downloads a file's data fork from `offset` into `sink` on a new transfer connection.
+    ///
+    /// The server resumes at `offset` rounded down to 0x1000, or so it
+    /// should. The data is written at the start the server's length implies,
+    /// which is also returned.
+    ///
+    /// The new connection goes to the address at the other end of this one, so
+    /// a client behind a proxy needs [`Self::download_over`].
+    pub async fn download(
+        &mut self,
+        path: &FilePath,
+        offset: u64,
+        sink: &mut (impl AsyncWrite + AsyncSeek + Unpin),
+    ) -> Result<(DownloadInfo, u64)> {
+        let stream = self.open_transfer().await?;
+        self.download_over(stream, path, offset, sink).await
+    }
+
+    /// Uploads `len` bytes from `source` as `name` into `folder` on a new transfer connection.
+    ///
+    /// If an earlier upload of the same name was cut short, the server resumes
+    /// it at the partial file's size rounded down to 0x1000; `source` is then
+    /// read from the returned offset onward, so it must support skipping there.
+    ///
+    /// The new connection goes to the address at the other end of this one, so
+    /// a client behind a proxy needs [`Self::upload_over`].
+    pub async fn upload(
+        &mut self,
+        folder: &FilePath,
+        name: &[u8],
+        len: u64,
+        source: &mut (impl AsyncRead + AsyncSeek + Unpin),
+    ) -> Result<u64> {
+        let stream = self.open_transfer().await?;
+        self.upload_over(stream, folder, name, len, source).await
+    }
+
+    /// Opens a TCP connection to the server for a transfer.
+    async fn open_transfer(&self) -> Result<TcpStream> {
+        let addr = self.conn.framed.get_ref().peer_addr();
+        let addr = addr.context("opening a transfer connection")?;
+        open_tcp(addr)
+            .await
+            .context("opening a transfer connection")
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
+    /// Logs in over `stream`, as [`Connection::connect_over`] does, and sends `me` as 100 Set Identity.
+    pub async fn login_over(
+        stream: S,
         login: &Login,
         me: &UserRecord,
-        responses: Responses,
+        table: ChallengeTable,
     ) -> Result<Self> {
-        let addr = lookup_host(addr)
-            .await?
-            .next()
-            .context("no address to connect to")?;
-        let key = AccountKey::from_password(&login.password);
-        let mut conn =
-            Connection::connect_with_key(addr, login.name.clone(), key, &responses).await?;
+        let mut conn = Connection::connect_over(stream, login, &table).await?;
         conn.send(MessageType::SET_IDENTITY, &me.encode()?).await?;
 
         let mut events = VecDeque::new();
@@ -98,8 +139,7 @@ impl Client {
         }
         Ok(Self {
             conn,
-            addr,
-            responses,
+            responses: Responses::Table(table),
             events,
             info: info.expect("set above"),
             users: users.expect("set above"),
@@ -321,18 +361,15 @@ impl Client {
         Ok(())
     }
 
-    /// Downloads a file's data fork from `offset` into `sink` on a new transfer connection.
-    ///
-    /// The server resumes at `offset` rounded down to 0x1000, or so it
-    /// should. The data is written at the start the server's length implies,
-    /// which is also returned.
-    pub async fn download(
+    /// Runs [`Client::download`] over `stream`, a new connection to the same server.
+    pub async fn download_over(
         &mut self,
+        stream: impl AsyncRead + AsyncWrite + Unpin,
         path: &FilePath,
         offset: u64,
         sink: &mut (impl AsyncWrite + AsyncSeek + Unpin),
     ) -> Result<(DownloadInfo, u64)> {
-        let mut conn = self.attach().await?;
+        let mut conn = attach(stream, &self.info, &self.responses).await?;
         let request = DownloadFile {
             data_offset: offset,
             rsrc_offset: 0,
@@ -366,19 +403,16 @@ impl Client {
         Ok((info, start))
     }
 
-    /// Uploads `len` bytes from `source` as `name` into `folder` on a new transfer connection.
-    ///
-    /// If an earlier upload of the same name was cut short, the server resumes
-    /// it at the partial file's size rounded down to 0x1000; `source` is then
-    /// read from the returned offset onward, so it must support skipping there.
-    pub async fn upload(
+    /// Runs [`Client::upload`] over `stream`, a new connection to the same server.
+    pub async fn upload_over(
         &mut self,
+        stream: impl AsyncRead + AsyncWrite + Unpin,
         folder: &FilePath,
         name: &[u8],
         len: u64,
         source: &mut (impl AsyncRead + AsyncSeek + Unpin),
     ) -> Result<u64> {
-        let mut conn = self.attach().await?;
+        let mut conn = attach(stream, &self.info, &self.responses).await?;
         let request = UploadFile {
             data_size: len,
             rsrc_size: 0,
@@ -425,17 +459,17 @@ impl Client {
             }
         }
     }
+}
 
-    async fn attach(&self) -> Result<Connection> {
-        Connection::attach_with(
-            self.addr,
-            self.info.user_id,
-            &self.info.session_key,
-            &self.responses,
-        )
+/// Runs the handshake of a transfer connection for the user that `info` logged in.
+async fn attach<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: S,
+    info: &ServerInfo,
+    responses: &Responses,
+) -> Result<Connection<S>> {
+    Connection::attach_with(stream, info.user_id, &info.session_key, responses)
         .await
         .context("opening a transfer connection")
-    }
 }
 
 /// Queues a message that no request waits for, or drops it if it is a late reply.
@@ -452,8 +486,8 @@ fn queue_event(events: &mut VecDeque<Event>, header: Header, payload: Vec<u8>) {
 }
 
 /// The next queued event, or the next one that arrives.
-pub(crate) async fn next_event(
-    conn: &mut Connection,
+pub(crate) async fn next_event<S: AsyncRead + AsyncWrite + Unpin>(
+    conn: &mut Connection<S>,
     events: &mut VecDeque<Event>,
 ) -> Result<Event> {
     loop {
@@ -465,8 +499,8 @@ pub(crate) async fn next_event(
     }
 }
 
-pub(crate) async fn wait_reply(
-    conn: &mut Connection,
+pub(crate) async fn wait_reply<S: AsyncRead + AsyncWrite + Unpin>(
+    conn: &mut Connection<S>,
     kind: MessageType,
     txid: u32,
     events: &mut VecDeque<Event>,
