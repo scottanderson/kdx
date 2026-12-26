@@ -72,15 +72,6 @@ impl Default for ServerConfig {
     }
 }
 
-/// The bytes of [`ServerSettings::value_64`] that mark each section as present: 1 if it is.
-mod present {
-    pub const MAIN: usize = 0;
-    pub const TRACKERS: usize = 1;
-    pub const ADDRESS_RULES: usize = 2;
-    pub const GREETING: usize = 3;
-    pub const ICON: usize = 5;
-}
-
 /// The longest greeting text the server keeps: a section of 0xffff bytes, less its header.
 const MAX_GREETING: usize = 0xffff - ServerGreeting::HEADER_LEN;
 
@@ -98,12 +89,12 @@ impl ServerConfig {
             flags |= MainSettings::GREETING_ENABLED;
         }
         let main = MainSettings {
-            file_transfer_port: self.file_transfer_port,
-            alternate_port: self.alternate_port,
+            file_transfer_port: u32::from(self.file_transfer_port),
+            alternate_port: u32::from(self.alternate_port),
             history_kinds: self.history_kinds,
             history_max_file_size: self.history_max_file_size,
             flags,
-            port: self.port,
+            port: u32::from(self.port),
             total_outgoing_speed_limit: self.speed_limit,
             name: self.name.clone(),
             description: self.description.clone(),
@@ -130,27 +121,23 @@ impl ServerConfig {
     /// limits and ports out of range fall back. The server stops registering
     /// with trackers if it has no name or no tracker with an address.
     pub fn apply(&mut self, settings: &ServerSettings) {
-        let present = |i: usize| settings.value_64[i] == 1;
-        if present(present::MAIN) {
+        let present = |i: usize| settings.section_versions[i] == 1;
+        if present(ServerSettings::MAIN) {
             let main = &settings.main;
-            let wide = |high: &[u8], low: u16| {
-                (u32::from(u16::from_be_bytes([high[0], high[1]])) << 16) | u32::from(low)
-            };
             self.register_with_trackers = main.register_with_trackers();
             self.greeting_enabled = main.greeting_enabled();
-            self.port = match u16::try_from(wide(&main.ignored_24, main.port)) {
+            self.port = match u16::try_from(main.port) {
                 Ok(port @ 1..=0xfffe) => port,
                 _ => DEFAULT_PORT,
             };
-            self.alternate_port = u16::try_from(wide(&main.ignored_14, main.alternate_port))
+            self.alternate_port = u16::try_from(main.alternate_port)
                 .ok()
                 .filter(|&port| port != 0xffff)
                 .unwrap_or(0);
-            self.file_transfer_port =
-                u16::try_from(wide(&main.ignored_00[0x10..], main.file_transfer_port))
-                    .ok()
-                    .filter(|&port| port != 0xffff)
-                    .unwrap_or(0);
+            self.file_transfer_port = u16::try_from(main.file_transfer_port)
+                .ok()
+                .filter(|&port| port != 0xffff)
+                .unwrap_or(0);
             self.speed_limit = main.total_outgoing_speed_limit;
             self.name = cut(&main.name, 0x3f);
             self.description = cut(&main.description, 0xff);
@@ -165,7 +152,7 @@ impl ServerConfig {
             };
         }
         let mut has_tracker = false;
-        if present(present::TRACKERS) {
+        if present(ServerSettings::TRACKERS) {
             let count = settings
                 .layout
                 .tracker_count_raw
@@ -188,13 +175,13 @@ impl ServerConfig {
         if !has_tracker {
             self.register_with_trackers = false;
         }
-        if present(present::ADDRESS_RULES) {
+        if present(ServerSettings::ALLOW_DENY) {
             self.address_rules = settings
                 .allow_deny
                 .iter()
                 .map(|r| AddressRule {
                     expires: r.expires,
-                    allow_raw: r.allow_raw,
+                    flags: r.flags,
                     address: r.address.clone(),
                     name: r.name.clone(),
                     comments: r.comments.clone(),
@@ -203,12 +190,12 @@ impl ServerConfig {
                 .collect();
         }
         self.greeting = match &settings.greeting {
-            Some(greeting) if present(present::GREETING) && !greeting.text.is_empty() => {
+            Some(greeting) if present(ServerSettings::GREETING) && !greeting.text.is_empty() => {
                 cut(&greeting.text, MAX_GREETING)
             }
             _ => Vec::new(),
         };
-        if present(present::ICON) {
+        if present(ServerSettings::ICON) {
             self.icon = cut(settings.icon(), MAX_ICON);
         }
     }
@@ -269,8 +256,7 @@ mod tests {
         let mut settings = ServerConfig::default().to_settings();
         settings.main.port = 0;
         settings.main.alternate_port = 0xffff;
-        settings.main.ignored_00[0x10..].copy_from_slice(&[0, 1]);
-        settings.main.file_transfer_port = 0x10;
+        settings.main.file_transfer_port = 0x1_0010;
         let mut config = ServerConfig::default();
         config.apply(&settings);
         assert_eq!(config.port, DEFAULT_PORT);
@@ -324,7 +310,7 @@ mod tests {
         assert!(!config.register_with_trackers);
 
         let mut settings = registered().to_settings();
-        settings.value_64[present::TRACKERS] = 0;
+        settings.section_versions[ServerSettings::TRACKERS] = 0;
         let mut config = registered();
         config.apply(&settings);
         assert!(!config.register_with_trackers);
@@ -334,7 +320,7 @@ mod tests {
     #[test]
     fn a_blob_without_a_greeting_clears_it() {
         let mut settings = registered().to_settings();
-        settings.value_64[present::GREETING] = 0;
+        settings.section_versions[ServerSettings::GREETING] = 0;
         let mut config = registered();
         config.apply(&settings);
         assert!(config.greeting.is_empty());
@@ -343,7 +329,7 @@ mod tests {
     #[test]
     fn sections_marked_absent_stay_as_they_were() {
         let settings = ServerSettings {
-            value_64: [0; 11],
+            section_versions: [0; 11],
             ..ServerSettings::default()
         };
         let mut config = registered();

@@ -3,6 +3,7 @@
 
 use super::chat::ChatRecord;
 use super::{DecodeError, EncodeError};
+use crate::account::AccountKey;
 use crate::wire::{clamp_u32, len_u8, pad4, widen, Reader, Writer};
 
 /// What the server tells a client right after it logs in.
@@ -213,19 +214,21 @@ pub struct SettingsLayout {
 
 /// The server settings blob of 171 Server Settings Info and 172 Set Server Settings.
 ///
-/// The sections the lab has seen non-empty are typed: 0 main, 1 trackers,
-/// 2 allow/deny list, 3 greeting, 5 icon, 7 chat rooms. Sections 4, 6 and
-/// 8 to 10 ([`Self::OTHER`]) are kept as bytes. A decoded blob encodes to
+/// Sections 0 main, 1 trackers, 2 allow/deny list, 3 greeting, 5 icon and
+/// 7 chat rooms are typed. No build reads or writes sections 4, 6 and 8 to
+/// 10 ([`Self::OTHER`]), which are kept as bytes. A decoded blob encodes to
 /// the same bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerSettings {
     /// Format version; 1 in the lab.
     pub version: u16,
-    /// Bytes 0x0a and 0x0b; meaning unknown.
+    /// Bytes 0x0a and 0x0b; unused, and 0 from the server and the client.
     pub ignored: [u8; 2],
-    /// Bytes 0x64 to 0x6e; `01 01 01 01 00 01 00 02 00 00 00` from the server.
-    /// The twelfth byte of the header, at 0x6f, is the tracker count.
-    pub value_64: [u8; 11],
+    /// One format byte for each section, at 0x64 to 0x6e. A reader skips a
+    /// section whose byte is not 1 (sections 0 to 3 and 5) or 2 (section 7).
+    /// The server writes `01 01 01 01 00 01 00 02 00 00 00`. The byte at 0x6f
+    /// is the tracker count.
+    pub section_versions: [u8; 11],
     /// Whether an empty section still gets an offset in the table
     /// (the server does this for 1, 2, 3, 5 and 7) or `(0, 0)`.
     pub placeholders: [bool; Self::SECTIONS],
@@ -239,7 +242,8 @@ pub struct ServerSettings {
     pub greeting: Option<ServerGreeting>,
     /// Section 5, the bytes of 106 Server Icon; `None` when empty.
     pub icon: Option<Vec<u8>>,
-    /// Section 7: probably the chat rooms, as 219 Chat Info records back to back.
+    /// Section 7: the chat rooms the server saves in its settings file, as
+    /// 219 Chat Info records padded to 4; empty on the wire.
     pub chats: Vec<ChatRecord>,
     /// Sections [`Self::OTHER`], by index; the typed ones stay empty here.
     pub other: [Vec<u8>; Self::SECTIONS],
@@ -299,7 +303,7 @@ impl ServerSettings {
                 len: r.u32()?,
             };
         }
-        let value_64 = r.at(0x64).array()?;
+        let section_versions = r.at(0x64).array()?;
         let tracker_count = r.u8()?;
         r.at(Self::HEADER_LEN);
         let placeholders = table.map(|section| section.offset != 0);
@@ -380,7 +384,7 @@ impl ServerSettings {
         Ok(Self {
             version,
             ignored,
-            value_64,
+            section_versions,
             placeholders,
             main,
             trackers,
@@ -409,7 +413,7 @@ impl ServerSettings {
             w.u32(section.offset).u32(section.len);
         }
         w.at(0x64)
-            .bytes(&self.value_64)
+            .bytes(&self.section_versions)
             .u8(self.layout.tracker_count_raw.unwrap_or(tracker_count))
             .at(Self::HEADER_LEN);
         let mut prev = None;
@@ -584,7 +588,7 @@ impl Default for ServerSettings {
         Self {
             version: 1,
             ignored: [0; 2],
-            value_64: [1, 1, 1, 1, 0, 1, 0, 2, 0, 0, 0],
+            section_versions: [1, 1, 1, 1, 0, 1, 0, 2, 0, 0, 0],
             placeholders: Self::SERVER_PLACEHOLDERS,
             main: MainSettings::default(),
             trackers: Vec::new(),
@@ -651,39 +655,38 @@ fn pad_record(w: &mut Writer, padding: Option<&[u8]>) {
 /// header in order and the section is padded to 4.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MainSettings {
-    /// Bytes 0x00 to 0x11; meaning unknown.
-    pub ignored_00: [u8; 18],
-    /// 0 when not set.
-    pub file_transfer_port: u16,
-    /// Bytes 0x14 and 0x15; meaning unknown.
-    pub ignored_14: [u8; 2],
-    /// 0 when not set.
-    pub alternate_port: u16,
+    /// The server window's bounds, which only the settings file holds; 0 on the wire.
+    pub window_bounds: [i16; 4],
+    /// Bytes 0x08 to 0x0f; unused, and 0 as sent.
+    pub ignored_08: [u8; 8],
+    /// The File Transfer port; 0 when off.
+    pub file_transfer_port: u32,
+    /// The alternate port; 0 when off.
+    pub alternate_port: u32,
     /// Server History, "Record Server History to File": bit 0 login, 1
     /// disconnected, 2 download, 3 upload, 4 delete, 5 file list, 6 other
     /// file, 7 modify account, 8 other account, 9 server settings, 10 other.
     pub history_kinds: u32,
     /// "Start new file when size exceeds", in bytes; 1 MiB by default.
     pub history_max_file_size: u32,
-    /// Bytes 0x20 to 0x22; meaning unknown.
+    /// Bytes 0x20 to 0x22, the high bytes of the flags word; unused, and 0 as sent.
     pub ignored_20: [u8; 3],
     /// Bit 0: register with trackers. Bit 1: the greeting is on.
     pub flags: u8,
-    /// Bytes 0x24 and 0x25; meaning unknown.
-    pub ignored_24: [u8; 2],
     /// The main port, 10700 by default.
-    pub port: u16,
-    /// Bytes 0x28 to 0x2b; meaning unknown.
+    pub port: u32,
+    /// Bytes 0x28 to 0x2b; unused, and 0 as sent.
     pub ignored_28: [u8; 4],
-    /// Twelve bytes that differ per server directory; probably an identifier.
-    pub ignored_2c: [u8; 12],
+    /// The server ID of the tracker registration, which only the settings
+    /// file holds; 0 on the wire.
+    pub server_id: [u8; 12],
     /// Bytes per second; 0 when off.
     pub total_outgoing_speed_limit: u32,
-    /// Bytes 0x3c to 0x51; meaning unknown.
+    /// Bytes 0x3c to 0x51; unused, and 0 as sent.
     pub ignored_3c: [u8; 22],
     /// Byte 0x54, between the length bytes; the server neither reads nor writes it.
     pub ignored_54: u8,
-    /// Bytes 0x56 to 0x5b; meaning unknown.
+    /// Bytes 0x56 to 0x5b; unused, and 0 as sent.
     pub ignored_56: [u8; 6],
     /// Server name.
     pub name: Vec<u8>,
@@ -718,18 +721,17 @@ impl MainSettings {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let ignored_00 = r.array()?;
-        let file_transfer_port = r.at(0x12).u16()?;
-        let ignored_14 = r.array()?;
-        let alternate_port = r.at(0x16).u16()?;
+        let window_bounds = [r.i16()?, r.i16()?, r.i16()?, r.i16()?];
+        let ignored_08 = r.array()?;
+        let file_transfer_port = r.at(0x10).u32()?;
+        let alternate_port = r.u32()?;
         let history_kinds = r.u32()?;
         let history_max_file_size = r.u32()?;
         let ignored_20 = r.at(0x20).array()?;
         let flags = r.at(0x23).u8()?;
-        let ignored_24 = r.array()?;
-        let port = r.at(0x26).u16()?;
+        let port = r.u32()?;
         let ignored_28 = r.array()?;
-        let ignored_2c = r.at(0x2c).array()?;
+        let server_id = r.at(0x2c).array()?;
         let total_outgoing_speed_limit = r.at(0x38).u32()?;
         let ignored_3c = r.array()?;
         let name_len = r.at(0x52).u8()?;
@@ -746,18 +748,17 @@ impl MainSettings {
             return Err(DecodeError::Invalid("main settings length"));
         }
         Ok(Self {
-            ignored_00,
+            window_bounds,
+            ignored_08,
             file_transfer_port,
-            ignored_14,
             alternate_port,
             history_kinds,
             history_max_file_size,
             ignored_20,
             flags,
-            ignored_24,
             port,
             ignored_28,
-            ignored_2c,
+            server_id,
             total_outgoing_speed_limit,
             ignored_3c,
             ignored_54,
@@ -773,18 +774,19 @@ impl MainSettings {
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let what = "server settings string";
         let mut w = Writer::new();
-        w.bytes(&self.ignored_00)
-            .u16(self.file_transfer_port)
-            .bytes(&self.ignored_14)
-            .u16(self.alternate_port)
+        for bound in self.window_bounds {
+            w.i16(bound);
+        }
+        w.bytes(&self.ignored_08)
+            .u32(self.file_transfer_port)
+            .u32(self.alternate_port)
             .u32(self.history_kinds)
             .u32(self.history_max_file_size)
             .bytes(&self.ignored_20)
             .u8(self.flags)
-            .bytes(&self.ignored_24)
-            .u16(self.port)
+            .u32(self.port)
             .bytes(&self.ignored_28)
-            .bytes(&self.ignored_2c)
+            .bytes(&self.server_id)
             .u32(self.total_outgoing_speed_limit)
             .bytes(&self.ignored_3c)
             .at(0x52)
@@ -805,18 +807,17 @@ impl MainSettings {
 impl Default for MainSettings {
     fn default() -> Self {
         Self {
-            ignored_00: [0; 18],
+            window_bounds: [0; 4],
+            ignored_08: [0; 8],
             file_transfer_port: 0,
-            ignored_14: [0; 2],
             alternate_port: 0,
             history_kinds: 0,
             history_max_file_size: 0x10_0000,
             ignored_20: [0; 3],
             flags: 0,
-            ignored_24: [0; 2],
             port: 10700,
             ignored_28: [0; 4],
-            ignored_2c: [0; 12],
+            server_id: [0; 12],
             total_outgoing_speed_limit: 0,
             ignored_3c: [0; 22],
             ignored_54: 0,
@@ -832,10 +833,12 @@ impl Default for MainSettings {
 /// A tracker the server registers with: a record of section 1.
 ///
 /// Twelve length bytes at 0x14 to 0x1f, and the strings after the fixed part
-/// in the same order. The record is padded to 4.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// in the same order: name, comments, address, login, password key, an unused
+/// string, and six groups. The record is padded to 4.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct TrackerEntry {
-    /// Bytes 0x00 to 0x13; meaning unknown.
+    /// Bytes 0x00 to 0x13; unused. The client sends 0, and the server sends
+    /// 0x08 to 0x13 back as it read them.
     pub ignored_00: [u8; 20],
     /// Display name; length at 0x14.
     pub name: Vec<u8>,
@@ -845,30 +848,46 @@ pub struct TrackerEntry {
     pub address: Vec<u8>,
     /// Login at the tracker; length at 0x17.
     pub login: Vec<u8>,
-    /// Length at 0x18; meaning unknown.
-    pub str_18: Vec<u8>,
-    /// Length at 0x19; meaning unknown.
-    pub str_19: Vec<u8>,
-    /// Groups to register in, as typed; length at 0x1a.
-    pub groups: Vec<u8>,
-    /// Length at 0x1b; meaning unknown.
-    pub str_1b: Vec<u8>,
-    /// Length at 0x1c; meaning unknown.
-    pub str_1c: Vec<u8>,
-    /// Length at 0x1d; meaning unknown.
-    pub str_1d: Vec<u8>,
-    /// Length at 0x1e; meaning unknown.
-    pub str_1e: Vec<u8>,
-    /// Length at 0x1f; meaning unknown.
-    pub str_1f: Vec<u8>,
+    /// The 32-byte account key of the tracker password; length at 0x18.
+    /// Client 1.620 beta 5 never sends it.
+    pub password_key: Vec<u8>,
+    /// Length at 0x19; unused, and empty as sent.
+    pub ignored_19: Vec<u8>,
+    /// Groups to register in, one for each line of the Groups field;
+    /// lengths at 0x1a to 0x1f.
+    pub groups: [Vec<u8>; 6],
     /// The padding as read when it is not zeros to 4, which includes the
     /// last record of a section that ends before it; `None` otherwise.
     pub padding: Option<Vec<u8>>,
 }
 
+impl std::fmt::Debug for TrackerEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrackerEntry")
+            .field("ignored_00", &self.ignored_00)
+            .field("name", &String::from_utf8_lossy(&self.name))
+            .field("comments", &String::from_utf8_lossy(&self.comments))
+            .field("address", &String::from_utf8_lossy(&self.address))
+            .field("login", &String::from_utf8_lossy(&self.login))
+            .field("password_key", &"<redacted>")
+            .field("ignored_19", &self.ignored_19)
+            .field(
+                "groups",
+                &self.groups.each_ref().map(|g| String::from_utf8_lossy(g)),
+            )
+            .field("padding", &self.padding)
+            .finish()
+    }
+}
+
 impl TrackerEntry {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x20;
+
+    /// The password key as an [`AccountKey`], or `None` if it is not 32 bytes long.
+    pub fn as_key(&self) -> Option<AccountKey> {
+        Some(AccountKey(self.password_key.as_slice().try_into().ok()?))
+    }
 
     /// Decodes one record at the start of `buf`, returning it and its padded length.
     pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
@@ -889,14 +908,9 @@ impl TrackerEntry {
             comments: next(),
             address: next(),
             login: next(),
-            str_18: next(),
-            str_19: next(),
-            groups: next(),
-            str_1b: next(),
-            str_1c: next(),
-            str_1d: next(),
-            str_1e: next(),
-            str_1f: next(),
+            password_key: next(),
+            ignored_19: next(),
+            groups: std::array::from_fn(|_| next()),
             padding: record_padding(&mut r),
         };
         Ok((entry, r.pos()))
@@ -904,19 +918,20 @@ impl TrackerEntry {
 
     /// Encodes the record, padded to 4.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
+        let [g0, g1, g2, g3, g4, g5] = &self.groups;
         let strings = [
             &self.name,
             &self.comments,
             &self.address,
             &self.login,
-            &self.str_18,
-            &self.str_19,
-            &self.groups,
-            &self.str_1b,
-            &self.str_1c,
-            &self.str_1d,
-            &self.str_1e,
-            &self.str_1f,
+            &self.password_key,
+            &self.ignored_19,
+            g0,
+            g1,
+            g2,
+            g3,
+            g4,
+            g5,
         ];
         let mut w = Writer::new();
         w.bytes(&self.ignored_00).at(0x14);
@@ -940,11 +955,11 @@ impl TrackerEntry {
 pub struct AddressRule {
     /// When the rule expires, in milliseconds since 1900; 0 for never.
     pub expires: u64,
-    /// Bytes 0x08 to 0x0f; meaning unknown.
+    /// Bytes 0x08 to 0x0f; unused, and 0 as sent.
     pub ignored_08: [u8; 8],
-    /// Bit 0 set to allow, else deny; the server keeps the value as it is.
-    pub allow_raw: u16,
-    /// Bytes 0x12 to 0x17; meaning unknown.
+    /// Bit 0 set allows, clear denies; the server keeps the value as it is.
+    pub flags: u16,
+    /// Bytes 0x12 to 0x17; unused. The server sends 0.
     pub ignored_12: [u8; 6],
     /// Address or pattern; length at 0x18.
     pub address: Vec<u8>,
@@ -952,8 +967,8 @@ pub struct AddressRule {
     pub name: Vec<u8>,
     /// Comments; length at 0x1a.
     pub comments: Vec<u8>,
-    /// Length at 0x1b, which the server reads but leaves at 0; meaning unknown.
-    pub str_1b: Vec<u8>,
+    /// Length at 0x1b; unused. The server counts it on read and sends 0.
+    pub ignored_1b: Vec<u8>,
     /// The padding as read when it is not zeros to 4, which includes the
     /// last record of a section that ends before it; `None` otherwise.
     pub padding: Option<Vec<u8>>,
@@ -963,9 +978,12 @@ impl AddressRule {
     /// Size of the fixed part before the strings.
     pub const HEADER_LEN: usize = 0x1c;
 
-    /// Whether the rule allows rather than denies: bit 0 of `allow_raw`.
+    /// Flag bit: the rule allows rather than denies.
+    pub const ALLOW: u16 = 1;
+
+    /// Whether the rule allows rather than denies.
     pub const fn allow(&self) -> bool {
-        self.allow_raw & 1 != 0
+        self.flags & Self::ALLOW != 0
     }
 
     /// Decodes one record at the start of `buf`, returning it and its padded length.
@@ -974,19 +992,19 @@ impl AddressRule {
         r.need(Self::HEADER_LEN)?;
         let expires = r.u64()?;
         let ignored_08 = r.array()?;
-        let allow_raw = r.at(0x10).u16()?;
+        let flags = r.at(0x10).u16()?;
         let ignored_12 = r.array()?;
-        let [address, name, comments, str_1b] = r.at(0x18).array::<4>()?.map(usize::from);
+        let [address, name, comments, ignored_1b] = r.at(0x18).array::<4>()?.map(usize::from);
         r.at(Self::HEADER_LEN);
         let rule = Self {
             expires,
             ignored_08,
-            allow_raw,
+            flags,
             ignored_12,
             address: r.vec(address)?,
             name: r.vec(name)?,
             comments: r.vec(comments)?,
-            str_1b: r.vec(str_1b)?,
+            ignored_1b: r.vec(ignored_1b)?,
             padding: record_padding(&mut r),
         };
         Ok((rule, r.pos()))
@@ -998,17 +1016,17 @@ impl AddressRule {
         let mut w = Writer::new();
         w.u64(self.expires)
             .bytes(&self.ignored_08)
-            .u16(self.allow_raw)
+            .u16(self.flags)
             .bytes(&self.ignored_12)
             .u8(len_u8(&self.address, what)?)
             .u8(len_u8(&self.name, what)?)
             .u8(len_u8(&self.comments, what)?)
-            .u8(len_u8(&self.str_1b, what)?)
+            .u8(len_u8(&self.ignored_1b, what)?)
             .at(Self::HEADER_LEN)
             .bytes(&self.address)
             .bytes(&self.name)
             .bytes(&self.comments)
-            .bytes(&self.str_1b);
+            .bytes(&self.ignored_1b);
         pad_record(&mut w, self.padding.as_deref());
         Ok(w.finish())
     }

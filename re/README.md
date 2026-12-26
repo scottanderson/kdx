@@ -194,6 +194,8 @@ Message types the protocol reference does not cover yet are listed in
 | `0x08060e4c` | send a registration datagram to each tracker in the settings |
 | `0x0806fa28` | CRC-32 (poly 0x04c11db7, MSB first, caller's initial value) |
 | `0x08060268` | parse the settings file: `%KDX`, `SSTG`, version 1 |
+| `0x0805f754` / `0x08061c10` | build the settings blob (the file's sections only when writing the file) / parse one tracker record |
+| `0x0805f598` / `0x0805f638` | [170 Get Server Settings](../docs/protocol/messages/administration.md#m170) / [172 Set Server Settings](../docs/protocol/messages/administration.md#m172) |
 | `0x080535b4` | settings defaults: port 10700, user count 0x2ba9 (kept XOR'd), random 12-byte server ID |
 | `0x080526e0` | handshake version callback: `%KDX` with sub-version 0x10 only |
 | `0x08066fd8` / `0x08066c14` | raise error (code, module, line) / format "ID x/y @ TRNnnn" |
@@ -293,6 +295,7 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x080a0410` | make a text field read-only when its bit is clear |
 | `KDXClientBETA5-Lnx` | `0x0806fc68` / `0x0806f1f4` | send [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904) mouse / [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) keyboard |
 | `KDXClientBETA5-Lnx` | `0x0806b1b0` / `0x0806b68c` | tracker settings: read [711 TrackerServ Settings Info](../docs/protocol/messages/tracker.md#m711) / build [712 Set TrackerServ Settings](../docs/protocol/messages/tracker.md#m712) |
+| `KDXClientBETA5-Lnx` | `0x0808bf08` / `0x0808c878` | server settings: read [171 Server Settings Info](../docs/protocol/messages/administration.md#m171) / build [172 Set Server Settings](../docs/protocol/messages/administration.md#m172) |
 | `KDXClientBETA5-Lnx` | `0x08095c84` | GConsole connection ([4000 Open Window](../docs/protocol/messages/gconsole.md#m4000), [4001 Draw](../docs/protocol/messages/gconsole.md#m4001)) |
 | `KDXClientBETA5-Lnx` | `0x0804b824` / `0x0804b938` | Connect dialog: check the peer's hello (`%HGC` switches table and scramble) / pick the connection kind by its version |
 | `KDXClientBETA5-Lnx` | `0x0809aefc` | GConsole header scramble |

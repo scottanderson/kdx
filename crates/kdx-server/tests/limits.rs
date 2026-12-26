@@ -119,9 +119,9 @@ async fn connect_from(ip: [u8; 4], addr: SocketAddr) -> TcpStream {
     socket.connect(addr).await.unwrap()
 }
 
-fn rule(address: &[u8], allow_raw: u16) -> AddressRule {
+fn rule(address: &[u8], flags: u16) -> AddressRule {
     AddressRule {
-        allow_raw,
+        flags,
         address: address.to_vec(),
         ..AddressRule::default()
     }

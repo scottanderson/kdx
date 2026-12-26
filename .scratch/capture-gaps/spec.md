@@ -65,6 +65,7 @@ two clients (`linux-dcc-voice-failed`). Client 1.600 appears only in
 | [175 Upgrade Server Software](../../docs/protocol/messages/administration.md#m175) succeeding<br>its [151 Disconnect Message](../../docs/protocol/messages/administration.md#m151)<br>the relaunched server | server downgrade to 1.600 through [175 Upgrade Server Software](../../docs/protocol/messages/administration.md#m175) | 10 (done) |
 | none new | multi-byte text in names, chat, messages, news, nicks | 09 (done) |
 | [4000 Open Window](../../docs/protocol/messages/gconsole.md#m4000)<br>[4001 Draw](../../docs/protocol/messages/gconsole.md#m4001)<br>[4200 Key](../../docs/protocol/messages/gconsole.md#m4200)<br>[4201 Mouse](../../docs/protocol/messages/gconsole.md#m4201)<br>GConsole on TCP 10900 | GConsole, against a peer of our own | 11 (done) |
+| [172 Set Server Settings](../../docs/protocol/messages/administration.md#m172) one field at a time<br>the first allow/deny record | server settings sweep | 13 (ready-for-human) |
 | [105 Server Info](../../docs/protocol/messages/session.md#m105) with a File Transfer port<br>[108 Ping](../../docs/protocol/messages/session.md#m108) and [109 Pong](../../docs/protocol/messages/session.md#m109) from the GUI<br>[110 Set Mini User Icon](../../docs/protocol/messages/session.md#m110) and [111 Mini User Icon Changed](../../docs/protocol/messages/session.md#m111) with other icons | session extras | 16 (ready-for-human) |
 | [150 Disconnect User](../../docs/protocol/messages/administration.md#m150) with a ban<br>[153 User Info](../../docs/protocol/messages/administration.md#m153) transfer records | ban, user info, history of monitoring | 17 (ready-for-human) |
 | [117 SKPK](../../docs/protocol/messages/session.md#m117)<br>[404 Delete File/Folder](../../docs/protocol/messages/files.md#m404)<br>[406 Rename File/Folder](../../docs/protocol/messages/files.md#m406)<br>[408 Copy File/Folder](../../docs/protocol/messages/files.md#m408) | no known sender | static analysis first (`re/message-types.md`) |
@@ -109,5 +110,6 @@ decides.
 - [Server upgrade](issues/10-server-upgrade.md)
 - [GConsole](issues/11-gconsole.md)
 - [View display with a changing screen](issues/12-view-display-content.md)
+- [Server settings, one control at a time](issues/13-server-settings-sweep.md)
 - [Session: ping preference, mini icons, File Transfer port](issues/16-session-ping-icons-transfer-port.md)
 - [Ban, user info on a second account, and history of monitoring](issues/17-ban-user-info-transfers.md)
