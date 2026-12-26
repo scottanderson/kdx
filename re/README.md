@@ -222,6 +222,8 @@ Message types the protocol reference does not cover yet are listed in
 | `0x0804a36c` / `0x0806a10c` / `0x0806b130` | clean up an upload's name / extension of a kind / kind table lookup (54 kinds at `0x080b2580`) |
 | `0x0809553c` | an item's comment: always empty on Linux |
 | `0x08094558` / `0x080945e0` | file: 64-bit fork size (`stat64`) / read a chunk at a 64-bit offset (`lseek64`) |
+| `0x08095830` / `0x08095104` | Linux item details: entries for [401 File List](../docs/protocol/messages/files.md#m401) / one item for [410 File/Folder Info](../docs/protocol/messages/files.md#m410) |
+| `0x08096e88` | Linux volume details: disk type and icon from the mount table |
 | `0x080551b0` | account privilege check for [507 Create Account](../docs/protocol/messages/accounts.md#m507) and [511 Set Account](../docs/protocol/messages/accounts.md#m511): effective bits vs the requester's (0x640005) |
 | `0x08054900` | account lookup at login: effective privileges, flood limit, speed limit, and color from the class or account |
 | `0x08052440` | per-user download speed limit from class +0x26, sent as [419 Notify Speed Limit](../docs/protocol/messages/files.md#m419) |
@@ -254,7 +256,6 @@ Message types the protocol reference does not cover yet are listed in
 | `0x0804d454` | a user's base folder from privileges 22, 24, and 23, the login, and the class |
 | `0x0804d938` / `0x0804e0f8` / `0x0804e4ec` | [400 Get File List](../docs/protocol/messages/files.md#m400) / [402 Create Folder](../docs/protocol/messages/files.md#m402) / [403 Create Alias](../docs/protocol/messages/files.md#m403) |
 | `0x0804e980` / `0x0804ebd8` / `0x0804f684` | [405 Move To Trash](../docs/protocol/messages/files.md#m405) / [407 Move File/Folder](../docs/protocol/messages/files.md#m407) / [411 Set File/Folder Info](../docs/protocol/messages/files.md#m411) |
-| `0x08095830` / `0x08095104` | list a folder: entries and attributes / one item's info, with an alias's original |
 | `0x0806a1bc` / `0x08069b58` | kind of a name and attributes / kind → code for [401 File List](../docs/protocol/messages/files.md#m401) |
 | `0x0806b060` / `0x0806b2b4` / `0x08081f60` | alias name (`stem alias.ext`) / extension within the last 9 bytes / UTF-8-safe cut |
 | `0x08094084` / `0x08091820` | check a name in a path / errno → error code |
@@ -298,6 +299,9 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x0806f9d8` / `0x0806f36c` | view display: connection loop / [903 View Display Update](../docs/protocol/messages/view-display.md#m903) pixel decoder |
 | `KDXClientBETA5-Lnx` | `0x0806f864` | [903 View Display Update](../docs/protocol/messages/view-display.md#m903) handler: resize the frame buffer, decode, redraw the rectangle |
 | `KDXClientBETA5-Lnx` | `0x0811667c` | X key event: keysym to USB HID usage through the tables at `0x081681e0` (Latin-1) and `0x081680e0` (0xff00 keysyms) |
+| `KDXClientBETA5-Lnx` | `0x08074a6c` / `0x080b06f0` | [401 File List](../docs/protocol/messages/files.md#m401) handler / kind text and icon from a kind code |
+| `KDXClientBETA5-Lnx` | `0x08075268` / `0x08074254` | [410 File/Folder Info](../docs/protocol/messages/files.md#m410) handler (info window) / send [411 Set File/Folder Info](../docs/protocol/messages/files.md#m411) with a flag per edited field |
+| `KDXClientBETA5-Lnx` | `0x080771cc` / `0x08077d9c` | send [412 Download File](../docs/protocol/messages/files.md#m412) and read its reply / send [415 Upload File](../docs/protocol/messages/files.md#m415) and read its reply |
 | `KDXClientBETA5-Lnx` | `0x080758dc` / `0x08074420` | [422 Volume Info](../docs/protocol/messages/files.md#m422) handler / send [423 Set Volume Info](../docs/protocol/messages/files.md#m423) with a bit per edited field |
 | `KDXClientBETA5-Lnx` | `0x080a0410` | make a text field read-only when its bit is clear |
 | `KDXClientBETA5-Lnx` | `0x0806fc68` / `0x0806f1f4` | send [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904) mouse / [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) keyboard |

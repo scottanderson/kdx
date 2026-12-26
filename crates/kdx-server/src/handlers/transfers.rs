@@ -121,10 +121,10 @@ pub(crate) async fn download(
         data_size: size,
         created: entry.created,
         modified: entry.modified,
-        ignored_30: entry.attributes,
+        attributes: entry.attributes,
         strings: FileStrings {
             name: request.path.0.last().cloned().unwrap_or_default(),
-            second: entry.kind,
+            kind: entry.kind,
             ..FileStrings::default()
         },
         ..DownloadInfo::default()
@@ -156,7 +156,7 @@ pub(crate) async fn upload(ctx: &Ctx<'_>, payload: &[u8], busy: bool) -> Result<
         return Err(Refusal(code::PROTOCOL_BREACH));
     }
     let request = UploadFile::decode(payload).map_err(invalid)?;
-    let name = files::upload_name(&request.strings.name, &request.strings.second);
+    let name = files::upload_name(&request.strings.name, &request.strings.kind);
     check(ctx, &user, &request.folder.0, FolderRight::CreateFiles)?;
     check_plain(&user, request.options)?;
     let store = store(ctx)?;

@@ -52,6 +52,8 @@ with no such `.` is `data`, so `page.html` is `data`.
 
 Many kinds have a 1-byte code, such as 0x10 for `text/plain`, 3 for `folder`,
 and 1 for `data`. The code goes in byte 0x34 of a [401 File List](#m401) entry.
+When the code is not 0, the client takes the kind's text and icon from the code,
+and ignores the kind string. <!-- [S client `FUN_08074a6c`, `FUN_080b06f0`] -->
 `kdx_proto::msg::file::kind_for_code` and `code_for_kind` hold the whole table.
 
 Each of the 54 kinds that the server knows also has one extension, which [415
@@ -125,18 +127,19 @@ Struct `FileListEntry` (dynamic):<a id="sFileListEntry"></a>
 | 0x00 | 8 | `u64` | `size` | 0x1000 for folders. |
 | 0x08 | 8 | `u64` | `created` | Time. |
 | 0x10 | 8 | `u64` | `modified` | Time. |
-| 0x18 | 8 | `u8[8]` | `ignored_18` | Probably 0. <!-- [I] --> |
-| 0x20 | 4 | `u32` | `attributes` | See below. |
-| 0x24 | 10 | `u8[10]` | `ignored_24` |  |
-| 0x2e | 2 | `u16` | `ignored_2e` | 0xffff for folders, and 0 for a file. |
+| 0x18 | 8 | `u8[8]` | `ignored_18` | Unused: 0. <!-- [S] --> |
+| 0x20 | 4 | `u32` | `attributes` | 1 for a file, 2 for a folder, and 0x01000002 for a folder with a folder access item. <!-- [S; O] --> |
+| 0x24 | 10 | `u8[10]` | `ignored_24` | Unused: 0. <!-- [S] --> |
+| 0x2e | 2 | `u16` | `item_count` | The number of items in a folder: 0xffff for every folder, and 0 for a file. <!-- [S; O] --> |
 | 0x30 | 2 | `u16` | `access_item` | The folder access entry's icon: 0x2c for Dropbox, 0x2b for Uploads, and 0 for a file; see [1100 Create Folder Access](folder-access.md#m1100). <!-- [S] --> |
-| 0x32 | 2 | `u8[2]` | `ignored_32` |  |
-| 0x34 | 1 | `u8` | `kind_code` | The code of the kind; see [Kinds](#kinds). 0 if the kind has no code. |
+| 0x32 | 2 | `u8[2]` | `ignored_32` | Unused: 0. <!-- [S] --> |
+| 0x34 | 1 | `u8` | `kind_code` | The code of the kind; see [Kinds](#kinds). 0 if the kind has no code. <!-- [S] --> |
 | 0x35 | 1 | `u8` | `name_len` |  |
 | 0x36 | 1 | `u8` | `kind_len` |  |
-| 0x37 | 1 | `u8` | `ignored_37` | The length of a third string, which is empty. <!-- [S] --> |
+| 0x37 | 1 | `u8` | `comments_len` | Always 0. <!-- [S] --> |
 | 0x38 | `name_len` | `str` | `name` |  |
 |  | `kind_len` | `str` | `kind` | Empty when `kind_code` gives the kind. `exttype/bin` for a `.bin` file. |
+|  | `comments_len` | `str` | `comments` | Probably the comments, as in [410 File/Folder Info](#m410). <!-- [I] --> |
 |  | pad4 | `u8[]` | `padding` | Uninitialized. <!-- [O] --> |
 
 The attributes are 1 for a file, 2 for a folder, 4 for an alias, 0x10 for a
@@ -154,6 +157,30 @@ while [410 File/Folder Info](#m410) gives `text/plain` as text. <!-- [O
 `kdx-server` replays the capture and gets the same entries, apart from times
 and folder sizes. <!-- [O] -->
 
+The server does not clear the entry. It writes 0 at 0x24 to 0x2d and at 0x32,
+and copies 0x18 to 0x1f from the item's details, which the Linux server sets
+to 0. It leaves the padding as it was. <!-- [S `FUN_0804d938`, `FUN_08095830`]
+--> The Windows and MacUnix servers 1.600 leave the same bytes 0.
+<!-- [S server `FUN_0042cfc0`, server `FUN_00023300`] --> The
+Linux client reads none of them. <!-- [S client `FUN_08074a6c`, `FUN_0807a1fc`]
+--> The servers do not count the items in a folder for a list, so `item_count`
+is 0xffff, and the client then shows no count. With any other value, the client
+shows the count after the name. <!-- [S client `FUN_08074a6c`] --> The client
+skips the comments when it steps to the next entry, but does not show them.
+<!-- [S client `FUN_08074a6c`] -->
+
+The server reads `created` and `modified` from the file system. On Linux,
+`created` is the time of the last modification (`st_mtime`), and `modified` is
+the time of the last status change (`st_ctime`). <!-- [S `FUN_08095830`] -->
+The Windows server 1.600 puts the last write time in `created` and the creation
+time in `modified`. <!-- [S server `FUN_0042cfc0`] --> So the two names are
+probably the wrong way round. The client's info window probably agrees: see [410
+File/Folder Info](#m410). <!-- [I] -->
+
+An alias appears as any other entry, with attributes 4 for a file alias:
+`upload2 alias.txt`, in frame 100 of `captures/linux-files.pcapng`, has
+attributes 4 at 0x20 and the same layout as a file. <!-- [O] -->
+
 In `captures/kdx-cli.pcapng`, a 600000-byte `cli-big.bin` is listed with size
 0x927c0 and kind `exttype/bin`. <!-- [O] -->
 `kdx_proto::msg::file::FileListEntry` decodes both kinds of entry.
@@ -165,7 +192,7 @@ Struct `CreateFolder` (dynamic):<a id="sCreateFolder"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 19 | `u8[19]` | `ignored` | 0 as sent. |
+| 0x00 | 19 | `u8[19]` | `ignored` | Unused: 0 from the client, and the server does not read it. <!-- [S `FUN_0804e0f8`, client `FUN_08073fbc`] --> |
 | 0x13 | 1 | `u8` | `access_len` |  |
 | 0x14 | 2 | `u16` | `path_len` |  |
 | 0x16 | 1 | `u8` | `name_len` |  |
@@ -225,6 +252,11 @@ Server 1.620 has no handler for [404 Delete File/Folder](#m404), [406 Rename
 File/Folder](#m406), or [408 Copy File/Folder](#m408). [405 Move To
 Trash](#m405), [407 Move File/Folder](#m407), and [411 Set File/Folder
 Info](#m411) do the same jobs. <!-- [S `FUN_0804fdac`] -->
+
+The Windows server 1.600 and the Mac server 1.000 have no handler for them
+either, and the Windows client 1.600 never sends them. <!-- [S server
+`FUN_00406020`, server `FUN_10004a10`] --> So their
+layouts are not decidable from the builds we have, and no capture can show them.
 
 ### <a id="m404"></a>404 Delete File/Folder
 Initiator: Client. Unhandled; see [Unhandled requests](#unhandled-requests).
@@ -317,22 +349,45 @@ Struct `FileInfo` (dynamic):<a id="sFileInfo"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 4 | `u32` | `capabilities` | What the file system supports: 0x39 on Linux. <!-- [S] --> |
-| 0x04 | 4 | `u32` | `rights` | 0xbe with Set File/Folder Attributes (20), and 1 with Rename (17). <!-- [S] --> |
+| 0x00 | 4 | `u32` | `capabilities` | What the file system supports: 0x39 on Linux. <!-- [S `FUN_08096780`; O] --> |
+| 0x04 | 4 | `u32` | `rights` | 0xbe with Set File/Folder Attributes (20), and 1 with Rename (17). <!-- [S; O] --> |
 | 0x08 | 8 | `u64` | `size` |  |
-| 0x10 | 8 | `u64` | `created` |  |
-| 0x18 | 8 | `u64` | `modified` |  |
-| 0x20 | 8 | `u8[8]` | `ignored_20` | 0 <!-- [S] --> |
-| 0x28 | 4 | `u32` | `attributes` | As in [401 File List](#m401). 2 (frame 138 of `captures/probe.pcapng`). |
-| 0x2c | 10 | `u8[10]` | `ignored_2c` |  |
-| 0x36 | 2 | `u16` | `item_count` | The number of items in a folder. <!-- [S] --> |
-| 0x38 | 5 | `u8[5]` | `ignored_38` |  |
+| 0x10 | 8 | `u64` | `created` | The time of the last modification; see below. <!-- [S] --> |
+| 0x18 | 8 | `u64` | `modified` | The time of the last status change. <!-- [S] --> |
+| 0x20 | 8 | `u8[8]` | `ignored_20` | Unused: 0. <!-- [S] --> |
+| 0x28 | 4 | `u32` | `attributes` | As in [401 File List](#m401), and a color in bits 28 to 31; see below. 2 (frame 138 of `captures/probe.pcapng`). |
+| 0x2c | 10 | `u8[10]` | `ignored_2c` | Unused: 0. <!-- [S] --> |
+| 0x36 | 2 | `u16` | `item_count` | The number of items in a folder, or 0xffff if unknown. <!-- [S] --> 2 for `Uploads [UL]` in frame 204 of `captures/linux-files.pcapng`. <!-- [O] --> |
+| 0x38 | 5 | `u8[5]` | `ignored_38` | Unused: 0. <!-- [S] --> |
 | 0x3d | 1 | `u8` | `name_len` |  |
 | 0x3e | 1 | `u8` | `kind_len` |  |
-| 0x3f | 1 | `u8` | `ignored_3f` | The length of a third string, which is empty. <!-- [S] --> |
+| 0x3f | 1 | `u8` | `comments_len` | 0 on Linux. <!-- [S] --> |
 | 0x40 | `name_len` | `str` | `name` |  |
 |  | `kind_len` | `str` | `kind` | See [Kinds](#kinds), such as `folder`. |
-|  | rest | `u8[]` | `rest` | Any bytes after the kind. None in the capture. |
+|  | `comments_len` | `str` | `comments` | The item's comments. <!-- [S] --> |
+|  | rest | `u8[]` | `rest` | Any bytes after the comments. None in the capture. |
+
+The client shows the reply in its info window, and ANDs `capabilities` with
+`rights` to choose what the user can edit. Bit 0x01 makes the name editable,
+0x02 the comments, 0x04 the kind (the window's Type field), and 0x80 the Color
+menu. The window shows `item_count` as "n/a" if it is 0xffff, and otherwise as a
+count of items. <!-- [S client `FUN_08075268`] --> Byte 0x37, which was 1 or 2
+in frames 180 to 217 of `captures/linux-files.pcapng`, is the low byte of
+`item_count`. <!-- [O] -->
+
+The low byte of `attributes` gives the window's Kind label: File, Folder,
+Alias, Unattached Alias, Folder Alias, or Volume (8). If the top 4 bits of byte
+0x28 hold a value n that is not 0, the client selects entry n + 1 of its Color
+menu, which has 7 entries. <!-- [S client `FUN_08075268`] --> The Linux server never sets a
+color. <!-- [S `FUN_08095104`] -->
+
+The window has the fields Size, Created, and Modified, in that order. The client
+probably fills Created from `modified` and Modified from `created`, which agrees
+with the times that the servers write. <!-- [I] -->
+
+The Linux server always sends empty comments. <!-- [S `FUN_0804ef00`] --> The
+MacUnix server 1.600 fills them with the item's Finder comment. <!-- [S server
+`FUN_00036520`, `FUN_00036d68`] -->
 
 ### <a id="m411"></a>411 Set File/Folder Info
 Initiator: Client. <!-- [S `FUN_0804f684`; O `captures/linux-files.pcapng` frame 89] -->
@@ -341,15 +396,38 @@ Struct `SetFileInfo` (dynamic):<a id="sSetFileInfo"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 40 | `u8[40]` | `ignored_00` | 0 as sent. |
-| 0x28 | 4 | `u32` | `flags` | Bit 0 renames, and needs Rename (17). Bits 0x86 set attributes, and need Set File/Folder Attributes (20). |
-| 0x2c | 2 | `u8[2]` | `ignored_2c` | 0 as sent. |
+| 0x00 | 24 | `u8[24]` | `ignored_00` | Unused: 0. <!-- [S] --> |
+| 0x18 | 1 | `u8` | `color` | The new color label in bits 4 to 7, with flag 0x80. <!-- [S client `FUN_08074254`] --> |
+| 0x19 | 15 | `u8[15]` | `ignored_19` | Unused: 0. <!-- [S] --> |
+| 0x28 | 4 | `u32` | `flags` | The fields to change; see below. |
+| 0x2c | 2 | `u8[2]` | `ignored_2c` | Unused: 0. <!-- [S] --> |
 | 0x2e | 2 | `u16` | `path_len` |  |
-| 0x30 | 1 | `u8` | `ignored_30` | 0 as sent. |
+| 0x30 | 1 | `u8` | `ignored_30` | Unused: 0. <!-- [S] --> |
 | 0x31 | 1 | `u8` | `name_len` |  |
-| 0x32 | 2 | `u8[2]` | `ignored_32` | Other lengths. 0 from the client. |
+| 0x32 | 1 | `u8` | `kind_len` |  |
+| 0x33 | 1 | `u8` | `comments_len` |  |
 | 0x34 | `path_len` | [`FilePath`](../encodings.md#sFilePath) | `path` | Frame 89 renames `Uploads [UL]/upload.txt` to `upload2.txt`. |
-|  | `name_len` | `str` | `name` |  |
+|  | `name_len` | `str` | `name` | The new name, with flag 0x01. |
+|  | `kind_len` | `str` | `kind` | The new kind, with flag 0x04. |
+|  | `comments_len` | `str` | `comments` | The new comments, with flag 0x02. |
+
+The client sends only the fields that the user changed in its info window
+(see [410 File/Folder Info](#m410)), and sets a flag for each one <!-- [S client
+`FUN_08074254`] -->:
+
+- 0x01: rename to `name`. It needs Rename (17).
+- 0x02: set the comments.
+- 0x04: set the kind (the window's Type field).
+- 0x80: set the color in `color`.
+
+Flags 0x86 need Set File/Folder Attributes (20). <!-- [S `FUN_0804f684`] -->
+The Linux server and the Windows server 1.600 check that privilege and the
+folder access, and then ignore the values. <!-- [S `FUN_0804f684`, server
+`FUN_00405970`] --> The MacUnix server 1.600 sets the item's Finder comment
+from `comments`. <!-- [S server `FUN_000079a0`, `FUN_00036338`] --> No 1.600
+or later server reads bytes 0x00 to 0x17, 0x19 to 0x27, 0x2c, 0x2d, or 0x30.
+<!-- [S] --> The Mac server 1.000 has an older layout, with u16 flags at 0x28.
+<!-- [S server `FUN_10004490`] -->
 
 Only the low byte of the flags counts. A rename needs Rename (bit 12) on the
 parent folder, and the root cannot be renamed. Without Modify Folder Access
@@ -376,9 +454,15 @@ Struct `DownloadFile` (dynamic):<a id="sDownloadFile"></a>
 |---|---|---|---|---|
 | 0x00 | 8 | `u64` | `data_offset` | Where to resume. |
 | 0x08 | 8 | `u64` | `rsrc_offset` |  |
-| 0x10 | 7 | `u8[7]` | `ignored` |  |
-| 0x17 | 1 | `u8` | `options` | Bit 0: plain (unencrypted) transfer. |
+| 0x10 | 7 | `u8[7]` | `ignored` | Unused: 0 from the client, and the server does not read it. <!-- [S] --> |
+| 0x17 | 1 | `u8` | `options` | Bit 0: plain (unencrypted) transfer. <!-- [S] --> |
 | 0x18 |  | [`FilePath`](../encodings.md#sFilePath) | `path` |  |
+
+The server reads only the two offsets, `options`, and the path. <!-- [S
+`FUN_08050984`] --> The Linux client clears the request, and sets bit 0 when its
+connection has option bit 0x40 set. <!-- [S client `FUN_080771cc`] --> That
+option is probably the bookmark's Encrypt File Transfers check box, cleared.
+<!-- [I] --> All the captured requests have options 0. <!-- [O] -->
 
 The server checks the request in this order, and refuses it with [1
 Status](status.md#m1) and the code given: <!-- [S `FUN_08050984`] -->
@@ -388,7 +472,7 @@ Status](status.md#m1) and the code given: <!-- [S `FUN_08050984`] -->
 3. No transfer may run on the connection: 0x10003.
 4. The user needs Read/Download Files access in the folder that holds the file;
    see [the access check](folder-access.md#the-access-check): 0x10014.
-5. Plain mode needs privilege bit 65: 0x10014.
+5. A plain transfer needs [Disable Encryption (65)](../privileges.md): 0x10014.
 6. The file must exist under the user's base folder: 0x30067. <!-- [S
    `FUN_08092db8`] -->
 7. A file over 0x40000 bytes must be the user's only running download; see
@@ -415,8 +499,8 @@ rounded offset. <!-- [I] -->
 
 The server refuses a file over 0x40000 bytes with code 0x640003 while the same
 user already has a download running on another transfer connection, unless the
-user has privilege bit 25. <!-- [S `FUN_08050984`] --> That bit is probably
-Allow Simultaneous Downloads. <!-- [I] -->
+user has [Allow Simultaneous Downloads (25)](../privileges.md). <!-- [S
+`FUN_08050984`] -->
 
 The server replies with [413 Download File (R)](#m413). Then it streams:
 
@@ -445,13 +529,19 @@ Struct `FileStrings` (dynamic):<a id="sFileStrings"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 1 | `u8` | `name_len` |  |
-| 0x01 | 1 | `u8` | `second_len` |  |
-| 0x02 | 1 | `u8` | `third_len` |  |
+| 0x01 | 1 | `u8` | `kind_len` |  |
+| 0x02 | 1 | `u8` | `comments_len` |  |
 | 0x03 | 1 | `u8` | `fourth_len` | At most 0x41. |
 | 0x04 | `name_len` | `str` | `name` | `probe-dl.bin`. <!-- [O] --> |
-|  | `second_len` | `str` | `second` | `exttype/bin`. <!-- [O] --> Probably a type that the server makes from the file extension, because Linux files have no type code. <!-- [I] --> |
-|  | `third_len` | `str` | `third` | Empty. <!-- [O] --> |
-|  | `fourth_len` | `str` | `fourth` | Empty. <!-- [O] --> Probably the comment, which Server 1.620 for Linux never has. <!-- [S `FUN_0809553c`; I] --> |
+|  | `kind_len` | `str` | `kind` | See [Kinds](#kinds). `exttype/bin`. <!-- [S `FUN_08050984`; O] --> |
+|  | `comments_len` | `str` | `comments` | As in [410 File/Folder Info](#m410). Empty on Linux. <!-- [S; O] --> |
+|  | `fourth_len` | `str` | `fourth` | Always empty; see below. <!-- [S; O] --> |
+
+The Linux, Windows, and MacUnix servers 1.600 and later all leave `fourth`
+empty, and so does the Linux client. <!-- [S `FUN_0809553c`,
+server `FUN_0042cfb0`, server `FUN_0002301c`, client `FUN_0810eb34`] --> Its
+meaning is not decidable from these builds: each one has only a stub that gives
+no string.
 
 The server takes the times and attributes from the item's info, which describes
 the original of an alias. The name is the last name of the request's path. If
@@ -465,13 +555,19 @@ Struct `DownloadInfo` (dynamic):<a id="sDownloadInfo"></a>
 |---|---|---|---|---|
 | 0x00 | 8 | `u64` | `data_size` | 0x11170 = 70000 |
 | 0x08 | 8 | `u64` | `rsrc_size` |  |
-| 0x10 | 8 | `u8[8]` | `ignored_10` | 0 as sent. |
-| 0x18 | 8 | `u64` | `created` |  |
-| 0x20 | 8 | `u64` | `modified` |  |
-| 0x28 | 8 | `u8[8]` | `ignored_28` | 0 |
-| 0x30 | 4 | `u32` | `ignored_30` | 1. Probably the item's attributes, as in [401 File List](#m401). <!-- [S `FUN_08050984`, `FUN_08095104`; I] --> |
-| 0x34 | 20 | `u8[20]` | `ignored_34` | 0 as sent. |
-| 0x48 |  | [`FileStrings`](#sFileStrings) | `strings` | The name and its three strings. |
+| 0x10 | 8 | `u8[8]` | `ignored_10` | Unused: 0. <!-- [S] --> |
+| 0x18 | 8 | `u64` | `created` | As in [410 File/Folder Info](#m410). <!-- [S] --> |
+| 0x20 | 8 | `u64` | `modified` | As in [410 File/Folder Info](#m410). <!-- [S] --> |
+| 0x28 | 8 | `u8[8]` | `ignored_28` | Unused: 0. <!-- [S] --> |
+| 0x30 | 4 | `u32` | `attributes` | As in [401 File List](#m401): 1 for a file. <!-- [S; O] --> |
+| 0x34 | 20 | `u8[20]` | `ignored_34` | Unused: 0. <!-- [S] --> |
+| 0x48 |  | [`FileStrings`](#sFileStrings) | `strings` | The name, kind, comments, and a fourth string. |
+
+The server fills the reply from the same item details as [410 File/Folder
+Info](#m410). <!-- [S `FUN_08050984`] --> The Linux client keeps the whole
+reply. <!-- [S client `FUN_080771cc`] --> The resource fork size is always 0 from
+the Linux server and the Windows server 1.600, because each one gives size 0
+for a resource fork. <!-- [S `FUN_08094558`, server `FUN_0042c570`] -->
 
 ### <a id="m414"></a>414 Download File (D)
 Initiator: Server. The data for [412 Download File](#m412), sent after [413
@@ -505,10 +601,13 @@ Struct `UploadFile` (dynamic):<a id="sUploadFile"></a>
 |---|---|---|---|---|
 | 0x00 | 8 | `u64` | `data_size` |  |
 | 0x08 | 8 | `u64` | `rsrc_size` |  |
-| 0x10 | 7 | `u8[7]` | `ignored_10` |  |
-| 0x17 | 1 | `u8` | `options` | Bit 0: plain (unencrypted) transfer. |
-| 0x18 | 24 | `u8[24]` | `ignored_18` | Probably times, as at the same offsets of [413 Download File (R)](#m413). <!-- [I] --> |
-| 0x30 | 22 | `u8[22]` | `ignored_30` |  |
+| 0x10 | 7 | `u8[7]` | `ignored_10` | Unused: 0. <!-- [S] --> |
+| 0x17 | 1 | `u8` | `options` | Bit 0: plain (unencrypted) transfer, as in [412 Download File](#m412). <!-- [S] --> |
+| 0x18 | 8 | `u64` | `created` | As in [413 Download File (R)](#m413). <!-- [S client `FUN_08077d9c`; O] --> |
+| 0x20 | 8 | `u64` | `modified` | As in [413 Download File (R)](#m413). <!-- [S client `FUN_08077d9c`; O] --> |
+| 0x28 | 8 | `u8[8]` | `ignored_28` | Unused: 0. <!-- [S] --> |
+| 0x30 | 4 | `u32` | `attributes` | 1 for a file. <!-- [S client `FUN_08077d9c`; O] --> |
+| 0x34 | 18 | `u8[18]` | `ignored_34` | Unused: 0. <!-- [S] --> |
 | 0x46 | 2 | `u16` | `folder_len` |  |
 | 0x48 |  | [`FileStrings`](#sFileStrings) | `strings` | The name must not be empty. |
 |  | `folder_len` | [`FilePath`](../encodings.md#sFilePath) | `folder` | The destination folder. |
@@ -523,26 +622,32 @@ Status](status.md#m1) and the code given: <!-- [S `FUN_08051750`] -->
    0x10002.
 4. The name must not be empty: 0x10002.
 5. The user needs Create/Upload Files access in the folder itself: 0x10014.
-6. Plain mode needs privilege bit 65: 0x10014.
+6. A plain transfer needs [Disable Encryption (65)](../privileges.md): 0x10014.
 7. No item in the folder may have the name: 0x30073.
 
 Before step 5, the server cleans up the name: <!-- [S `FUN_0804a36c`] -->
 
 - The names `.` and `..` become `-`, and `/` and NUL become `-` in other names.
 - A `.lnk` extension, in any case, goes.
-- A name with no extension gets the extension of the kind in the second string.
-  For a kind such as `exttype/bin`, that is the 3 bytes after the prefix. For a
-  known kind, see [Kinds](#kinds). A `.` at the end of the name goes first.
-  <!-- [S `FUN_0806a10c`, `FUN_0806afcc`] -->
+- A name with no extension gets the extension of the kind. For a kind such as
+  `exttype/bin`, that is the 3 bytes after the prefix. For a known kind, see
+  [Kinds](#kinds). A `.` at the end of the name goes first. <!-- [S
+  `FUN_0806a10c`, `FUN_0806afcc`] -->
 
 It writes to the partial file `<name>.prt`, which it opens or creates. On Unix,
 only the server's user may read and write a new one. <!-- [S `FUN_080931f4`] -->
 If the partial file is shorter than `data_size`, the upload resumes at its size
 rounded down to a multiple of 0x1000. Else it resumes at `data_size`, and the
-client has nothing left to send. Resource forks never resume.
-<!-- [S `FUN_08051750`] --> At the end, the server applies the second to fourth
-strings to the file. They probably hold type and comment information.
-<!-- [I] -->
+client has nothing left to send. Resource forks never resume. <!-- [S
+`FUN_08051750`] --> When the upload is complete, the server sets the comments
+if there are any, and then renames the file into place. It does not keep the
+kind or the fourth string. <!-- [S `FUN_08051dec`] --> On Linux, setting the
+comments does nothing. <!-- [S `FUN_08094e6c`] -->
+
+The Linux client fills the times and attributes from the local file, as
+milliseconds since 1900. <!-- [S client `FUN_08077d9c`] --> The server reads
+only the sizes, `options`, `folder_len`, and the strings and path. It does not
+read the times or the attributes. <!-- [S `FUN_08051750`] -->
 
 After [416 Upload File (R)](#m416), the server writes a [415 Upload
 File](#m415) history record with the folder path and the name joined, and logs
@@ -575,7 +680,7 @@ Struct `UploadReply` (24 bytes):<a id="sUploadReply"></a>
 |---|---|---|---|---|
 | 0x00 | 8 | `u64` | `data_offset` | The size of the partial file `<name>.prt`. Both sides resume at this value rounded down to a multiple of 0x1000. <!-- [S server `FUN_08051750`, client `FUN_00424090`] --> |
 | 0x08 | 8 | `u64` | `rsrc_offset` | Always all ones. Resource forks do not resume. |
-| 0x10 | 8 | `u8[8]` | `ignored` | 0 as sent. |
+| 0x10 | 8 | `u8[8]` | `ignored` | Unused: 0 from the server, and the client does not read it. <!-- [S `FUN_08051750`, client `FUN_08077d9c`] --> |
 
 ### <a id="m417"></a>417 Upload File (D)
 Initiator: Client. The data for [415 Upload File](#m415), sent after [416 Upload
@@ -632,7 +737,7 @@ Struct `LaunchFile` (dynamic):<a id="sLaunchFile"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u8[8]` | `ignored` | 0 as sent. |
+| 0x00 | 8 | `u8[8]` | `ignored` | Unused: 0 from the client, and the server skips it. <!-- [S `FUN_0804fa90`, server `FUN_00405d00`, client `FUN_080762ac`] --> |
 | 0x08 |  | [`FilePath`](../encodings.md#sFilePath) | `path` | The payload is at least 9 bytes. |
 
 If it succeeds, the reply is [1 Status](status.md#m1) 0x1a4, and the server runs
@@ -665,20 +770,20 @@ Struct `VolumeInfo` (dynamic):<a id="sVolumeInfo"></a>
 | 0x10 | 8 | `u64` | `modified` | Time. |
 | 0x18 | 8 | `u64` | `created` | Time. |
 | 0x20 | 4 | `u32` | `item_count` | 0xffffffff if unknown. |
-| 0x24 | 2 | `u8[2]` | `ignored_24` |  |
-| 0x26 | 1 | `u8` | `disk_type` | 1 RAM, 2 Network, 3 Cartridge, 4 Hard Disk, 5 CD, 6 DVD, 7 Floppy. 0 on Linux. <!-- [O] --> |
-| 0x27 | 5 | `u8[5]` | `ignored_27` |  |
-| 0x2c | 4 | `u32` | `ignored_2c` | 0x88 <!-- [O] --> |
-| 0x30 | 4 | `u32` | `icon` | 0x3d <!-- [O] --> |
-| 0x34 | 16 | `u8[16]` | `ignored_34` |  |
+| 0x24 | 2 | `u8[2]` | `ignored_24` | 0. <!-- [S] --> |
+| 0x26 | 1 | `u8` | `disk_type` | 1 RAM, 2 Network, 3 Cartridge, 4 Hard Disk, 5 CD, 6 DVD, 7 Floppy. 0 for `/tmp`. <!-- [S; O] --> |
+| 0x27 | 5 | `u8[5]` | `ignored_27` | 0. <!-- [S] --> |
+| 0x2c | 4 | `u32` | `ignored_2c` | Always 0x88; see below. <!-- [S; O] --> |
+| 0x30 | 4 | `u32` | `icon` | 0x3d <!-- [O] -->; see below. |
+| 0x34 | 16 | `u8[16]` | `ignored_34` | Unused: 0. <!-- [S] --> |
 | 0x44 | 4 | `u32` | `flags` | Bit 0: the name can be edited. Bit 1: the comments can be edited. |
 | 0x48 | 4 | `u32` | `flags_mask` | The client ANDs it with 0x44. |
-| 0x4c | 2 | `u8[2]` | `ignored_4c` |  |
+| 0x4c | 2 | `u8[2]` | `ignored_4c` | Unused: 0. <!-- [S] --> |
 | 0x4e | 1 | `u8` | `name_len` |  |
-| 0x4f | 1 | `u8` | `ignored_4f` | The new name's length in [423 Set Volume Info](#m423). |
+| 0x4f | 1 | `u8` | `ignored_4f` | 0. The new name's length in [423 Set Volume Info](#m423). <!-- [S] --> |
 | 0x50 | 1 | `u8` | `format_len` |  |
 | 0x51 | 1 | `u8` | `comments_len` |  |
-| 0x52 | 2 | `u8[2]` | `ignored_52` |  |
+| 0x52 | 2 | `u8[2]` | `ignored_52` | Unused: 0. <!-- [S] --> |
 | 0x54 | `name_len` | `str` | `name` | `/tmp` at frame 51. <!-- [O] --> |
 |  | `format_len` | `str` | `format` | The file system name, such as `tmpfs` at frame 51. <!-- [O] --> |
 |  | `comments_len` | `str` | `comments` |  |
@@ -694,6 +799,28 @@ is the constant 0x39. So the name can always be edited, and the comments never
 can. <!-- [S `FUN_0804ef00`, `FUN_08096780`] --> Both words are `00000001` in
 frame 51 of `captures/linux-catalog-volumes.pcapng`, which also ends with the
 format, `tmpfs`. <!-- [O] -->
+
+The Linux server takes the disk type and the icon from the volume's device in
+the mount table. <!-- [S `FUN_08096e88`] -->
+
+| Device | `disk_type` | `icon` |
+|---|---|---|
+| A name with `@`, for a network share | 2 | 0x3e |
+| `/dev/hd*` | 4 | 0x3d |
+| A CD-ROM | 5 | 0x3f |
+| `/dev/fd*` | 7 | 0x41 |
+| Any other | 0 | 0x3d |
+
+The server keeps the disk type as a u32 at 0x24 whose second byte, 0x26, is the
+disk type, so bytes 0x24, 0x25, and 0x27 are always 0. <!-- [S `FUN_08096e88`]
+--> The client reads only byte 0x26 there, and does not read 0x28 to 0x2f or
+0x34 to 0x43. <!-- [S client `FUN_080758dc`] --> The Linux server and the MacUnix
+server 1.600 always write 0x88 at 0x2c. <!-- [S `FUN_08096e88`, server
+`FUN_00036d68`] --> No client reads it, so its meaning is not decidable from
+these builds. The client counts byte 0x4f in its length check, but reads no
+string for it. <!-- [S client `FUN_080758dc`] --> The MacUnix server gives the
+number of files and folders as `item_count`. <!-- [S server `FUN_00036d68`,
+`FUN_00037aa4`] -->
 
 ### <a id="m423"></a>423 Set Volume Info
 Initiator: Client. Privilege: See All Volumes (22).
@@ -750,7 +877,9 @@ Initiator: Client. Privilege: Modify Server Settings (61).
 O `captures/linux-catalog-volumes.pcapng` frames 23 to 26] -->
 
 The request is empty, or a u32 of flags. Bit 0 cancels a running catalog, and
-only the user who started it can cancel it.
+only the user who started it can cancel it. The server reads only bit 0. <!--
+[S `FUN_0805a728`] --> The Linux client sends an empty request to start a
+catalog, and the flags 1 to cancel one. <!-- [S client `FUN_080619f0`] -->
 
 Struct `GenerateCatalog` (4 bytes):<a id="sGenerateCatalog"></a>
 
@@ -804,10 +933,15 @@ Struct `FileSearch` (dynamic):<a id="sFileSearch"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 84 | `u8[84]` | `ignored_00` | The client sends zeros, and the server ignores it. |
+| 0x00 | 84 | `u8[84]` | `ignored_00` | Unused: 0 from the client, and the server does not read it. <!-- [S] --> |
 | 0x54 | 1 | `u8` | `query_len` |  |
-| 0x55 | 3 | `u8[3]` | `ignored_55` | The client sends zeros, and the server ignores it. |
+| 0x55 | 3 | `u8[3]` | `ignored_55` | Unused: 0 from the client, and the server does not read it. <!-- [S] --> |
 | 0x58 | `query_len` | `str` | `query` | At least 3 bytes. |
+
+The Linux client clears the 0x58-byte header and sets only the query length.
+Its search window has no other options. <!-- [S client `FUN_08061b10`] --> The
+Windows server 1.600 also reads only the query length and the query.
+<!-- [S server `FUN_00416000`] -->
 
 The server checks no privilege. A request shorter than 0x58 bytes gets
 0x10002. <!-- [S `FUN_0805abc0`] --> If there is no catalog, the reply is
@@ -836,19 +970,21 @@ Struct `FileSearchEntry` (dynamic):<a id="sFileSearchEntry"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 8 | `u64` | `size` |  |
-| 0x08 | 8 | `u64` | `created` | Time. Probably the creation time. <!-- [I] --> |
-| 0x10 | 8 | `u64` | `modified` | Time. Probably the modification time. <!-- [I] --> |
-| 0x18 | 4 | `u32` | `path_len` |  |
-| 0x1c | 4 | `u8[4]` | `ignored_1c` |  |
+| 0x08 | 8 | `u64` | `created` | As in [401 File List](#m401). <!-- [S] --> |
+| 0x10 | 8 | `u64` | `modified` | As in [401 File List](#m401). <!-- [S] --> |
+| 0x18 | 4 | `u32` | `path_len` | The client reads only the low 16 bits. <!-- [S client `FUN_080622d0`] --> |
+| 0x1c | 4 | `u8[4]` | `ignored_1c` | Unused: 0. <!-- [S] --> |
 | 0x20 | 4 | `u32` | `attributes` | As in [401 File List](#m401). |
-| 0x24 | 10 | `u8[10]` | `ignored_24` |  |
-| 0x2e | 2 | `u16` | `ignored_2e` | As in [401 File List](#m401). |
-| 0x30 | 4 | `u8[4]` | `ignored_30` |  |
-| 0x34 | 1 | `u8` | `kind_code` | As in [401 File List](#m401). 0x10 for `a.txt`. <!-- [O] --> |
-| 0x35 | 1 | `u8` | `ignored_35` |  |
-| 0x36 | 1 | `u8` | `name_len` |  |
-| 0x37 | 1 | `u8` | `ignored_37` |  |
-| 0x38 | `name_len` | `str` | `name` |  |
+| 0x24 | 10 | `u8[10]` | `ignored_24` | Unused: 0. <!-- [S] --> |
+| 0x2e | 2 | `u16` | `item_count` | As in [401 File List](#m401). <!-- [S] --> |
+| 0x30 | 4 | `u8[4]` | `ignored_30` | Unused: 0. <!-- [S] --> |
+| 0x34 | 1 | `u8` | `kind_code` | As in [401 File List](#m401). 0x10 for `a.txt`. <!-- [S; O] --> |
+| 0x35 | 1 | `u8` | `name_len` | Always 0. <!-- [S] --> |
+| 0x36 | 1 | `u8` | `kind_len` | 0 when `kind_code` gives the kind. <!-- [S] --> |
+| 0x37 | 1 | `u8` | `comments_len` | Always 0. <!-- [S] --> |
+| 0x38 | `name_len` | `str` | `name` | Probably the name, as in [401 File List](#m401). <!-- [I] --> |
+|  | `kind_len` | `str` | `kind` | See [Kinds](#kinds). |
+|  | `comments_len` | `str` | `comments` | Probably the comments, as in [401 File List](#m401). <!-- [I] --> |
 |  | `path_len` | [`FilePath`](../encodings.md#sFilePath) | `path` | The item's full file path, root first. |
 |  | pad4 | `u8[]` | `padding` |  |
 
@@ -856,8 +992,11 @@ The server leaves out the items that the user cannot see through folder access.
 If nothing matches, the reply is an empty [453 File Search (R)](#m453).
 
 Frame 29 of `captures/linux-catalog-volumes.pcapng` has one match for `a.txt`:
-size 6, attributes 1, name length 0, and a path length of 0x16 for the path
-`lab-files`, `a.txt`. <!-- [O] --> So the name can be empty, with the item's
-name only in its path. `kdx_proto::msg::file` re-encodes [420 Launch
+size 6, attributes 1, kind code 0x10, no strings, and a path length of 0x16 for
+the path `lab-files`, `a.txt`. <!-- [O] --> Apart from `path_len` and bytes 0x30
+to 0x33, the entry has the layout of a [401 File List](#m401) entry. The server
+never sends a name or comments, so the item's name is only in its path. The
+client skips the name and comments, shows the kind, and uses the path.
+<!-- [S `FUN_0805abc0`, client `FUN_080622d0`] --> `kdx_proto::msg::file` re-encodes [420 Launch
 File](#m420) and [450 Generate Catalog](#m450) to 453 byte for byte (test
 `linux_catalog_volumes`).

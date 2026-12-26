@@ -118,7 +118,7 @@ strike it here.
 | ~~03~~ | ~~[105 Server Info](../../docs/protocol/messages/session.md#m105) 0x20~~ | ~~Session table: File Transfer port~~ | ~~`ServerInfo::server_value`: "unknown meaning"~~; renamed `file_transfer_port` |
 | ~~06~~ | ~~chat record 0x04..0x13~~ | ~~Chat record table: key at 0x04, then 0xc bytes at 0x08~~ | ~~[217 Create Chat](../../docs/protocol/messages/chat.md#m217) table: 0x10 bytes of 0 at 0x04~~; the key is 0 from the client |
 | ~~06~~ | ~~chat record 0x2c..0x2d~~ | ~~Chat record table: IRC server and channel lengths~~ | ~~[217 Create Chat](../../docs/protocol/messages/chat.md#m217) table: a u32 0~~; the lengths, 0 without IRC |
-| 07 | [412 Download File](../../docs/protocol/messages/files.md#m412) options | [412 Download File](../../docs/protocol/messages/files.md#m412): privilege bits 25 and 65 <!-- [I] --> | Access Privileges table: Allow Simultaneous Downloads (25) and Disable Encryption (65) |
+| ~~07~~ | ~~[412 Download File](../../docs/protocol/messages/files.md#m412) options~~ | ~~[412 Download File](../../docs/protocol/messages/files.md#m412): privilege bits 25 and 65 <!-- [I] -->~~ | ~~Access Privileges table: Allow Simultaneous Downloads (25) and Disable Encryption (65)~~; the doc now uses the names <!-- [S] --> |
 | 08 | [503 Account Class Info](../../docs/protocol/messages/accounts.md#m503) 0x25 | Doc: flood protection | `AccountClass::unknown_25` |
 | ~~11~~ | ~~[1107 Folder Access List](../../docs/protocol/messages/folder-access.md#m1107) 0x00, 0x04~~ | ~~Doc: flags, <!-- [S] --> icon <!-- [S] -->~~ | ~~`FolderAccessItem::unknown_00`, `item_id`~~; renamed `flags`, `icon` |
 

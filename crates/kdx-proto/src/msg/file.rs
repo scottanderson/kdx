@@ -101,21 +101,21 @@ pub struct FileListEntry {
     pub attributes: u32,
     /// Bytes 0x24 to 0x2d; meaning unknown.
     pub ignored_24: [u8; 10],
-    /// Meaning unknown; 0xffff for folders and 0 for files in the lab.
-    pub ignored_2e: u16,
+    /// The number of items in a folder; 0xffff when not counted, as for every folder in a list.
+    pub item_count: u16,
     /// The folder access item that applies, as in 1107 Folder Access List.
     pub access_item: u16,
     /// Bytes 0x32 and 0x33; meaning unknown.
     pub ignored_32: [u8; 2],
     /// The code of a well-known kind, which then leaves `kind` empty; 0 for any other kind.
     pub kind_code: u8,
-    /// Byte 0x37; meaning unknown.
-    pub ignored_37: u8,
     /// Item name.
     pub name: Vec<u8>,
     /// The kind, such as `exttype/bin`; empty when `kind_code` gives it.
     pub kind: Vec<u8>,
-    /// Bytes after the kind up to the next multiple of 4, uninitialized on the wire; empty in a new entry.
+    /// Probably the comments, as in 410 File/Folder Info; always empty.
+    pub comments: Vec<u8>,
+    /// Bytes after the comments up to the next multiple of 4, uninitialized on the wire; empty in a new entry.
     pub padding: Vec<u8>,
 }
 
@@ -146,13 +146,13 @@ impl FileListEntry {
             let ignored_18 = r.at(0x18).array()?;
             let attributes = r.at(0x20).u32()?;
             let ignored_24 = r.at(0x24).array()?;
-            let ignored_2e = r.at(0x2e).u16()?;
+            let item_count = r.at(0x2e).u16()?;
             let access_item = r.at(0x30).u16()?;
             let ignored_32 = r.at(0x32).array()?;
             let kind_code = r.at(0x34).u8()?;
             let name_len = r.u8()?;
             let kind_len = r.u8()?;
-            let ignored_37 = r.u8()?;
+            let comments_len = r.u8()?;
             r.at(Self::HEADER_LEN);
             list.push(Self {
                 size,
@@ -161,13 +161,13 @@ impl FileListEntry {
                 ignored_18,
                 attributes,
                 ignored_24,
-                ignored_2e,
+                item_count,
                 access_item,
                 ignored_32,
                 kind_code,
-                ignored_37,
                 name: r.vec(usize::from(name_len))?,
                 kind: r.vec(usize::from(kind_len))?,
+                comments: r.vec(usize::from(comments_len))?,
                 padding: r.padding(),
             });
             rest = r.rest();
@@ -190,16 +190,17 @@ impl FileListEntry {
                 .bytes(&entry.ignored_18)
                 .u32(entry.attributes)
                 .bytes(&entry.ignored_24)
-                .u16(entry.ignored_2e)
+                .u16(entry.item_count)
                 .u16(entry.access_item)
                 .bytes(&entry.ignored_32)
                 .u8(entry.kind_code)
                 .u8(len_u8(&entry.name, "file name")?)
                 .u8(len_u8(&entry.kind, "kind")?)
-                .u8(entry.ignored_37)
+                .u8(len_u8(&entry.comments, "comments")?)
                 .at(start.saturating_add(Self::HEADER_LEN))
                 .bytes(&entry.name)
                 .bytes(&entry.kind)
+                .bytes(&entry.comments)
                 .bytes(&entry.padding)
                 .pad4();
         }
@@ -230,13 +231,13 @@ pub struct FileInfo {
     pub item_count: u16,
     /// Bytes 0x38 to 0x3c; meaning unknown.
     pub ignored_38: [u8; 5],
-    /// Byte 0x3f; meaning unknown.
-    pub ignored_3f: u8,
     /// Item name.
     pub name: Vec<u8>,
     /// Kind, such as `folder`.
     pub kind: Vec<u8>,
-    /// Bytes after the kind, as received; empty in a new message.
+    /// The Finder comments on a Mac server; always empty on Linux.
+    pub comments: Vec<u8>,
+    /// Bytes after the comments, as received; empty in a new message.
     pub rest: Vec<u8>,
 }
 
@@ -260,7 +261,7 @@ impl FileInfo {
         let ignored_38 = r.at(0x38).array()?;
         let name_len = r.at(0x3d).u8()?;
         let kind_len = r.u8()?;
-        let ignored_3f = r.u8()?;
+        let comments_len = r.u8()?;
         r.at(Self::HEADER_LEN);
         Ok(Self {
             capabilities,
@@ -273,9 +274,9 @@ impl FileInfo {
             ignored_2c,
             item_count,
             ignored_38,
-            ignored_3f,
             name: r.vec(usize::from(name_len))?,
             kind: r.vec(usize::from(kind_len))?,
+            comments: r.vec(usize::from(comments_len))?,
             rest: r.rest().to_vec(),
         })
     }
@@ -298,10 +299,11 @@ impl FileInfo {
             .at(0x3d)
             .u8(len_u8(&self.name, "file name")?)
             .u8(len_u8(&self.kind, "kind")?)
-            .u8(self.ignored_3f)
+            .u8(len_u8(&self.comments, "comments")?)
             .at(Self::HEADER_LEN)
             .bytes(&self.name)
             .bytes(&self.kind)
+            .bytes(&self.comments)
             .bytes(&self.rest)
             .finish())
     }
@@ -437,36 +439,28 @@ impl MoveToTrash {
 }
 
 /// 411 Set File/Folder Info.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SetFileInfo {
-    /// Bytes 0x00 to 0x27; meaning unknown.
-    pub ignored_00: [u8; 0x28],
-    /// [`Self::RENAME`], and bits 0x86 to set attributes.
+    /// Bytes 0x00 to 0x17; unused.
+    pub ignored_00: [u8; 0x18],
+    /// The new color label in the top 4 bits, with [`Self::COLOR`].
+    pub color: u8,
+    /// Bytes 0x19 to 0x27; unused.
+    pub ignored_19: [u8; 0x0f],
+    /// Which fields to change: [`Self::RENAME`], [`Self::COMMENTS`], [`Self::KIND`], [`Self::COLOR`].
     pub flags: u32,
-    /// Bytes 0x2c and 0x2d; meaning unknown.
+    /// Bytes 0x2c and 0x2d; unused.
     pub ignored_2c: [u8; 2],
-    /// Byte 0x30; meaning unknown.
+    /// Byte 0x30; unused.
     pub ignored_30: u8,
-    /// Bytes 0x32 and 0x33; meaning unknown.
-    pub ignored_32: [u8; 2],
     /// The item to change.
     pub path: FilePath,
-    /// The new name.
+    /// The new name, with [`Self::RENAME`].
     pub name: Vec<u8>,
-}
-
-impl Default for SetFileInfo {
-    fn default() -> Self {
-        Self {
-            ignored_00: [0; 0x28],
-            flags: 0,
-            ignored_2c: [0; 2],
-            ignored_30: 0,
-            ignored_32: [0; 2],
-            path: FilePath::default(),
-            name: Vec::new(),
-        }
-    }
+    /// The new kind, with [`Self::KIND`].
+    pub kind: Vec<u8>,
+    /// The new comments, with [`Self::COMMENTS`].
+    pub comments: Vec<u8>,
 }
 
 impl SetFileInfo {
@@ -474,28 +468,50 @@ impl SetFileInfo {
     pub const HEADER_LEN: usize = 0x34;
     /// Renames the item to `name`.
     pub const RENAME: u32 = 1;
+    /// Sets the comments.
+    pub const COMMENTS: u32 = 2;
+    /// Sets the kind.
+    pub const KIND: u32 = 4;
+    /// Sets the color label.
+    pub const COLOR: u32 = 0x80;
+
+    /// The color label, 0 to 15, from the top 4 bits of `color`.
+    pub const fn color_label(&self) -> u8 {
+        self.color >> 4
+    }
+
+    /// Puts `label`, 0 to 15, in the top 4 bits of `color`; higher bits of `label` are dropped.
+    pub const fn set_color_label(&mut self, label: u8) {
+        self.color = (self.color & 0x0f) | (label << 4);
+    }
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         let ignored_00 = r.array()?;
+        let color = r.at(0x18).u8()?;
+        let ignored_19 = r.array()?;
         let flags = r.at(0x28).u32()?;
         let ignored_2c = r.at(0x2c).array()?;
         let path_len = r.at(0x2e).u16()?;
         let ignored_30 = r.at(0x30).u8()?;
         let name_len = r.u8()?;
-        let ignored_32 = r.at(0x32).array()?;
+        let kind_len = r.u8()?;
+        let comments_len = r.u8()?;
         r.at(Self::HEADER_LEN);
         let path = r.bytes(usize::from(path_len))?;
         Ok(Self {
             ignored_00,
+            color,
+            ignored_19,
             flags,
             ignored_2c,
             ignored_30,
-            ignored_32,
             path: FilePath::decode(path)?,
             name: r.vec(usize::from(name_len))?,
+            kind: r.vec(usize::from(kind_len))?,
+            comments: r.vec(usize::from(comments_len))?,
         })
     }
 
@@ -504,16 +520,20 @@ impl SetFileInfo {
         let path = self.path.encode()?;
         Ok(Writer::new()
             .bytes(&self.ignored_00)
-            .at(0x28)
+            .u8(self.color)
+            .bytes(&self.ignored_19)
             .u32(self.flags)
             .bytes(&self.ignored_2c)
             .u16(len_u16(&path, "path")?)
             .u8(self.ignored_30)
             .u8(len_u8(&self.name, "new name")?)
-            .bytes(&self.ignored_32)
+            .u8(len_u8(&self.kind, "kind")?)
+            .u8(len_u8(&self.comments, "comments")?)
             .at(Self::HEADER_LEN)
             .bytes(&path)
             .bytes(&self.name)
+            .bytes(&self.kind)
+            .bytes(&self.comments)
             .finish())
     }
 }
@@ -901,18 +921,18 @@ pub struct FileSearchEntry {
     pub attributes: u32,
     /// Bytes 0x24 to 0x2d; meaning unknown.
     pub ignored_24: [u8; 10],
-    /// As in [`FileListEntry::ignored_2e`].
-    pub ignored_2e: u16,
+    /// As in [`FileListEntry::item_count`].
+    pub item_count: u16,
     /// Bytes 0x30 to 0x33; meaning unknown.
     pub ignored_30: [u8; 4],
     /// The code of a well-known kind, as in 401 File List.
     pub kind_code: u8,
-    /// Byte 0x35; meaning unknown.
-    pub ignored_35: u8,
-    /// Byte 0x37; meaning unknown.
-    pub ignored_37: u8,
-    /// Item name; empty in the lab, where the path holds it.
+    /// Probably the item name, as in 401 File List; always empty, since the path holds it.
     pub name: Vec<u8>,
+    /// The kind; empty when `kind_code` gives it.
+    pub kind: Vec<u8>,
+    /// Probably the comments, as in 401 File List; always empty.
+    pub comments: Vec<u8>,
     /// The item's full path, root first.
     pub path: FilePath,
     /// Bytes after the path up to the next multiple of 4, as received; empty in a new entry.
@@ -942,14 +962,16 @@ impl FileSearchEntry {
             let ignored_1c = r.at(0x1c).array()?;
             let attributes = r.at(0x20).u32()?;
             let ignored_24 = r.at(0x24).array()?;
-            let ignored_2e = r.at(0x2e).u16()?;
+            let item_count = r.at(0x2e).u16()?;
             let ignored_30 = r.at(0x30).array()?;
             let kind_code = r.at(0x34).u8()?;
-            let ignored_35 = r.u8()?;
             let name_len = r.u8()?;
-            let ignored_37 = r.u8()?;
+            let kind_len = r.u8()?;
+            let comments_len = r.u8()?;
             r.at(Self::HEADER_LEN);
             let name = r.vec(usize::from(name_len))?;
+            let kind = r.vec(usize::from(kind_len))?;
+            let comments = r.vec(usize::from(comments_len))?;
             let path = FilePath::decode(r.bytes(widen(path_len))?)?;
             list.push(Self {
                 size,
@@ -958,12 +980,12 @@ impl FileSearchEntry {
                 ignored_1c,
                 attributes,
                 ignored_24,
-                ignored_2e,
+                item_count,
                 ignored_30,
                 kind_code,
-                ignored_35,
-                ignored_37,
                 name,
+                kind,
+                comments,
                 path,
                 padding: r.padding(),
             });
@@ -989,18 +1011,37 @@ impl FileSearchEntry {
                 .bytes(&entry.ignored_1c)
                 .u32(entry.attributes)
                 .bytes(&entry.ignored_24)
-                .u16(entry.ignored_2e)
+                .u16(entry.item_count)
                 .bytes(&entry.ignored_30)
                 .u8(entry.kind_code)
-                .u8(entry.ignored_35)
                 .u8(len_u8(&entry.name, "file name")?)
-                .u8(entry.ignored_37)
+                .u8(len_u8(&entry.kind, "kind")?)
+                .u8(len_u8(&entry.comments, "comments")?)
                 .at(start.saturating_add(Self::HEADER_LEN))
                 .bytes(&entry.name)
+                .bytes(&entry.kind)
+                .bytes(&entry.comments)
                 .bytes(&path)
                 .bytes(&entry.padding)
                 .pad4();
         }
         Ok(w.finish())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_color_label_is_the_top_4_bits() {
+        let mut info = SetFileInfo {
+            color: 0x05,
+            ..SetFileInfo::default()
+        };
+        info.set_color_label(3);
+        assert_eq!((info.color, info.color_label()), (0x35, 3));
+        info.set_color_label(0x1f);
+        assert_eq!((info.color, info.color_label()), (0xf5, 15));
     }
 }

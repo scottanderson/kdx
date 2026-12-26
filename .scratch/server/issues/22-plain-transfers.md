@@ -22,7 +22,8 @@ What the Linux binary shows (`FUN_08050984`, `FUN_080512b4`, `FUN_08051750`,
 - The header of a fork gives the fork's length without the padding, as in an
   encrypted transfer.
 
-No capture shows a plain transfer yet, so these facts stay `[S]`.
+No capture shows a plain transfer yet (capture-gaps 18), so these facts stay
+`[S]`.
 
 To do:
 

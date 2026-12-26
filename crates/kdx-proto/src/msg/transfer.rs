@@ -16,7 +16,7 @@ pub struct DownloadFile {
     pub data_offset: u64,
     /// Where to resume the resource fork; the server rounds it down to 0x1000.
     pub rsrc_offset: u64,
-    /// Bytes 0x10 to 0x16; meaning unknown.
+    /// Bytes 0x10 to 0x16; unused.
     pub ignored: [u8; 7],
     /// Option bits such as [`OPTION_PLAIN`].
     pub options: u8,
@@ -60,11 +60,11 @@ impl DownloadFile {
 pub struct FileStrings {
     /// File name.
     pub name: Vec<u8>,
-    /// Probably a type derived from the extension, such as `exttype/bin`.
-    pub second: Vec<u8>,
-    /// Meaning unknown.
-    pub third: Vec<u8>,
-    /// Meaning unknown; at most 0x41 bytes.
+    /// The kind, such as `exttype/bin`, as in 401 File List.
+    pub kind: Vec<u8>,
+    /// The comments, as in 410 File/Folder Info.
+    pub comments: Vec<u8>,
+    /// Meaning unknown; always empty, and at most 0x41 bytes.
     pub fourth: Vec<u8>,
 }
 
@@ -75,15 +75,15 @@ impl FileStrings {
         let mut string = |i: usize| r.vec(lens.get(i).copied().map_or(0, usize::from));
         Ok(Self {
             name: string(0)?,
-            second: string(1)?,
-            third: string(2)?,
+            kind: string(1)?,
+            comments: string(2)?,
             fourth: string(3)?,
         })
     }
 
     /// Writes the lengths at `at` of `out` and appends the strings.
     fn write(&self, w: &mut Writer) -> Result<(), EncodeError> {
-        let parts = [&self.name, &self.second, &self.third, &self.fourth];
+        let parts = [&self.name, &self.kind, &self.comments, &self.fourth];
         for s in parts {
             w.u8(len_u8(s, "file string")?);
         }
@@ -101,19 +101,19 @@ pub struct DownloadInfo {
     pub data_size: u64,
     /// Full size of the resource fork.
     pub rsrc_size: u64,
-    /// Bytes 0x10 to 0x17; meaning unknown.
+    /// Bytes 0x10 to 0x17; unused.
     pub ignored_10: [u8; 8],
     /// Creation time in milliseconds.
     pub created: u64,
     /// Modification time in milliseconds.
     pub modified: u64,
-    /// Bytes 0x28 to 0x2f; meaning unknown.
+    /// Bytes 0x28 to 0x2f; unused.
     pub ignored_28: [u8; 8],
-    /// Meaning unknown; 1 in the lab.
-    pub ignored_30: u32,
-    /// Bytes 0x34 to 0x47; meaning unknown.
+    /// Attributes, as in 401 File List.
+    pub attributes: u32,
+    /// Bytes 0x34 to 0x47; unused.
     pub ignored_34: [u8; 0x14],
-    /// Name and type strings.
+    /// Name, kind, and comments.
     pub strings: FileStrings,
 }
 
@@ -132,7 +132,7 @@ impl DownloadInfo {
             created: r.at(0x18).u64()?,
             modified: r.at(0x20).u64()?,
             ignored_28: r.at(0x28).array()?,
-            ignored_30: r.at(0x30).u32()?,
+            attributes: r.at(0x30).u32()?,
             ignored_34: r.at(0x34).array()?,
             strings: FileStrings::read(r.at(0x48))?,
         })
@@ -151,7 +151,7 @@ impl DownloadInfo {
             .at(0x28)
             .bytes(&self.ignored_28)
             .at(0x30)
-            .u32(self.ignored_30)
+            .u32(self.attributes)
             .bytes(&self.ignored_34)
             .at(0x48);
         self.strings.write(&mut w)?;
@@ -166,15 +166,21 @@ pub struct UploadFile {
     pub data_size: u64,
     /// Size of the resource fork; this build expects 0.
     pub rsrc_size: u64,
-    /// Bytes 0x10 to 0x16; meaning unknown.
+    /// Bytes 0x10 to 0x16; unused.
     pub ignored_10: [u8; 7],
     /// Option bits such as [`OPTION_PLAIN`].
     pub options: u8,
-    /// Bytes 0x18 to 0x2f; probably times, as at the same offsets of 413.
-    pub ignored_18: [u8; 0x18],
-    /// Bytes 0x30 to 0x45; meaning unknown.
-    pub ignored_30: [u8; 0x16],
-    /// Name and type strings; the name must not be empty.
+    /// Creation time in milliseconds, as in 413; the server ignores it.
+    pub created: u64,
+    /// Modification time in milliseconds, as in 413; the server ignores it.
+    pub modified: u64,
+    /// Bytes 0x28 to 0x2f; unused.
+    pub ignored_28: [u8; 8],
+    /// Attributes, as in 413; the server ignores them.
+    pub attributes: u32,
+    /// Bytes 0x34 to 0x45; unused.
+    pub ignored_34: [u8; 0x12],
+    /// Name, kind, and comments; the name must not be empty.
     pub strings: FileStrings,
     /// The destination folder.
     pub folder: FilePath,
@@ -194,8 +200,11 @@ impl UploadFile {
         let rsrc_size = r.at(8).u64()?;
         let ignored_10 = r.at(0x10).array()?;
         let options = r.at(0x17).u8()?;
-        let ignored_18 = r.at(0x18).array()?;
-        let ignored_30 = r.at(0x30).array()?;
+        let created = r.at(0x18).u64()?;
+        let modified = r.u64()?;
+        let ignored_28 = r.array()?;
+        let attributes = r.u32()?;
+        let ignored_34 = r.array()?;
         let path_len = usize::from(r.at(0x46).u16()?);
         let strings = FileStrings::read(r.at(0x48))?;
         if strings.name.is_empty() {
@@ -206,8 +215,11 @@ impl UploadFile {
             rsrc_size,
             ignored_10,
             options,
-            ignored_18,
-            ignored_30,
+            created,
+            modified,
+            ignored_28,
+            attributes,
+            ignored_34,
             strings,
             folder: FilePath::decode(r.bytes(path_len)?)?,
             rest: r.rest().to_vec(),
@@ -224,9 +236,11 @@ impl UploadFile {
             .bytes(&self.ignored_10)
             .u8(self.options)
             .at(0x18)
-            .bytes(&self.ignored_18)
-            .at(0x30)
-            .bytes(&self.ignored_30)
+            .u64(self.created)
+            .u64(self.modified)
+            .bytes(&self.ignored_28)
+            .u32(self.attributes)
+            .bytes(&self.ignored_34)
             .at(0x46)
             .u16(len_u16(&folder, "path")?)
             .at(0x48);
@@ -242,7 +256,7 @@ pub struct UploadReply {
     pub data_offset: u64,
     /// Resource-fork offset; all ones, since resource forks don't resume.
     pub rsrc_offset: u64,
-    /// Bytes 0x10 to 0x17; meaning unknown.
+    /// Bytes 0x10 to 0x17; unused.
     pub ignored: [u8; 8],
 }
 
