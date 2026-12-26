@@ -45,6 +45,15 @@ When a newsgroup grows past its archive size, Server 1.620 writes the oldest
 messages to a file under News Archives. kdx-server gives them to the
 `NewsProvider`, and the default provider drops them.
 
+### Record files that can't be read
+
+Server 1.620 reads its accounts and news files when it starts. If one of them
+is too short or has the wrong header, the server goes on without what
+the file held, and the next change writes over the file.
+<!-- [S `FUN_08053de8`, `FUN_0805e324`, `FUN_0805e790`] -->
+kdx-server does not start if a provider can't read its records, and
+kdx-daemon treats such a file as one it can't read, so nothing is lost.
+
 ### File list order
 
 Server 1.620 sends the items of a folder in the order the file system gives
@@ -89,3 +98,12 @@ an upload fork of the wrong length, Server 1.620 fails the request with
 connection, as it does after an error in any other request. <!-- [I] -->
 kdx-server sends the same error and then closes the connection, because after
 such a fault it can't tell where the client's next message starts.
+
+### Ports
+
+Server 1.620 listens on its server port, and also on the alternate port and the
+file transfer port if the settings give them. A change of a port in the
+settings takes effect at once. <!-- [S `FUN_080531f0`, `FUN_0805f34c`] -->
+kdx-daemon keeps the alternate port in the settings, but nothing listens on it.
+It opens the other two ports when it starts, so a new port takes effect at the
+next start.
