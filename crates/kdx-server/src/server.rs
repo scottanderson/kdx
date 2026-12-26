@@ -43,7 +43,8 @@ pub struct Server {
 impl Server {
     /// A server with `config` and `providers` that proves itself with `table`.
     ///
-    /// It refuses the settings that [`SharedState::set_config`] refuses.
+    /// It refuses the settings that [`SharedState::set_config`] refuses, and it
+    /// fails if a provider can't read the records the server starts with.
     pub fn new(
         config: ServerConfig,
         providers: Providers,

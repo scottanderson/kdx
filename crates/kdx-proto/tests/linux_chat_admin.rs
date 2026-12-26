@@ -119,8 +119,8 @@ fn chat_invitation() {
         chat_id: PRIVATE_CHAT,
         key: KEY,
         user_id: CLIENT,
-        ignored_0c: 1,
-        ignored_10: 1,
+        invitee_count: 1,
+        member_count: 1,
         message: Vec::new(),
         name: b"Private 1".to_vec(),
         ..ChatInvitation::default()
@@ -130,7 +130,7 @@ fn chat_invitation() {
         [
             first.clone(),
             ChatInvitation {
-                ignored_0c: 2,
+                invitee_count: 2,
                 ..first
             }
         ]

@@ -1,6 +1,6 @@
 # Chat, private messages, and broadcasts
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 01, 02
 
@@ -42,3 +42,34 @@ Private messages and broadcasts:
 
 Done when tests that replay the steps of `captures/linux-chat-admin.md` and
 `captures/linux-chat-rooms.md` get the same replies as the captures.
+
+## Comments
+
+Done. The docs gained what the handlers of Server 1.620 do that they lacked:
+
+- The order of each request's checks and the error each failure sends. Most
+  failures of [204 Leave Chat](../../../docs/protocol/messages/chat.md#m204),
+  [207 Send Chat Text](../../../docs/protocol/messages/chat.md#m207), and
+  [209 Set Chat Topic](../../../docs/protocol/messages/chat.md#m209) get no
+  answer at all.
+- A user who is a member of more than 10 private chats cannot make another.
+- [212 Chat Invitation](../../../docs/protocol/messages/chat.md#m212) holds the
+  invitee count, the member count, and the chat's topic.
+- What [214 Get Chat List](../../../docs/protocol/messages/chat.md#m214) shows
+  to each user, and that the key of every chat counts in
+  [202 Join Chat](../../../docs/protocol/messages/chat.md#m202).
+- The cuts and the IRC checks of
+  [217 Create Chat](../../../docs/protocol/messages/chat.md#m217) and
+  [220 Set Chat](../../../docs/protocol/messages/chat.md#m220).
+- A disconnect takes the user out of each chat with no
+  [206 Chat User Departed](../../../docs/protocol/messages/chat.md#m206).
+
+The server keeps its chats in one ordered list, and gives the chats that are
+not private to a `ChatProvider` after each change. It does not write the
+history log records of
+[200 Create Private Chat](../../../docs/protocol/messages/chat.md#m200), which
+wait for issue 07, and it never sets a joke
+topic. `crates/kdx-server/tests/chat_replay.rs` replays the steps of both
+captures, with the server's own chat IDs and keys in place of the capture's,
+and gets the same replies and notifications. `crates/kdx-server/tests/chat.rs`
+checks the errors.

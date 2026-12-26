@@ -1,10 +1,11 @@
-//! What every session shares: the user list and the providers.
+//! What every session shares: the user list, the chats, and the providers.
 
 use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, RwLock};
 use std::time::SystemTime;
 
 use bytes::Bytes;
+use kdx_proto::msg::chat::{ChatRecord, PUBLIC_CHAT};
 use kdx_proto::msg::user::UserDeparted;
 use kdx_proto::msg::{Color, EncodeError, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
@@ -99,6 +100,18 @@ impl User {
     pub fn nick(&self) -> &[u8] {
         &self.record.nick
     }
+
+    /// Whether the user's class is in `classes`, a bitmap with class 0 in the top bit.
+    ///
+    /// The class index wraps at 32.
+    pub const fn in_classes(&self, classes: u32) -> bool {
+        classes & (0x8000_0000 >> (self.class_index & 0x1f)) != 0
+    }
+
+    /// Whether the user's class is in `classes`, or the user has Override.
+    pub const fn allowed_by_classes(&self, classes: u32) -> bool {
+        self.can(Privilege::Override) || self.in_classes(classes)
+    }
 }
 
 /// What a session gets from the rest of the server.
@@ -106,6 +119,8 @@ impl User {
 pub(crate) enum Outgoing {
     /// A notification.
     Message(MessageType, Bytes),
+    /// The reply to the request that the session runs now.
+    Reply(MessageType, Bytes),
     /// Close the connection after what is queued.
     Close,
 }
@@ -126,11 +141,40 @@ struct Transfer {
     closer: Closer,
 }
 
+/// A chat, from the chat list or private, with what lasts only while the server runs.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Room {
+    /// The chat's record; flag bit 0 marks a private chat.
+    pub record: ChatRecord,
+    /// The members' user IDs, in the order they joined.
+    pub members: Vec<u32>,
+    /// The topic.
+    pub topic: Vec<u8>,
+    /// The nick of the user who set the topic.
+    pub topic_setter: Vec<u8>,
+    /// When the topic was set, as a KDX time.
+    pub time: u64,
+}
+
+impl Room {
+    /// Flag bit 0 of a chat: private.
+    pub const PRIVATE: u16 = 1;
+
+    /// Whether only invited users can join the chat.
+    pub const fn is_private(&self) -> bool {
+        self.record.flags & Self::PRIVATE != 0
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Inner {
     next_user_id: u16,
     /// The user list, in the order the connections arrived.
     users: Vec<Entry>,
+    /// The chats, in the order they were made.
+    pub rooms: Vec<Room>,
+    /// The number in the name of the last private chat, from 1 to 999.
+    pub private_chat_number: u16,
 }
 
 impl Inner {
@@ -169,6 +213,52 @@ impl Inner {
         nick
     }
 
+    /// Queues `out` for one user; one who has not logged in loses it.
+    fn queue(&self, user_id: u32, out: Outgoing) {
+        if let Some(entry) = self.entry(user_id).filter(|e| e.user.logged_in) {
+            let _ = entry.tx.send(out);
+        }
+    }
+
+    /// Queues a notification for one user, before the state can change again.
+    pub fn notify(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
+        self.queue(user_id, Outgoing::Message(kind, payload.into()));
+    }
+
+    /// Queues the reply to the request that `user_id` runs, before the state can change again.
+    pub fn reply(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
+        self.queue(user_id, Outgoing::Reply(kind, payload.into()));
+    }
+
+    /// The chat with `chat_id`.
+    pub fn room(&self, chat_id: u32) -> Option<&Room> {
+        self.rooms.iter().find(|r| r.record.chat_id == chat_id)
+    }
+
+    /// The chat with `chat_id`, to change.
+    pub fn room_mut(&mut self, chat_id: u32) -> Option<&mut Room> {
+        self.rooms.iter_mut().find(|r| r.record.chat_id == chat_id)
+    }
+
+    /// The records of the chats in the chat list, for the chat provider.
+    pub fn listed_chats(&self) -> Vec<ChatRecord> {
+        self.rooms
+            .iter()
+            .filter(|r| !r.is_private())
+            .map(|r| r.record.clone())
+            .collect()
+    }
+
+    /// Takes `user_id` out of every chat, and deletes the private chats that this leaves empty.
+    fn leave_all(&mut self, user_id: u32) {
+        self.rooms.retain_mut(|room| {
+            let before = room.members.len();
+            room.members.retain(|&m| m != user_id);
+            let left = room.members.len() < before;
+            !(left && room.is_private() && room.members.is_empty())
+        });
+    }
+
     fn in_use(&self, user_id: u32) -> bool {
         self.users
             .iter()
@@ -191,6 +281,8 @@ pub struct SharedState {
     events: broadcast::Sender<ServerEvent>,
     started: SystemTime,
     shutdown: watch::Sender<bool>,
+    /// Held from a snapshot of records to the end of its save, so the providers get the snapshots in order.
+    pub(crate) saving: tokio::sync::Mutex<()>,
 }
 
 impl std::fmt::Debug for SharedState {
@@ -209,15 +301,34 @@ impl SharedState {
         table: ChallengeTable,
     ) -> Result<Self, StartError> {
         config.check()?;
+        let started = SystemTime::now();
+        let rooms = providers
+            .chats
+            .chats()?
+            .into_iter()
+            .map(|record| Room {
+                time: if record.chat_id == PUBLIC_CHAT {
+                    crate::time::kdx_time(started)
+                } else {
+                    0
+                },
+                record,
+                ..Room::default()
+            })
+            .collect();
         Ok(Self {
             config: RwLock::new(config),
             providers,
             changing_accounts: tokio::sync::Mutex::new(()),
             table,
-            inner: Mutex::new(Inner::default()),
+            inner: Mutex::new(Inner {
+                rooms,
+                ..Inner::default()
+            }),
             events: broadcast::channel(256).0,
-            started: SystemTime::now(),
+            started,
             shutdown: watch::channel(false).0,
+            saving: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -357,12 +468,14 @@ impl SharedState {
 
     /// Removes a connection when it closes.
     ///
-    /// A connection in the user list takes its transfer connections with it,
-    /// and the others get 104 User Departed.
+    /// A connection in the user list leaves its chats without 206 Chat User
+    /// Departed, takes its transfer connections with it, and the others get
+    /// 104 User Departed.
     pub(crate) fn remove(&self, user_id: u32) {
         let mut inner = self.lock();
         if let Some(at) = inner.users.iter().position(|e| e.user.user_id == user_id) {
             let entry = inner.users.remove(at);
+            inner.leave_all(user_id);
             drop(inner);
             for transfer in entry.transfers {
                 let _ = transfer.tx.send(Outgoing::Close);
@@ -400,8 +513,15 @@ impl SharedState {
 
     /// Sends a notification to one user; one who has not logged in loses it.
     pub(crate) fn send_to(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
-        if let Some(entry) = self.lock().entry(user_id).filter(|e| e.user.logged_in) {
-            let _ = entry.tx.send(Outgoing::Message(kind, payload.into()));
+        self.lock().notify(user_id, kind, payload);
+    }
+
+    /// Sends a notification to each user in `user_ids`; one who has not logged in loses it.
+    pub(crate) fn send_each(&self, user_ids: &[u32], kind: MessageType, payload: &[u8]) {
+        let payload = Bytes::copy_from_slice(payload);
+        let inner = self.lock();
+        for &user_id in user_ids {
+            inner.notify(user_id, kind, payload.clone());
         }
     }
 
@@ -441,11 +561,7 @@ impl SharedState {
         let inner = self.lock();
         let records: Vec<UserRecord> = inner.users.iter().map(|e| e.user.record.clone()).collect();
         let list = UserRecord::encode_list(&records)?;
-        if let Some(entry) = inner.entry(user_id) {
-            let _ = entry
-                .tx
-                .send(Outgoing::Message(MessageType::USER_LIST, list.into()));
-        }
+        inner.notify(user_id, MessageType::USER_LIST, list);
         Ok(())
     }
 }
@@ -476,6 +592,7 @@ mod tests {
         let state = SharedState::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
         let (user_id, mut rx, _) = state.connect(SocketAddr::from(([127, 0, 0, 1], 1)));
         state.send_to(user_id, MessageType::PING, Vec::new());
+        state.send_each(&[user_id], MessageType::PING, &[]);
         assert!(rx.try_recv().is_err());
         state.log_in(state.user(user_id).unwrap());
         state.send_to(user_id, MessageType::PING, Vec::new());
@@ -513,6 +630,26 @@ mod tests {
             }
         }
         assert_eq!(departed.len(), 500);
+    }
+
+    #[test]
+    fn a_departure_deletes_only_the_private_chats_it_empties() {
+        let private = |chat_id, members: &[u32]| Room {
+            record: ChatRecord {
+                chat_id,
+                flags: Room::PRIVATE,
+                ..ChatRecord::default()
+            },
+            members: members.to_vec(),
+            ..Room::default()
+        };
+        let mut inner = Inner {
+            rooms: vec![private(2, &[1]), private(3, &[1, 5]), private(4, &[])],
+            ..Inner::default()
+        };
+        inner.leave_all(1);
+        let left: Vec<_> = inner.rooms.iter().map(|r| r.record.chat_id).collect();
+        assert_eq!(left, [3, 4]);
     }
 
     #[test]

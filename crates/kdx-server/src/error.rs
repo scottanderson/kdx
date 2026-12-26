@@ -12,6 +12,8 @@ pub mod code {
     pub const UNKNOWN: u32 = 0x1_0001;
     /// Invalid value.
     pub const INVALID_VALUE: u32 = 0x1_0002;
+    /// Protocol breach, such as a change that a private chat does not allow.
+    pub const PROTOCOL_BREACH: u32 = 0x1_0003;
     /// Corrupt data, such as a payload that is too short.
     pub const CORRUPT: u32 = 0x1_000a;
     /// Item does not exist.
@@ -28,7 +30,7 @@ pub mod code {
     pub const PRIVILEGE_NOT_HELD: u32 = 0x64_0005;
 }
 
-/// Why a provider refused a change.
+/// Why a provider refused a change or could not read.
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum StoreError {
@@ -84,6 +86,9 @@ pub enum StartError {
     /// The settings are not valid.
     #[error("the settings are not valid")]
     Config(#[from] ConfigError),
+    /// A provider could not read what it keeps.
+    #[error("cannot read the stored records")]
+    Store(#[from] StoreError),
 }
 
 /// Prints an error with every error below it, for the log.

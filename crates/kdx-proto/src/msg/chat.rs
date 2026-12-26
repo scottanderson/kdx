@@ -223,8 +223,8 @@ pub struct ChatText {
 impl ChatText {
     /// Size of the fixed part before the text.
     pub const HEADER_LEN: usize = 0x0c;
-    /// Longest text the server accepts.
-    pub const MAX_TEXT_LEN: usize = 0x1000;
+    /// Longest text the server forwards whole: it cuts the payload to 0x1000 bytes.
+    pub const MAX_TEXT_LEN: usize = 0x1000 - Self::HEADER_LEN;
 
     /// Decodes the payload.
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
@@ -441,18 +441,22 @@ pub struct ChatInvitation {
     pub key: u32,
     /// The inviter.
     pub user_id: u32,
-    /// Meaning unknown; 1 then 2 in the lab.
-    pub ignored_0c: u32,
-    /// Meaning unknown; 1 in the lab.
-    pub ignored_10: u16,
-    /// Bytes 0x12 to 0x17; meaning unknown.
+    /// Bytes 0x0c and 0x0d; 0 as sent.
+    pub ignored_0c: [u8; 2],
+    /// The number of users that the 211 Chat Invite named.
+    pub invitee_count: u16,
+    /// The number of members of the chat.
+    pub member_count: u16,
+    /// Bytes 0x12 to 0x17; 0 as sent.
     pub ignored_12: [u8; 6],
-    /// Bytes 0x1a and 0x1b; meaning unknown.
-    pub ignored_1a: [u8; 2],
-    /// Probably the invite message; empty in the lab.
+    /// Byte 0x1b; 0 as sent.
+    pub ignored_1b: u8,
+    /// The message of the 211 Chat Invite.
     pub message: Vec<u8>,
     /// Chat name.
     pub name: Vec<u8>,
+    /// Chat topic.
+    pub topic: Vec<u8>,
 }
 
 impl ChatInvitation {
@@ -466,23 +470,27 @@ impl ChatInvitation {
         let chat_id = r.u32()?;
         let key = r.u32()?;
         let user_id = r.u32()?;
-        let ignored_0c = r.at(0x0c).u32()?;
-        let ignored_10 = r.at(0x10).u16()?;
+        let ignored_0c = r.at(0x0c).array()?;
+        let invitee_count = r.at(0x0e).u16()?;
+        let member_count = r.at(0x10).u16()?;
         let ignored_12 = r.at(0x12).array()?;
         let message_len = r.at(0x18).u8()?;
         let name_len = r.u8()?;
-        let ignored_1a = r.at(0x1a).array()?;
+        let topic_len = r.at(0x1a).u8()?;
+        let ignored_1b = r.at(0x1b).u8()?;
         r.at(Self::HEADER_LEN);
         Ok(Self {
             chat_id,
             key,
             user_id,
             ignored_0c,
-            ignored_10,
+            invitee_count,
+            member_count,
             ignored_12,
-            ignored_1a,
+            ignored_1b,
             message: r.vec(usize::from(message_len))?,
             name: r.vec(usize::from(name_len))?,
+            topic: r.vec(usize::from(topic_len))?,
         })
     }
 
@@ -492,17 +500,20 @@ impl ChatInvitation {
             .u32(self.chat_id)
             .u32(self.key)
             .u32(self.user_id)
-            .u32(self.ignored_0c)
-            .at(0x10)
-            .u16(self.ignored_10)
+            .bytes(&self.ignored_0c)
+            .at(0x0e)
+            .u16(self.invitee_count)
+            .u16(self.member_count)
             .bytes(&self.ignored_12)
             .at(0x18)
             .u8(len_u8(&self.message, "invite message")?)
             .u8(len_u8(&self.name, "chat name")?)
-            .bytes(&self.ignored_1a)
+            .u8(len_u8(&self.topic, "chat topic")?)
+            .u8(self.ignored_1b)
             .at(Self::HEADER_LEN)
             .bytes(&self.message)
             .bytes(&self.name)
+            .bytes(&self.topic)
             .finish())
     }
 }

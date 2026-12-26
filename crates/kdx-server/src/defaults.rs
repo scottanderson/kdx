@@ -1,6 +1,7 @@
 //! The records that a new KDX Server 1.620 starts with.
 
 use kdx_proto::msg::admin::{Account, AccountClass};
+use kdx_proto::msg::chat::ChatRecord;
 use kdx_proto::msg::{Color, Privilege, Privileges};
 use kdx_proto::AccountKey;
 
@@ -74,6 +75,37 @@ pub fn guest(time: u64) -> Account {
         name: b"Guest".to_vec(),
         ..Account::default()
     }
+}
+
+/// Public Chat (1), Voice Chat (2), and Admin Lounge (3), which only the Administrator class may use.
+pub fn chats() -> Vec<ChatRecord> {
+    let chat = |chat_id: u32, name: &str, description: &str, classes: u32, flags: u16| ChatRecord {
+        chat_id,
+        join_classes: classes,
+        send_classes: classes,
+        topic_classes: classes,
+        flags,
+        name: name.as_bytes().to_vec(),
+        description: description.as_bytes().to_vec(),
+        ..ChatRecord::default()
+    };
+    vec![
+        chat(1, "Public Chat", "For all users", u32::MAX, 0),
+        chat(
+            2,
+            "Voice Chat",
+            "Voice Chat with anyone who joins this chat",
+            u32::MAX,
+            2,
+        ),
+        chat(
+            3,
+            "Admin Lounge",
+            "For the administrators only!",
+            0x8000_0000,
+            0,
+        ),
+    ]
 }
 
 fn privileges(bits: &[u8]) -> Privileges {

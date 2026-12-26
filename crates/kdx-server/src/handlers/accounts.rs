@@ -9,7 +9,7 @@ use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::{AccountKey, MessageType};
 use tokio::sync::MutexGuard;
 
-use super::{check_privilege, Ctx, Handled, Reply};
+use super::{check_privilege, invalid, Ctx, Handled, Reply};
 use crate::account::{account_color, account_with_class, effective_privileges, merged_privileges};
 use crate::error::{code, Causes, Refusal};
 use crate::state::User;
@@ -40,11 +40,6 @@ fn without_editor(payload: &[u8], len_at: usize) -> Vec<u8> {
         *len = 0;
     }
     payload
-}
-
-/// Refuses a malformed request with 0x10002, as the account handlers do.
-fn invalid<E>(_: E) -> Refusal {
-    Refusal(code::INVALID_VALUE)
 }
 
 /// Refuses privileges that the requester lacks and would give away.
