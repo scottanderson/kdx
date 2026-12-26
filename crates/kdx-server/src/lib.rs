@@ -28,6 +28,7 @@ pub mod news;
 pub mod policy;
 mod providers;
 mod queue;
+mod random;
 mod server;
 mod session;
 pub mod settings;

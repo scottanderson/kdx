@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, SessionCodec};
@@ -26,12 +26,9 @@ const LOGIN_FAILED: Status = Status::Other(1);
 /// Runs one connection to the end.
 pub(crate) async fn serve(tracker: &Tracker, stream: TcpStream, peer: SocketAddr) -> Result<()> {
     stream.set_nodelay(true)?;
-    let acceptor = Acceptor {
-        sub_protocol: SUB_PROTOCOL_KDX,
-        sub_version: TRACKER_SUB_VERSION,
-        table: &tracker.table,
-        reject: Some(LOGIN_FAILED),
-    };
+    let acceptor = Acceptor::new(&tracker.table)
+        .with_sub_version(TRACKER_SUB_VERSION)
+        .with_reject(LOGIN_FAILED);
     let mut admin = false;
     let key_for = |client: &Hello| {
         if let Some(status) = refuse(client) {
@@ -48,7 +45,7 @@ pub(crate) async fn serve(tracker: &Tracker, stream: TcpStream, peer: SocketAddr
         .await
         .map_err(|_| anyhow!("idle during the handshake"))??;
     let who = if admin { "admin" } else { "guest" };
-    eprintln!("{peer}: logged in as {who}");
+    tracing::info!("{peer}: logged in as {who}");
 
     let key = accepted.key;
     let mut framed = accepted
@@ -56,7 +53,7 @@ pub(crate) async fn serve(tracker: &Tracker, stream: TcpStream, peer: SocketAddr
         .map_codec(|_| SessionCodec::new(&key, MAX_PAYLOAD_LEN));
     let greeting = tracker.state().settings.greeting_text().map(<[u8]>::to_vec);
     if let Some(greeting) = greeting {
-        let header = Txids::new(random_u32()).next(MessageType::SERVER_GREETING);
+        let header = Txids::new(random_u32()?).next(MessageType::SERVER_GREETING);
         framed.send(Frame::Message(header, greeting.into())).await?;
     }
 
@@ -96,12 +93,8 @@ fn refuse(client: &Hello) -> Option<Status> {
     }
 }
 
-fn random<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).expect("system random source");
-    bytes
-}
-
-fn random_u32() -> u32 {
-    u32::from_be_bytes(random())
+fn random_u32() -> Result<u32> {
+    let mut bytes = [0; 4];
+    getrandom::fill(&mut bytes).context("no random bytes")?;
+    Ok(u32::from_be_bytes(bytes))
 }

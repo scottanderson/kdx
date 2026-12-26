@@ -2,8 +2,8 @@
 
 use bytes::{Bytes, BytesMut};
 use kdx_proto::session::{
-    padded_len, padding_fill, Header, MessageType, Scramble, SessionCipher, BLOCK_LEN,
-    CLIENT_MAX_PAYLOAD_LEN, SERVER_MAX_PAYLOAD_LEN,
+    padding_fill, Header, MessageType, Scramble, SessionCipher, BLOCK_LEN, CLIENT_MAX_PAYLOAD_LEN,
+    SERVER_MAX_PAYLOAD_LEN,
 };
 use kdx_proto::AccountKey;
 use tokio_util::codec::{Decoder, Encoder};
@@ -93,11 +93,9 @@ impl SessionCodec {
     }
 
     /// Whether a header of this type opens a data stream.
+    #[deprecated(note = "use `MessageType::opens_data_stream`")]
     pub const fn is_data(kind: MessageType) -> bool {
-        matches!(
-            kind,
-            MessageType::DOWNLOAD_FILE_DATA | MessageType::UPLOAD_FILE_DATA
-        )
+        kind.opens_data_stream()
     }
 
     /// Whether the codec is between frames in both directions.
@@ -114,13 +112,13 @@ impl Decoder for SessionCodec {
         loop {
             match self.read {
                 Read::Header => {
-                    let Some(block) = src.get(..Header::LEN) else {
+                    let Some(block) = src.first_chunk() else {
                         src.reserve(Header::LEN - src.len());
                         return Ok(None);
                     };
-                    let header = self.cipher.open_data_header(block.try_into().unwrap())?;
+                    let header = self.cipher.open_data_header(block)?;
                     let _ = src.split_to(Header::LEN);
-                    if Self::is_data(header.kind) {
+                    if header.kind.opens_data_stream() {
                         if header.len > 0 {
                             self.read = Read::Data {
                                 left: header.len,
@@ -141,7 +139,7 @@ impl Decoder for SessionCodec {
                         return Ok(None);
                     }
                     let mut payload = src.split_to(padded);
-                    self.cipher.decrypt_blocks(&mut payload);
+                    self.cipher.decrypt_blocks(&mut payload)?;
                     payload.truncate(header.len as usize);
                     self.read = Read::Header;
                     return Ok(Some(Frame::Message(header, payload.freeze())));
@@ -154,7 +152,7 @@ impl Decoder for SessionCodec {
                         return Ok(None);
                     }
                     let mut chunk = src.split_to(n);
-                    self.cipher.decrypt_blocks(&mut chunk);
+                    self.cipher.decrypt_blocks(&mut chunk)?;
                     let keep = left.min(n as u64);
                     chunk.truncate(keep as usize);
                     self.read = if padded == n as u64 {
@@ -187,19 +185,13 @@ impl Encoder<Frame> for SessionCodec {
         match frame {
             Frame::Message(header, payload) => {
                 self.check_no_stream()?;
-                if payload.len() as u64 > Header::MAX_LEN {
-                    return Err(Error::TooLong(payload.len() as u64));
-                }
+                dst.extend_from_slice(&self.cipher.seal(header, &payload)?);
                 self.note_txid(header);
-                dst.extend_from_slice(&self.cipher.seal(header, &payload));
             }
             Frame::DataHeader(header) => {
                 self.check_no_stream()?;
-                if header.len > Header::MAX_LEN {
-                    return Err(Error::TooLong(header.len));
-                }
+                dst.extend_from_slice(&self.cipher.seal_header(header)?);
                 self.note_txid(header);
-                dst.extend_from_slice(&self.cipher.seal_header(header));
                 if header.len > 0 {
                     self.write = Some(Write {
                         fill: padding_fill(self.last_request_txid),
@@ -217,7 +209,7 @@ impl Encoder<Frame> for SessionCodec {
                 write.left -= len;
                 write.tail.extend_from_slice(&data);
                 if write.left == 0 {
-                    let end = padded_len(write.tail.len());
+                    let end = write.tail.len().next_multiple_of(BLOCK_LEN);
                     let fill = write.fill;
                     write
                         .tail
@@ -226,7 +218,7 @@ impl Encoder<Frame> for SessionCodec {
                 let mut blocks = write
                     .tail
                     .split_to(write.tail.len() / BLOCK_LEN * BLOCK_LEN);
-                self.cipher.encrypt_blocks(&mut blocks);
+                self.cipher.encrypt_blocks(&mut blocks)?;
                 dst.extend_from_slice(&blocks);
                 if write.left == 0 {
                     self.write = None;

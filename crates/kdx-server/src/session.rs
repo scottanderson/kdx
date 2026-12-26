@@ -8,9 +8,7 @@ use std::time::SystemTime;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, SessionCodec};
-use kdx_proto::handshake::{
-    Hello, Status, CLIENT_SUB_VERSION, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX,
-};
+use kdx_proto::handshake::{Hello, Status, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX};
 use kdx_proto::msg::admin::{Account, AccountClass, RcvBroadcast};
 use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::{Privilege, UserRecord};
@@ -27,6 +25,7 @@ use crate::event::ServerEvent;
 use crate::handlers::{self, Ctx, Reply};
 use crate::limits::{self, FloodStep, RequestFlood};
 use crate::queue::{self, Outgoing};
+use crate::random::random;
 use crate::state::{SharedState, User};
 use crate::{transfer, Acceptor};
 
@@ -146,12 +145,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let (state, peer) = (ctx.state, ctx.peer);
-    let acceptor = Acceptor {
-        sub_protocol: SUB_PROTOCOL_KDX,
-        sub_version: SERVER_SUB_VERSION,
-        table: &state.table,
-        reject: Some(LOGIN_FAILED),
-    };
+    let acceptor = Acceptor::new(&state.table).with_reject(LOGIN_FAILED);
     let pending = match acceptor.begin(stream).await {
         Ok(pending) => pending,
         Err(err) => {
@@ -264,6 +258,14 @@ async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
             return false;
         }
     };
+    let mut session_key = AccountKey(account.key);
+    match random::<{ AccountKey::LEN / 2 }>() {
+        Ok(half) => session_key.0[AccountKey::LEN / 2..].copy_from_slice(&half),
+        Err(err) => {
+            tracing::warn!("{}: can't make a session key: {err}", ctx.peer);
+            return false;
+        }
+    }
     let mut stamped = account.clone();
     stamped.last_login = crate::time::now();
     if let Err(err) = ctx
@@ -283,8 +285,6 @@ async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
         return false;
     };
     let privileges = effective_privileges(class.as_ref(), &account);
-    let mut session_key = AccountKey(account.key);
-    getrandom::fill(&mut session_key.0[AccountKey::LEN / 2..]).expect("system random source");
     let record = UserRecord {
         account_color: account_color(class.as_ref(), &account),
         ..before.record
@@ -343,7 +343,7 @@ where
     let mut shutdown = pin!(async move {
         let _ = shutdown.wait_for(|&down| down).await;
     });
-    let mut txids = random_txids();
+    let mut txids = random_txids()?;
     loop {
         tokio::select! {
             frame = framed.next() => {
@@ -435,10 +435,8 @@ async fn ban_flooder(ctx: &Ctx<'_>) {
 const FLOOD_BAN_MS: u64 = 7_200_000;
 
 /// The txids of a session's notifications, from a random start.
-pub(crate) fn random_txids() -> Txids {
-    let mut start = [0; 4];
-    getrandom::fill(&mut start).expect("system random source");
-    Txids::new(u32::from_be_bytes(start))
+pub(crate) fn random_txids() -> std::io::Result<Txids> {
+    Ok(Txids::new(u32::from_be_bytes(random()?)))
 }
 
 async fn send<S>(framed: &mut Session<S>, header: Header, payload: Bytes) -> Result<()>

@@ -281,7 +281,7 @@ fn transfer_padding() {
             at += Header::LEN;
             let mut data = stream[at..at + header.padded_len() as usize].to_vec();
             at += header.padded_len() as usize;
-            cipher.decrypt_blocks(&mut data);
+            cipher.decrypt_blocks(&mut data).unwrap();
             messages.push((header, data));
         }
         let mut seen = false;

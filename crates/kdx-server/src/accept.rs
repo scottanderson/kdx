@@ -2,32 +2,32 @@
 
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Handshake, HandshakeCodec};
-use kdx_proto::handshake::{Hello, Proof, Status, VERSION};
+use kdx_proto::handshake::{Hello, Proof, Status, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX, VERSION};
 use kdx_proto::{AccountKey, ChallengeTable};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::codec::Framed;
 
+use crate::random::random;
+
 /// How a server answers a connecting client.
+///
+/// [`Acceptor::new`] answers as KDX Server 1.620 does; the `with_` methods
+/// change that for a tracker, a GConsole, or a test peer.
 ///
 /// ```no_run
 /// # async fn run(stream: tokio::io::DuplexStream, key: kdx_proto::AccountKey) {
 /// use kdx_codec::SessionCodec;
-/// use kdx_proto::handshake::{SERVER_SUB_VERSION, SUB_PROTOCOL_KDX};
 /// use kdx_proto::ChallengeTable;
 /// use kdx_server::Acceptor;
 ///
 /// let table = ChallengeTable::default();
-/// let acceptor = Acceptor {
-///     sub_protocol: SUB_PROTOCOL_KDX,
-///     sub_version: SERVER_SUB_VERSION,
-///     table: &table,
-///     reject: None,
-/// };
+/// let acceptor = Acceptor::new(&table);
 /// let accepted = acceptor.accept(stream, |_client| Ok(Some(key))).await.unwrap();
 /// let session = accepted.framed.map_codec(|_| SessionCodec::server(&accepted.key));
 /// # }
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Acceptor<'a> {
     /// The sub-protocol of the server's hello, such as `SUB_PROTOCOL_KDX`.
     pub sub_protocol: [u8; 4],
@@ -52,10 +52,14 @@ pub struct Accepted<S> {
 
 /// Why a handshake failed.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum AcceptError {
     /// The stream or the codec failed.
     #[error(transparent)]
     Codec(#[from] kdx_codec::Error),
+    /// The system gave no random bytes for the server's hello.
+    #[error("no random bytes for the hello")]
+    Random(#[source] std::io::Error),
     /// The client closed the connection.
     #[error("closed during the handshake")]
     Closed,
@@ -87,6 +91,44 @@ pub struct Pending<'a, S> {
 }
 
 impl<'a> Acceptor<'a> {
+    /// An acceptor with the hello of a KDX server, `%KDX` and [`SERVER_SUB_VERSION`],
+    /// that closes the connection on a failed login.
+    pub const fn new(table: &'a ChallengeTable) -> Self {
+        Self {
+            sub_protocol: SUB_PROTOCOL_KDX,
+            sub_version: SERVER_SUB_VERSION,
+            table,
+            reject: None,
+        }
+    }
+
+    /// Sends `sub_protocol` in the server's hello.
+    #[must_use]
+    pub const fn with_sub_protocol(self, sub_protocol: [u8; 4]) -> Self {
+        Self {
+            sub_protocol,
+            ..self
+        }
+    }
+
+    /// Sends `sub_version` in the server's hello.
+    #[must_use]
+    pub const fn with_sub_version(self, sub_version: u8) -> Self {
+        Self {
+            sub_version,
+            ..self
+        }
+    }
+
+    /// Answers a failed login with a proof that has `status`.
+    #[must_use]
+    pub const fn with_reject(self, status: Status) -> Self {
+        Self {
+            reject: Some(status),
+            ..self
+        }
+    }
+
     /// Runs the handshake.
     ///
     /// After the server's hello, `key_for` sees the client's hello. It
@@ -115,11 +157,12 @@ impl<'a> Acceptor<'a> {
             sub_protocol: self.sub_protocol,
             version: VERSION,
             sub_version: self.sub_version,
-            challenge: u16::from_be_bytes(random()) % self.table.offsets(),
-            nonce: random(),
+            challenge: u16::from_be_bytes(random().map_err(AcceptError::Random)?)
+                % self.table.offsets(),
+            nonce: random().map_err(AcceptError::Random)?,
             name: Vec::new(),
         };
-        let key = u32::from_be_bytes(random());
+        let key = u32::from_be_bytes(random().map_err(AcceptError::Random)?);
         framed
             .send(Handshake::Hello {
                 hello: ours.clone(),
@@ -210,10 +253,4 @@ where
         None | Some(Err(kdx_codec::Error::Truncated)) => Err(AcceptError::Closed),
         Some(Err(err)) => Err(err.into()),
     }
-}
-
-fn random<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).expect("system random source");
-    bytes
 }

@@ -100,7 +100,10 @@ fn session() {
 
     // Sealing the decrypted messages again must give the captured bytes, padding included.
     for (stream, list) in [(C2S, &c2s), (S2C, &s2c)] {
-        let resealed: Vec<u8> = list.iter().flat_map(|(h, p)| cipher.seal(*h, p)).collect();
+        let resealed: Vec<u8> = list
+            .iter()
+            .flat_map(|(h, p)| cipher.seal(*h, p).unwrap())
+            .collect();
         assert_eq!(resealed, stream[side(stream).hello_len + Proof::LEN..]);
     }
 }

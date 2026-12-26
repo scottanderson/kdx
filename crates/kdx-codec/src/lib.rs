@@ -33,6 +33,7 @@ use kdx_proto::session::SessionError;
 
 /// Errors from the codecs.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// The underlying I/O failed.
     #[error(transparent)]
@@ -40,13 +41,14 @@ pub enum Error {
     /// A handshake message is malformed.
     #[error(transparent)]
     Handshake(#[from] HandshakeError),
-    /// A session header is malformed or too long.
+    /// A session header is malformed, or its payload is too long.
     #[error(transparent)]
     Session(#[from] SessionError),
     /// The stream ended in the middle of a frame.
     #[error("stream ended mid-frame")]
     Truncated,
     /// A payload is longer than a header can describe.
+    #[deprecated(note = "the codecs return `Error::Session(SessionError::TooLong)` instead")]
     #[error("payload too long ({0} bytes)")]
     TooLong(u64),
     /// A [`Frame::Data`] was sent with no data stream open.

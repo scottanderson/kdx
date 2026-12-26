@@ -20,5 +20,8 @@ The first run needs `--admin-login` and `--admin-password` (or
 | `--admin-login`, `--admin-password` | The admin account; saved in the settings |
 | `--table` | The challenge table, or a KDX program file or archive that holds it; defaults to the cache |
 
+The log goes to standard error. `RUST_LOG` sets how much it logs, such as
+`RUST_LOG=warn`; the default is `info`.
+
 Browse a running tracker with `kdx tracker` ([kdx](../cli/kdx.md#trackers)). The
 registration and browse protocols are in [tracker.md](../protocol/tracker.md).

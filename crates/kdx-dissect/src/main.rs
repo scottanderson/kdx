@@ -334,7 +334,7 @@ impl Item {
             What::Hello => "hello".to_owned(),
             What::Proof => "proof".to_owned(),
             What::Key(_) => return None,
-            What::Message { kind, len, .. } if is_data(*kind) => {
+            What::Message { kind, len, .. } if kind.opens_data_stream() => {
                 format!("{kind} data header, {len} bytes")
             }
             What::Message { kind, reply, .. } => {
@@ -371,14 +371,6 @@ impl Item {
         .unwrap();
         out.push_str(&self.detail);
     }
-}
-
-/// Whether a header of this type opens a data stream, so its length is that of the data.
-const fn is_data(kind: MessageType) -> bool {
-    matches!(
-        kind,
-        MessageType::DOWNLOAD_FILE_DATA | MessageType::UPLOAD_FILE_DATA
-    )
 }
 
 /// Adds the items of one connection to `items`, and returns the keys its 105 Server

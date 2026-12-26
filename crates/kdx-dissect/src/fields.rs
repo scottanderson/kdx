@@ -404,6 +404,7 @@ macro_rules! variants {
                     $($t::$v { $($f,)* .. } => {
                         $(put!(out, stringify!($f), $f $(, $m)?);)*
                     })*
+                    other => out.line("fields", format_args!("{other:?}")),
                 }
             }
         }
@@ -720,7 +721,7 @@ const fn variant(record: &DrawRecord) -> &'static str {
         DrawRecord::Polygon { .. } => "polygon",
         DrawRecord::FloodFill { .. } => "flood fill",
         DrawRecord::Copy { .. } => "copy",
-        DrawRecord::Other { .. } => "other",
+        _ => "other",
     }
 }
 

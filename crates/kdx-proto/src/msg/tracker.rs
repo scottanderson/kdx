@@ -8,6 +8,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 
 use super::server_info::ServerGreeting;
 use super::{DecodeError, EncodeError};
+use crate::handshake::SUB_PROTOCOL_KDX;
 use crate::wire::{len_u8, Reader, Writer};
 use crate::AccountKey;
 
@@ -290,7 +291,8 @@ impl Default for TrackerSettings {
 
 impl TrackerSettings {
     /// The protocol at 0x00.
-    pub const PROTOCOL: [u8; 4] = *b"%KDX";
+    #[deprecated(note = "use `handshake::SUB_PROTOCOL_KDX`")]
+    pub const PROTOCOL: [u8; 4] = SUB_PROTOCOL_KDX;
     /// The sub-protocol at 0x04.
     pub const SUB_PROTOCOL: [u8; 4] = *b"TSTG";
     /// The version Tracker 1.110 writes.
@@ -318,7 +320,7 @@ impl TrackerSettings {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        if r.array()? != Self::PROTOCOL || r.array()? != Self::SUB_PROTOCOL {
+        if r.array()? != SUB_PROTOCOL_KDX || r.array()? != Self::SUB_PROTOCOL {
             return Err(DecodeError::Invalid("tracker settings protocol"));
         }
         let version = r.u16()?;
@@ -349,7 +351,7 @@ impl TrackerSettings {
     /// Encodes the blob, with the sections back to back in the order the programs use.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::new();
-        w.bytes(&Self::PROTOCOL)
+        w.bytes(&SUB_PROTOCOL_KDX)
             .bytes(&Self::SUB_PROTOCOL)
             .u16(self.version)
             .bytes(&self.ignored)
@@ -374,9 +376,7 @@ impl TrackerSettings {
 
     /// The bytes of section `index` if the tracker would read it: present is 1 and size not 0.
     ///
-    /// # Panics
-    ///
-    /// If `index` is not below [`Self::SECTIONS`].
+    /// An `index` past the last section gives `None`.
     pub fn section(&self, index: usize) -> Option<&[u8]> {
         let section = self.sections.get(index)?.as_deref()?;
         (self.present.get(index) == Some(&1) && !section.is_empty()).then_some(section)
@@ -384,9 +384,7 @@ impl TrackerSettings {
 
     /// Sets section `index` and marks it present.
     ///
-    /// # Panics
-    ///
-    /// If `index` is not below [`Self::SECTIONS`].
+    /// An `index` past the last section changes nothing.
     pub fn set_section(&mut self, index: usize, bytes: Vec<u8>) {
         if let (Some(section), Some(present)) =
             (self.sections.get_mut(index), self.present.get_mut(index))
@@ -684,6 +682,14 @@ impl AdminSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_section_past_the_last_is_ignored() {
+        let mut settings = TrackerSettings::default();
+        settings.set_section(TrackerSettings::SECTIONS, vec![1]);
+        assert_eq!(settings, TrackerSettings::default());
+        assert_eq!(settings.section(TrackerSettings::SECTIONS), None);
+    }
 
     #[test]
     fn settings_from_parts() {

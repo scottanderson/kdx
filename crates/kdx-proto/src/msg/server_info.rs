@@ -4,6 +4,7 @@
 use super::chat::ChatRecord;
 use super::{DecodeError, EncodeError};
 use crate::account::AccountKey;
+use crate::handshake::SUB_PROTOCOL_KDX;
 use crate::wire::{clamp_u32, len_u8, pad4, widen, Reader, Writer};
 
 /// What the server tells a client right after it logs in.
@@ -255,7 +256,8 @@ pub struct ServerSettings {
 
 impl ServerSettings {
     /// The protocol at 0x00.
-    pub const PROTOCOL: [u8; 4] = *b"%KDX";
+    #[deprecated(note = "use `handshake::SUB_PROTOCOL_KDX`")]
+    pub const PROTOCOL: [u8; 4] = SUB_PROTOCOL_KDX;
     /// The sub-protocol at 0x04.
     pub const SUB_PROTOCOL: [u8; 4] = *b"SSTG";
     /// Size of the header, which ends where the main section starts.
@@ -290,7 +292,7 @@ impl ServerSettings {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        if r.array()? != Self::PROTOCOL || r.array()? != Self::SUB_PROTOCOL {
+        if r.array()? != SUB_PROTOCOL_KDX || r.array()? != Self::SUB_PROTOCOL {
             return Err(DecodeError::Invalid("settings protocol"));
         }
         let version = r.u16()?;
@@ -404,7 +406,7 @@ impl ServerSettings {
         let (table, order) = self.place(&bodies);
         let tracker_count = u8::try_from(self.trackers.len()).unwrap_or(u8::MAX);
         let mut w = Writer::new();
-        w.bytes(&Self::PROTOCOL)
+        w.bytes(&SUB_PROTOCOL_KDX)
             .bytes(&Self::SUB_PROTOCOL)
             .u16(self.version)
             .bytes(&self.ignored)
@@ -553,31 +555,37 @@ impl ServerSettings {
     }
 
     /// The flags byte of the main section.
+    #[deprecated(note = "use `main.flags`")]
     pub const fn flags(&self) -> u8 {
         self.main.flags
     }
 
     /// Whether the greeting is enabled.
+    #[deprecated(note = "use `main.greeting_enabled()`")]
     pub const fn greeting_enabled(&self) -> bool {
         self.main.greeting_enabled()
     }
 
     /// The total outgoing speed limit in bytes per second; 0 when off.
+    #[deprecated(note = "use `main.total_outgoing_speed_limit`")]
     pub const fn speed_limit(&self) -> u32 {
         self.main.total_outgoing_speed_limit
     }
 
     /// The server name.
+    #[deprecated(note = "use `main.name`")]
     pub fn name(&self) -> &[u8] {
         &self.main.name
     }
 
     /// The greeting section; `None` when no greeting is set.
+    #[deprecated(note = "use `greeting`")]
     pub fn greeting(&self) -> Option<ServerGreeting> {
         self.greeting.clone()
     }
 
     /// The icon section; empty when the blob has no icon.
+    #[deprecated(note = "use `icon`")]
     pub fn icon(&self) -> &[u8] {
         self.icon.as_deref().unwrap_or(&[])
     }

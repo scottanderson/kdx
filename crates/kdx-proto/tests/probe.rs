@@ -463,9 +463,9 @@ fn default_server_settings() {
     let session = connection!("32980");
     let wire = one(&session, MessageType::SERVER_SETTINGS_INFO);
     let settings = ServerSettings::decode(wire).unwrap();
-    assert_eq!(settings.name(), b"New Server");
-    assert_eq!(settings.greeting(), None);
-    assert!(settings.icon().is_empty());
-    assert_eq!(settings.speed_limit(), 0);
+    assert_eq!(settings.main.name, b"New Server");
+    assert_eq!(settings.greeting, None);
+    assert_eq!(settings.icon, None);
+    assert_eq!(settings.main.total_outgoing_speed_limit, 0);
     assert_eq!(settings.encode().unwrap(), wire);
 }

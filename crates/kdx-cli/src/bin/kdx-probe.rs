@@ -172,12 +172,10 @@ async fn handshake(
     table: &ChallengeTable,
 ) -> Result<Framed<TcpStream, SessionCodec>> {
     stream.set_nodelay(true)?;
-    let acceptor = Acceptor {
-        sub_protocol: SUB_PROTOCOL_GCONSOLE,
-        sub_version: GCONSOLE_SUB_VERSION,
-        table,
-        reject: Some(Status::Other(1)),
-    };
+    let acceptor = Acceptor::new(table)
+        .with_sub_protocol(SUB_PROTOCOL_GCONSOLE)
+        .with_sub_version(GCONSOLE_SUB_VERSION)
+        .with_reject(Status::Other(1));
     let accepted = acceptor
         .accept(stream, |client| {
             println!(

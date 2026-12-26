@@ -13,6 +13,7 @@ use kdx_proto::MessageType;
 
 use super::{invalid, Ctx, Handled, Reply};
 use crate::error::{code, Refusal};
+use crate::random::random;
 use crate::state::{Room, User};
 use crate::time;
 
@@ -40,18 +41,22 @@ fn requester(ctx: &Ctx<'_>) -> Result<User, Refusal> {
 }
 
 /// A random chat ID of at least 2 that no chat has, or the next free one after it.
-fn new_chat_id(rooms: &[Room]) -> u32 {
-    let mut id = random_u32().max(2);
+fn new_chat_id(rooms: &[Room]) -> Result<u32, Refusal> {
+    let mut id = random_u32()?.max(2);
     while rooms.iter().any(|r| r.record.chat_id == id) {
         id = id.wrapping_add(1).max(2);
     }
-    id
+    Ok(id)
 }
 
-fn random_u32() -> u32 {
-    let mut bytes = [0; 4];
-    getrandom::fill(&mut bytes).expect("system random source");
-    u32::from_be_bytes(bytes)
+fn random_u32() -> Result<u32, Refusal> {
+    match random() {
+        Ok(bytes) => Ok(u32::from_be_bytes(bytes)),
+        Err(err) => {
+            tracing::warn!("no random bytes: {err}");
+            Err(Refusal(code::UNKNOWN))
+        }
+    }
 }
 
 /// `text` cut to `max` bytes.
@@ -86,8 +91,8 @@ pub(super) fn create_private(ctx: &Ctx<'_>) -> Handled {
     if joined > MAX_PRIVATE_CHATS {
         return Err(Refusal(code::LIMIT));
     }
-    let chat_id = new_chat_id(&inner.rooms);
-    let key = random_u32();
+    let chat_id = new_chat_id(&inner.rooms)?;
+    let key = random_u32()?;
     inner.private_chat_number = match inner.private_chat_number {
         999.. => 1,
         n => n + 1,
@@ -400,7 +405,7 @@ pub(super) async fn create(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let name = record.name.clone();
     {
         let mut inner = ctx.state.lock();
-        record.chat_id = new_chat_id(&inner.rooms);
+        record.chat_id = new_chat_id(&inner.rooms)?;
         inner.rooms.push(Room {
             record,
             ..Room::default()

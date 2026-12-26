@@ -1421,6 +1421,7 @@ impl FolderAccessItem {
 /// A rule holds the permissions in its top u16, with bit 0 in the top bit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
+#[non_exhaustive]
 pub enum FolderRight {
     /// Can See Folder, which every other permission needs.
     SeeFolder = 0,

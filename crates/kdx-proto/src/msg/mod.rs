@@ -3,6 +3,26 @@
 //! Each payload type decodes from and encodes to the bytes that follow a
 //! session [`Header`](crate::session::Header). Layouts are documented in
 //! `docs/protocol/messages/README.md`.
+//!
+//! Set the fields you need and fill the rest from the default:
+//!
+//! ```
+//! use kdx_proto::msg::chat::ChatText;
+//!
+//! let line = ChatText {
+//!     chat_id: 1,
+//!     text: b"hello".to_vec(),
+//!     ..Default::default()
+//! };
+//! assert_eq!(ChatText::decode(&line.encode()?)?, line);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! The defaults are what the programs write in the bytes that nobody reads,
+//! and code written this way still builds when a type gets a new field. A new
+//! field is not a breaking change here, so code that lists every field, or
+//! matches on them without `..`, can stop building. The few types with no
+//! default, such as those that hold a key, need every field.
 
 pub mod admin;
 pub mod chat;
@@ -33,6 +53,7 @@ pub use user_info::{UserInfo, UserTransfer};
 
 /// Errors from decoding a payload.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum DecodeError {
     /// The payload ends before a field or string it declares.
     #[error("payload too short: need {need} bytes, have {have}")]
@@ -45,14 +66,21 @@ pub enum DecodeError {
     /// A field holds a value the layout doesn't allow.
     #[error("invalid {0}")]
     Invalid(&'static str),
+    /// [`Decoded::decode`] could not encode the decoded value again.
+    #[error("the decoded value does not encode again")]
+    Unencodable(#[source] EncodeError),
 }
 
 /// Errors from encoding a payload.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum EncodeError {
     /// A string or list is longer than its length field can hold.
     #[error("{0} too long")]
     TooLong(&'static str),
+    /// A field holds a value the layout doesn't allow.
+    #[error("invalid {0}")]
+    Invalid(&'static str),
 }
 
 /// A decoded value with the bytes that followed it on the wire.
@@ -71,14 +99,15 @@ impl<T> Decoded<T> {
     /// Decodes `wire`, then keeps what `encode` does not reproduce as `rest`.
     ///
     /// Fails if `wire` does not start with the value's encoding, which means
-    /// the codec is not lossless for it.
+    /// the codec is not lossless for it, or with [`DecodeError::Unencodable`]
+    /// if the value has no encoding.
     pub fn decode(
         wire: &[u8],
         decode: impl FnOnce(&[u8]) -> Result<T, DecodeError>,
         encode: impl FnOnce(&T) -> Result<Vec<u8>, EncodeError>,
     ) -> Result<Self, DecodeError> {
         let value = decode(wire)?;
-        let own = encode(&value).map_err(|_| DecodeError::Invalid("value"))?;
+        let own = encode(&value).map_err(DecodeError::Unencodable)?;
         let rest = wire
             .strip_prefix(own.as_slice())
             .ok_or(DecodeError::Invalid(
@@ -98,5 +127,17 @@ impl<T> Decoded<T> {
         let mut out = encode(&self.value)?;
         out.extend_from_slice(&self.rest);
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decoded_keeps_the_encode_error() {
+        let err = EncodeError::TooLong("nick");
+        let decoded = Decoded::decode(&[1], |_| Ok(()), |()| Err(err.clone()));
+        assert_eq!(decoded, Err(DecodeError::Unencodable(err)));
     }
 }

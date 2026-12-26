@@ -80,7 +80,7 @@ impl FilePath {
         w.u16(count);
         for name in &self.0 {
             if name.is_empty() {
-                return Err(EncodeError::TooLong("empty path name"));
+                return Err(EncodeError::Invalid("empty path name"));
             }
             w.u16(0).u8(len_u8(name, "path name")?).bytes(name);
         }
@@ -107,6 +107,9 @@ mod tests {
         assert!(FilePath::decode(&[0, 0]).is_err());
         assert!(FilePath::decode(&[0, 1, 0, 0, 0]).is_err());
         assert!(FilePath::decode(&[0, 1, 0, 0, 5, b'a']).is_err());
+        let empty_name = FilePath::new(["a", ""]);
+        let invalid = Err(EncodeError::Invalid("empty path name"));
+        assert_eq!(empty_name.encode(), invalid);
         let two = FilePath::new(["a", "bc"]);
         assert_eq!(FilePath::decode(&two.encode().unwrap()).unwrap(), two);
     }

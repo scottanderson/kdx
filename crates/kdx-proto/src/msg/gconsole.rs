@@ -128,6 +128,7 @@ impl OpenWindow {
 /// Every record but [`Create`](Self::Create) names the object it draws in.
 /// Fields named by offset are passed on by the client with no known effect.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DrawRecord {
     /// Kind 2: creates an object at `rect` in the window.
     Create {

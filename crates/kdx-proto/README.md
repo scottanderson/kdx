@@ -8,10 +8,11 @@ Its main modules are `msg`, a type for each message payload; `session`, the
 header, the cipher, the transaction IDs, and `MessageType`, a `u32` newtype with
 named constants; and `handshake`, the hello and proof.
 
-`Header::classify` sorts a received header into a `Request` or a `Reply`. Only
-a `Request` can make a reply header, so a reply always has the request's ID and
-the reply flag. `Txids` gives the IDs of the requests and notifications that
-one end sends, and never gives 0.
+`Header::classify` sorts a received header into a `Request` or a `Reply`.
+`Request::reply` makes the header of a reply, with the request's ID and the
+reply flag, and `Reply` has no such method. `Header` itself is public, so code
+can also build one by hand. `Txids` gives the IDs of the requests and
+notifications that one end sends, and never gives 0.
 
 Codecs decode a payload and encode it again byte for byte, keeping the bytes
 they do not understand. `Decoded` also keeps bytes that follow a message.
@@ -21,6 +22,21 @@ use kdx_proto::msg::chat::ChatId;
 
 let payload = ChatId(1).encode();
 assert_eq!(ChatId::decode(&payload).unwrap(), ChatId(1));
+```
+
+Build a message with `..Default::default()` for the fields you don't set. It
+fills in the bytes that nobody reads, and your code still builds when a message
+type gets a new field.
+
+```rust
+use kdx_proto::msg::chat::ChatText;
+
+let line = ChatText {
+    chat_id: 1,
+    text: b"hello".to_vec(),
+    ..Default::default()
+};
+assert_eq!(ChatText::decode(&line.encode().unwrap()).unwrap(), line);
 ```
 
 The handshake needs Haxial's challenge tables, which are not distributed with

@@ -77,29 +77,29 @@ fn server_settings() {
     let [saved, enable, unlimit] = [sets[0], sets[1], sets[2]].map(decode);
 
     // Before the first save: the default name, no greeting, no icon, no limit.
-    assert_eq!(fresh.name(), b"New Server");
-    assert_eq!(fresh.greeting(), None);
-    assert!(fresh.icon().is_empty());
-    assert_eq!(fresh.speed_limit(), 0);
+    assert_eq!(fresh.main.name, b"New Server");
+    assert_eq!(fresh.greeting, None);
+    assert_eq!(fresh.icon, None);
+    assert_eq!(fresh.main.total_outgoing_speed_limit, 0);
 
     // Frame 40 sets the name, greeting, icon and limit, with the greeting disabled.
-    assert_eq!(saved.name(), b"Lab Server");
-    assert_eq!(saved.greeting().unwrap().text, b"Welcome to the lab.");
-    assert!(!saved.greeting_enabled());
-    assert_eq!(saved.icon().len(), 524);
-    assert_eq!(saved.speed_limit(), 0x5000);
+    assert_eq!(saved.main.name, b"Lab Server");
+    assert_eq!(saved.greeting.unwrap().text, b"Welcome to the lab.");
+    assert!(!saved.main.greeting_enabled());
+    assert_eq!(saved.icon.as_ref().unwrap().len(), 524);
+    assert_eq!(saved.main.total_outgoing_speed_limit, 0x5000);
 
     // Frame 56 enables the greeting and leaves out the icon.
-    assert_eq!(enabled.flags(), 0);
-    assert_eq!(enable.flags(), MainSettings::GREETING_ENABLED);
-    assert!(enable.icon().is_empty());
+    assert_eq!(enabled.main.flags, 0);
+    assert_eq!(enable.main.flags, MainSettings::GREETING_ENABLED);
+    assert_eq!(enable.icon, None);
 
     // The server kept the icon (frame 221); frame 225 turns the limit off.
-    assert!(unlimited.greeting_enabled());
-    assert_eq!(unlimited.icon(), saved.icon());
-    assert_eq!(unlimited.speed_limit(), 0x5000);
-    assert_eq!(unlimit.speed_limit(), 0);
-    assert_eq!(unlimit.name(), b"Lab Server");
+    assert!(unlimited.main.greeting_enabled());
+    assert_eq!(unlimited.icon, saved.icon);
+    assert_eq!(unlimited.main.total_outgoing_speed_limit, 0x5000);
+    assert_eq!(unlimit.main.total_outgoing_speed_limit, 0);
+    assert_eq!(unlimit.main.name, b"Lab Server");
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn greeting_and_icon() {
     assert!(icon.0.starts_with(b"\x01\x20\x20\x04"));
     assert_eq!(icon.encode(), wire);
     let settings = ServerSettings::decode(all(&second, MessageType::SERVER_SETTINGS_INFO)[0]);
-    assert_eq!(settings.unwrap().icon(), icon.0);
+    assert_eq!(settings.unwrap().icon, Some(icon.0));
 }
 
 #[test]

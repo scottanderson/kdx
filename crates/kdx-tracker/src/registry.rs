@@ -68,6 +68,7 @@ impl Record {
 
 /// What a registration did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Registered {
     /// A new record.
     Added,
