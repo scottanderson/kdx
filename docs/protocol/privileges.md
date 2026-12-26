@@ -82,10 +82,22 @@ Override (bit 0) overrides the class lists of chats, and the limits on news
 and accounts. It is not in the client's list.
 
 All classes have bits 2 and 4 set (0x44&0x20 and 0x44&0x08). Bit 4 is Can Login,
-and bit 2 has no name in the client's table. <!-- [S] --> If the administrator
-answers no to guest access in the server's first-run setup, the server clears
-Can Login on the `guest` account and sets it in that account's mask. <!-- [S
-`FUN_08054394`] --> The client never adds the 0x17-byte info trailer that sets
+and bit 2 has no name in the client's table. <!-- [S] --> Bit 2 is unused in
+Server 1.620: no handler tests it, and when Override sets the other bits at
+login, it clears bit 2. <!-- [S `FUN_08054900`] --> The default classes set it.
+<!-- [S `FUN_08054394`] -->
+
+These bits below 83 have no label in the client's table: 1, 2, 5 to 9, 12, 14,
+19, 21, 29, 38, 39, 44 to 49, 55 to 59, 68, 69, and 75 to 79. No handler of
+Server 1.620 tests any of them. <!-- [S] scan of byte tests of user +0x44 to
++0x53 --> The client's account editor has no box for them, and sends their
+values back as it got them. <!-- [S client `FUN_0805b518`, `FUN_0805b6ac`] -->
+So they are unused in the Linux builds. Override (0) is the only bit that the
+server tests and the client does not label.
+
+If the administrator answers no to guest access in the server's first-run
+setup, the server clears Can Login on the `guest` account and sets it in that
+account's mask. <!-- [S `FUN_08054394`] --> The client never adds the 0x17-byte info trailer that sets
 user flag bit 1 (see [User record](encodings.md#user-record)), so the program
 that sends it is not Client 1.620 beta 5. <!-- [S client `FUN_0804d654`] -->
 

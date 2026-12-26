@@ -201,13 +201,13 @@ pub(super) async fn set_class(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     let index = sent.index;
     let class = AccountClass {
         privileges: sent.privileges,
-        time: time::now(),
+        modified: time::now(),
         flood_protection: sent.flood_protection,
         speed_limit: sent.speed_limit,
         index,
         color: sent.color,
         name: text::filter(&sent.name, MAX_NAME),
-        second: sent.second,
+        comments: sent.comments,
         editor: editor(&user),
         ..AccountClass::default()
     };
@@ -233,7 +233,7 @@ pub(super) async fn class_list(ctx: &Ctx<'_>) -> Handled {
         .into_iter()
         .map(|c| AccountClass {
             privileges: c.privileges,
-            time: c.time,
+            modified: c.modified,
             index: c.index,
             color: c.color,
             name: c.name,
@@ -257,7 +257,7 @@ fn stored(sent: Account, requester: &User) -> Account {
         color: sent.color,
         name: text::filter(&sent.name, MAX_NAME),
         login: sent.login,
-        third: sent.third,
+        comments: sent.comments,
         editor: editor(requester),
         ..Account::default()
     }
@@ -402,13 +402,18 @@ pub(super) async fn list(ctx: &Ctx<'_>) -> Handled {
         .await?
         .into_iter()
         .map(|a| {
-            let turns_on = a.privileges & a.privilege_mask != Privileges::NONE;
-            let turns_off = a.privilege_mask & !a.privileges != Privileges::NONE;
+            let mut overrides = 0;
+            if a.privileges & a.privilege_mask != Privileges::NONE {
+                overrides |= AccountListEntry::TURNS_ON;
+            }
+            if a.privilege_mask & !a.privileges != Privileges::NONE {
+                overrides |= AccountListEntry::TURNS_OFF;
+            }
             let class = classes.iter().find(|c| c.index == a.class_index);
             AccountListEntry {
-                created: a.modified,
+                modified: a.modified,
                 last_login: a.last_login,
-                overrides: u32::from(turns_on) | u32::from(turns_off) << 1,
+                overrides,
                 class_index: a.class_index,
                 color: listed_color(&a, class),
                 login: a.login,

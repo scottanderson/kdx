@@ -230,6 +230,8 @@ Message types the protocol reference does not cover yet are listed in
 | `0x080553c8` | [504 Set Account Class](../docs/protocol/messages/accounts.md#m504): stores privileges, flood limit, speed limit, color, and strings |
 | `0x0805572c` | [506 Account Class List](../docs/protocol/messages/accounts.md#m506) encoder: name only, zeros elsewhere |
 | `0x08066a90` | is the key the empty password's key |
+| `0x080566bc` | [513 Account List](../docs/protocol/messages/accounts.md#m513) encoder: modification time, overrides, and color for each account |
+| `0x0808e010` / `0x0808e590` | record store: insert / resize a record in place; neither writes the new bytes, so the padding keeps old bytes |
 | `0x0805c0f0` / `0x0805c344` / `0x0805c498` | [900 Open View Display](../docs/protocol/messages/view-display.md#m900), answered with [902 View Display Params](../docs/protocol/messages/view-display.md#m902) and [903 View Display Update](../docs/protocol/messages/view-display.md#m903)<br>/ [904 View Display Mouse](../docs/protocol/messages/view-display.md#m904)<br>/ [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) |
 | `0x0805bb54` / `0x0805ba44` / `0x0805c5bc` | view display: grab and diff the screen, send [903 View Display Update](../docs/protocol/messages/view-display.md#m903) / run encoder / two-color encoder |
 | `0x0804fc40` | per-request flood counter: warnings, then a 2-hour ban |
@@ -279,6 +281,9 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x08141c6c` | chat editor window resource: the Interview Mode check box (`intv`) |
 | `KDXClientBETA5-Lnx` | `0x0804bac0` | connect; default port by type (10700, 10600, 10800, 10900) |
 | `KDXClientBETA5-Lnx` | `0x0812c760` | account editor privilege table: {label, bit} pairs |
+| `KDXClientBETA5-Lnx` | `0x0805c398` / `0x0805b518` | [503 Account Class Info](../docs/protocol/messages/accounts.md#m503) handler / send [504 Set Account Class](../docs/protocol/messages/accounts.md#m504) |
+| `KDXClientBETA5-Lnx` | `0x0805c6ec` / `0x0805b6ac` | [510 Account Info](../docs/protocol/messages/accounts.md#m510) handler / send [507 Create Account](../docs/protocol/messages/accounts.md#m507) or [511 Set Account](../docs/protocol/messages/accounts.md#m511) |
+| `KDXClientBETA5-Lnx` | `0x0805bfa4` / `0x08059424` | [506 Account Class List](../docs/protocol/messages/accounts.md#m506) handler / draw a [513 Account List](../docs/protocol/messages/accounts.md#m513) row (`+`, `-`, or `±` from the overrides) |
 | `KDXClientBETA5-Lnx` | `0x0804c01c` | send [118 (unnamed)](../docs/protocol/messages/session.md#m118) (license report) on a timer |
 | `KDXClientBETA5-Lnx` | `0x0804e490` / `0x0804e554` | [108 Ping](../docs/protocol/messages/session.md#m108) timer tick (300 s) / start or stop the timer by the preference |
 | `KDXClientBETA5-Lnx` | `0x08080a88` / `0x0812efe0` | chat commands (`/away`, `/afk`, `/back`, `/xicon`) / the 20 FNV-1 hashes (seed 0) of the `/xicon` words |

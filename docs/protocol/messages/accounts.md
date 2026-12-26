@@ -47,20 +47,20 @@ Struct `AccountClassInfo` (dynamic):<a id="sAccountClassInfo"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 16 | [`Privileges`](../privileges.md#sPrivileges) | `privileges` | See [privileges.md](../privileges.md). |
-| 0x10 | 8 | `u64` | `time` |  |
-| 0x18 | 13 | `u8[13]` | `ignored_18` | 0 as sent. [504 Set Account Class](#m504) does not store them. <!-- [S `FUN_080553c8`] --> |
+| 0x10 | 8 | `u64` | `modified` | When the class was last saved. The client shows it as Modified. <!-- [S `FUN_080553c8`, client `FUN_0805c398`] --> |
+| 0x18 | 13 | `u8[13]` | `ignored_18` | 0 as sent. No reader looks at them. <!-- [S `FUN_080553c8`, client `FUN_0805c398`] --> |
 | 0x25 | 1 | `u8` | `flood_protection` | Commands per 2 minutes; see [Flood ban](../sequences.md#flood-ban) and the defaults below. |
 | 0x26 | 2 | `u16` | `speed_limit` | KiB per second for each download, unless the user has Ignore Speed Limits (26). 0 means no limit. <!-- [S `FUN_08054900`, `FUN_08052440`] --> |
-| 0x28 | 8 | `u8[8]` | `ignored_28` | 0 as sent. [504 Set Account Class](#m504) does not store them. <!-- [S `FUN_080553c8`] --> |
+| 0x28 | 8 | `u8[8]` | `ignored_28` | 0 as sent. No reader looks at them. <!-- [S `FUN_080553c8`, client `FUN_0805c398`] --> |
 | 0x30 | 1 | `u8` | `class_index` | 0, 2 |
 | 0x31 | 3 | [`Color`](../encodings.md#sColor) | `color` | The [color](../encodings.md#colors) of the class's users, unless an account has Color Overrides Class (3). <!-- [S `FUN_08054900`] --> |
 | 0x34 | 1 | `u8` | `name_len` |  |
-| 0x35 | 1 | `u8` | `second_string_len` |  |
+| 0x35 | 1 | `u8` | `comments_len` |  |
 | 0x36 | 1 | `u8` | `editor_login_len` |  |
-| 0x37 | 1 | `u8` | `ignored_37` |  |
+| 0x37 | 1 | `u8` | `ignored_37` | 0 as sent. No reader looks at it. <!-- [S `FUN_080553c8`, client `FUN_0805c398`] --> |
 | 0x38 | `name_len` | `str` | `name` |  |
-|  | `second_string_len` | `str` | `second_string` | <!-- [S] --> |
-|  | `editor_login_len` | `str` | `editor_login` | The server sets it on [504 Set Account Class](#m504). <!-- [S] --> |
+|  | `comments_len` | `str` | `comments` | The Comments box of the client's class window. Stored as given. <!-- [S `FUN_080553c8`, client `FUN_0805c398`] --> |
+|  | `editor_login_len` | `str` | `editor_login` | The server sets it on [504 Set Account Class](#m504). The client shows it as Last Modified By. <!-- [S `FUN_080553c8`, client `FUN_0805c398`] --> |
 |  | pad4 | `u8[]` | `padding` |  |
 
 The default flood protection is 0x50 (Relaxed) for Administrator, and 0x28
@@ -69,8 +69,15 @@ Account Class](#m504) sets to 0x14 (Very Strict) in
 `linux-accounts-folder-access` frame 43. The default color is `ff 00 00` for
 Administrator, and 0 for Guest. <!-- [O] -->
 
-The padding after the name is uninitialized memory, such as `@` and `.` in the
-lab. <!-- [O] --> `kdx-proto` keeps it on a round trip.
+The padding after the strings holds old bytes, such as `@` and `.` in the lab.
+<!-- [O] --> The server stores each record padded to a multiple of 4, but it
+writes only up to the end of the editor login. When it inserts or resizes a
+record in its store, the bytes after that keep what was there before.
+<!-- [S `FUN_080553c8`, `FUN_08054394`, `FUN_0808e010`, `FUN_0808e590`] --> These old
+bytes are the one non-zero byte in the last 3 of some replies, such as
+`linux-accounts-news` frame 18 and `probe` frame 196 at 0x3d, and `probe` frame
+193 at 0x45. <!-- [O] --> The client does not read the padding. `kdx-proto`
+keeps it on a round trip.
 
 ## <a id="m504"></a>504 Set Account Class
 Initiator: Client. Privilege: Modify Accounts (52). <!-- [S `FUN_080553c8`; O] -->
@@ -95,8 +102,8 @@ Struct `SetAccountClass` (dynamic):<a id="sSetAccountClass"></a>
 |---|---|---|---|---|
 | 0x00 |  | [`AccountClassInfo`](#sAccountClassInfo) | `class` |  |
 
-Client 1.620 for Linux sends it with no padding, with the time 0, and with the
-second string and the editor login empty. It is 69 bytes for Administrator
+Client 1.620 for Linux sends it with no padding, with the time and the ignored
+bytes 0, and with the editor login empty. <!-- [S client `FUN_0805b518`] --> It is 69 bytes for Administrator
 (`captures/linux-catalog-volumes.pcapng` frames 40 and 59), and 61 bytes for
 Guest (`captures/linux-accounts-news.pcapng` frames 20 and 30).
 
@@ -145,9 +152,12 @@ Initiator: Server. Reply to [505 Get Account Class List](#m505).
 
 The payload is a u32 count (12 classes in the lab), then one record for each
 class, padded to a multiple of 4 with zeros. A record is the [503 Account Class
-Info](#m503) record without the 8 bytes at 0x28, the second string, and the
-editor login. <!-- [O `captures/probe.pcapng` frame 46] port 50770; [S
-`FUN_0805572c`] -->
+Info](#m503) record without the 8 bytes at 0x28 and the editor login. The server
+fills in only the privileges, the time, the index, the color, and the name.
+<!-- [O `captures/probe.pcapng` frame 46] port 50770; [S `FUN_0805572c`] --> The
+client adds the comments length to the size of each record, so a record can hold
+comments after the name, but the server never sends them. <!-- [S client
+`FUN_0805bfa4`] -->
 
 Struct `AccountClassList` (dynamic):<a id="sAccountClassList"></a>
 
@@ -161,17 +171,23 @@ Struct `AccountClassListEntry` (dynamic):<a id="sAccountClassListEntry"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 16 | [`Privileges`](../privileges.md#sPrivileges) | `privileges` |  |
-| 0x10 | 8 | `u64` | `time` |  |
-| 0x18 | 13 | `u8[13]` | `ignored_18` | 0 as sent. |
-| 0x25 | 1 | `u8` | `flood_protection` | 0 in this list. <!-- [S] --> |
-| 0x26 | 2 | `u16` | `speed_limit` | 0 in this list. <!-- [S] --> |
-| 0x28 | 1 | `u8` | `class_index` | 0 to 11, in list order. |
+| 0x10 | 8 | `u64` | `modified` |  |
+| 0x18 | 13 | `u8[13]` | `ignored_18` | 0 as sent. <!-- [S `FUN_0805572c`] --> |
+| 0x25 | 1 | `u8` | `flood_protection` | 0 in this list. <!-- [S `FUN_0805572c`] --> |
+| 0x26 | 2 | `u16` | `speed_limit` | 0 in this list. <!-- [S `FUN_0805572c`] --> |
+| 0x28 | 1 | `u8` | `class_index` | 0 to 11, in list order. The client uses the position in the list instead. <!-- [S client `FUN_0805bfa4`] --> |
 | 0x29 | 3 | [`Color`](../encodings.md#sColor) | `color` | `ff 00 00` for Administrator, `00 00 ff` for User, and 0 for the others. |
 | 0x2c | 1 | `u8` | `name_len` |  |
-| 0x2d | 2 | `u8[2]` | `ignored_2d` | 0 as sent. The server sends no second string or editor login. <!-- [S] --> |
-| 0x2f | 1 | `u8` | `ignored_2f` | 0 as sent. <!-- [S] --> |
+| 0x2d | 1 | `u8` | `comments_len` | 0 as sent. <!-- [S `FUN_0805572c`] --> |
+| 0x2e | 1 | `u8` | `ignored_2e` | 0 as sent. No reader looks at it. <!-- [S `FUN_0805572c`, client `FUN_0805bfa4`] --> |
+| 0x2f | 1 | `u8` | `ignored_37` | Byte 0x2f here. 0 as sent. No reader looks at it. <!-- [S `FUN_0805572c`, client `FUN_0805bfa4`] --> |
 | 0x30 | `name_len` | `str` | `name` |  |
+|  | `comments_len` | `str` | `comments` | Empty as sent. The client skips it. <!-- [S client `FUN_0805bfa4`] --> |
 |  | pad4 | `u8[]` | `padding` |  |
+
+`kdx_proto::msg::admin::AccountClass` decodes these entries too, so
+`ignored_37` has the name of the same byte in
+[503 Account Class Info](#m503).
 
 These are the privilege bytes in the lab: <!-- [O] -->
 
@@ -207,19 +223,23 @@ Struct `Account` (dynamic):<a id="sAccount"></a>
 | 0x40 | 8 | `u64` | `created` | The server sets it. |
 | 0x48 | 8 | `u64` | `modified` | The server sets it. |
 | 0x50 | 8 | `u64` | `last_login` | 0 if never. |
-| 0x58 | 30 | `u8[30]` | `ignored_58` | 0 as sent. |
+| 0x58 | 30 | `u8[30]` | `ignored_58` | 0 as sent. No reader looks at them. <!-- [S `FUN_08055928`, `FUN_08055ff4`, client `FUN_0805c6ec`, `FUN_0805b6ac`] --> |
 | 0x76 | 1 | `u8` | `class_index` | Must be a class that exists, or the server gives 0x10002. |
 | 0x77 | 3 | [`Color`](../encodings.md#sColor) | `color` | Used instead of the class's color if the account has Color Overrides Class (3). <!-- [S `FUN_08054900`] --> |
 | 0x7a | 1 | `u8` | `login_len` |  |
 | 0x7b | 1 | `u8` | `name_len` |  |
-| 0x7c | 1 | `u8` | `third_len` |  |
+| 0x7c | 1 | `u8` | `comments_len` |  |
 | 0x7d | 1 | `u8` | `editor_len` |  |
-| 0x7e | 2 | `u8[2]` | `ignored_7e` |  |
+| 0x7e | 2 | `u8[2]` | `ignored_7e` | 0 as sent. No reader looks at them. <!-- [S `FUN_08055928`, `FUN_08055ff4`, client `FUN_0805c6ec`, `FUN_0805b6ac`] --> |
 | 0x80 | `login_len` | `str` | `login` |  |
 |  | `name_len` | `str` | `name` | The server filters the name. <!-- [S `FUN_08081ffc`] --> |
-|  | `third_len` | `str` | `third` | Stored as given. 0 in the lab. |
+|  | `comments_len` | `str` | `comments` | The Comments box of the client's account window, at most 255 bytes. Stored as given. <!-- [S `FUN_08055928`, client `FUN_0805c6ec`, `FUN_0805b6ac`] --> |
 |  | `editor_len` | `str` | `editor` | See below. |
 |  | pad4 | `u8[]` | `padding` |  |
+
+In a request, the server does not read the three times. Client 1.620 for Linux
+sends them as 0. <!-- [S `FUN_08055928`, `FUN_08055ff4`, client `FUN_0805b6ac`]
+-->
 
 The key field holds:
 
@@ -439,32 +459,54 @@ Struct `AccountListEntry` (dynamic):<a id="sAccountListEntry"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 8 | `u64` | `created` | The time of the account's last change, not its creation. <!-- [S `FUN_080566bc`] --> |
+| 0x00 | 8 | `u64` | `modified` | The modification time, not the creation time. <!-- [S `FUN_080566bc`; O] --> |
 | 0x08 | 8 | `u64` | `last_login` | 0 if never. |
-| 0x10 | 8 | `u8[8]` | `ignored_10` | 0 as sent. <!-- [S `FUN_080566bc`] --> |
+| 0x10 | 8 | `u8[8]` | `ignored_10` | 0 as sent. No reader looks at them. <!-- [S `FUN_080566bc`, client `FUN_08059424`] --> |
 | 0x18 | 4 | `u32` | `overrides` | Bit 0: the account turns on a privilege. Bit 1: it turns one off. 1 for admin, and 0 for guest. <!-- [S `FUN_080566bc`; O] --> |
-| 0x1c | 4 | `u8[4]` | `ignored_1c` | 0 as sent. |
+| 0x1c | 4 | `u8[4]` | `ignored_1c` | 0 as sent. No reader looks at them. <!-- [S `FUN_080566bc`, client `FUN_08059424`] --> |
 | 0x20 | 1 | `u8` | `class_index` | 0 for admin, and 2 for guest. |
 | 0x21 | 3 | [`Color`](../encodings.md#sColor) | `color` | `ff 00 00` for admin. See below. <!-- [S `FUN_080566bc`; O] --> |
 | 0x24 | 1 | `u8` | `login_len` |  |
 | 0x25 | 1 | `u8` | `name_len` |  |
-| 0x26 | 2 | `u8[2]` | `ignored_26` | 0 as sent. |
+| 0x26 | 2 | `u8[2]` | `ignored_26` | 0 as sent. No reader looks at them. <!-- [S `FUN_080566bc`, client `FUN_08059424`] --> |
 | 0x28 | `login_len` | `str` | `login` |  |
 |  | `name_len` | `str` | `name` |  |
 |  | pad4 | `u8[]` | `padding` |  |
 
-The accounts come in byte order of their logins. <!-- [S `FUN_0808eb54`] --> An
-account turns on a privilege if a bit is set in both its mask and its values,
-and turns one off if a bit is set in its mask but not in its values. The color
-is the account's own if it sets Color Overrides Class (3) in both its mask and
-its values. If not, the color is its class's, or 0 if the class does not exist.
-<!-- [S `FUN_080566bc`] -->
+The server zeroes the payload before it fills it in, so the padding is 0.
+<!-- [S `FUN_080566bc`] --> The accounts come in byte order of their logins.
+<!-- [S `FUN_0808eb54`, `FUN_08053a88`] -->
+
+An account turns on a privilege if a bit is set in both its mask and its values,
+and turns one off if a bit is set in its mask but not in its values. The client
+shows `+`, `-`, or `±` (both) before the class name. <!-- [S `FUN_080566bc`,
+client `FUN_08059424`] --> The `admin` account that setup makes turns on
+Override (0) and Protected Account (54), so its value is 1. <!-- [S
+`FUN_08054394`; O `captures/kdx-accounts.pcapng` frame 271] -->
+
+The color is the account's own if it sets Color Overrides Class (3) in both its
+mask and its values. If not, the color is its class's, or 0 if the class does
+not exist. <!-- [S `FUN_080566bc`] --> In frame 271, `rs-test` in class 1 (User)
+has `00 00 ff`, so byte 0x97 of the payload is `ff`. <!-- [O
+`captures/kdx-accounts.pcapng` frame 271] -->
+
+The modification time is the time that [507 Create Account](#m507) or [511 Set
+Account](#m511) last saved the account. In frame 536, `rs-test2` has a time
+later than the modification time in its [510 Account Info](#m510) of frame 431,
+because of the [511 Set Account](#m511) of frame 466. <!-- [O
+`captures/kdx-accounts.pcapng` frames 431, 466, 536] -->
 
 ## <a id="m514"></a>514 Account Changed
-Initiator: Server. Server 1.620 never sends it, and Client 1.620 beta 5 does
-not handle it. <!-- [S] -->
+Initiator: Server. No server build that we have sends it, and the clients that
+we read do not handle it.
 
-The payload is unknown, because no capture holds one.
+None of the server builds uses type 0x202 for a message. <!-- [S] scan of
+all server builds --> Client 1.620 beta 5 (`FUN_0804d7b4`) and Client 1.600 for
+Windows (`FUN_00404100`) have no case for it in their dispatchers. <!-- [S
+client `FUN_0804d7b4`, client `FUN_00404100`] --> The name comes from the
+message name table of Server 1.300 for Windows. <!-- [S `FUN_00414d10`] --> The
+payload is not decidable from these builds, because none of them writes or
+reads one.
 
 Struct `AccountChanged` (dynamic):<a id="sAccountChanged"></a>
 

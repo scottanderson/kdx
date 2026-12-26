@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kdx_client::{Client, Login, ServerError};
-use kdx_proto::msg::admin::{Account, AccountClass};
+use kdx_proto::msg::admin::{Account, AccountClass, AccountListEntry};
 use kdx_proto::msg::{Color, Privilege, Privileges, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, Story};
@@ -134,7 +134,7 @@ async fn accounts_can_be_made_changed_and_deleted() {
     let saved = boss.account(b"alicia").await.unwrap();
     assert!(saved.modified > saved.created);
     assert_eq!(
-        list[1].created, saved.modified,
+        list[1].modified, saved.modified,
         "513 lists the modification time"
     );
     login(addr, b"alicia", b"new")
@@ -275,14 +275,14 @@ async fn a_class_change_reaches_its_users_at_once() {
     let stored = boss_class(&mut boss, USER_CLASS).await;
     assert_eq!(stored.name, b"Members");
     assert_eq!(stored.editor, b"admin");
-    assert!(stored.time > 0);
+    assert!(stored.modified > 0);
 
     let listed = boss.accounts().await.unwrap();
     let entry = listed.iter().find(|a| a.login == b"peer").unwrap();
     assert_eq!(entry.color, user.color);
     assert_eq!(entry.overrides, 0);
     let admin = listed.iter().find(|a| a.login == b"admin").unwrap();
-    assert_eq!(admin.overrides, 1);
+    assert_eq!(admin.overrides, AccountListEntry::TURNS_ON);
 }
 
 #[tokio::test(flavor = "multi_thread")]

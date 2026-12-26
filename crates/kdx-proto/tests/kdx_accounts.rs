@@ -1,6 +1,6 @@
 //! Checks against `captures/kdx-accounts.pcapng`: the `kdx` CLI managing accounts on Server 1.620.
 
-use kdx_proto::msg::admin::Account;
+use kdx_proto::msg::admin::{Account, AccountListEntry};
 use kdx_proto::msg::Status;
 use kdx_proto::session::{Header, MessageType};
 use kdx_proto::AccountKey;
@@ -108,4 +108,34 @@ fn delete() {
         Status::decode(one(&session, MessageType::STATUS).1).unwrap(),
         Status::Error { code: 0x1000c, .. }
     ));
+}
+
+#[test]
+fn account_list() {
+    let session = connection!("58302");
+    let (_, wire) = one(&session, MessageType::ACCOUNT_LIST);
+    let list = AccountListEntry::decode_list(wire).unwrap();
+    let logins: Vec<&[u8]> = list.iter().map(|a| a.login.as_slice()).collect();
+    assert_eq!(logins, [&b"admin"[..], b"guest", b"rs-test"]);
+    // admin sets Override and Protected Account itself; the others take their class's bits.
+    let overrides: Vec<u32> = list.iter().map(|a| a.overrides).collect();
+    assert_eq!(overrides, [1, 0, 0]);
+    // Each color is the class's: Administrator, Guest, and User.
+    let colors: Vec<[u8; 3]> = list.iter().map(|a| a.color.encode()).collect();
+    assert_eq!(colors, [[0xff, 0, 0], [0, 0, 0], [0, 0, 0xff]]);
+    assert_eq!(AccountListEntry::encode_list(&list).unwrap(), wire);
+
+    // The first time is the modification time, not the creation time.
+    let session = connection!("47992");
+    let (_, wire) = one(&session, MessageType::ACCOUNT_INFO);
+    let account = Account::decode(wire).unwrap();
+    assert_eq!(account.login, b"rs-test2");
+    assert!(account.modified > account.created);
+    let session = connection!("46880");
+    let (_, wire) = one(&session, MessageType::ACCOUNT_LIST);
+    let list = AccountListEntry::decode_list(wire).unwrap();
+    let entry = list.iter().find(|a| a.login == b"rs-test2").unwrap();
+    assert!(entry.modified > account.modified);
+    assert!(entry.last_login > entry.modified);
+    assert_eq!(AccountListEntry::encode_list(&list).unwrap(), wire);
 }
