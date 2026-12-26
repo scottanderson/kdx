@@ -272,7 +272,7 @@ from there, and check the SHA-256 above.
 The KDX and GConsole stories are Haxial's copyrighted text, so **do not commit
 them**. The Rust code works like the binaries: a `ChallengeTable` holds the
 31-byte default, or a story in its place. Each story is a required input.
-`kdx_client::table` gets it once and caches it in `~/.cache/kdx/table/`, named
+The `kdx-table` crate gets it once and caches it in `~/.cache/kdx/table/`, named
 for its sub-protocol without the `%` (`kdx.bin` and `hgc.bin`):
 
 1. If there is a cached copy and its SHA-256 matches, use it.

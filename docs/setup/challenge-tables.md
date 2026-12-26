@@ -8,7 +8,8 @@ not in the repository.
 ## For the tools
 
 `kdx` and the other programs keep a copy of each table in `~/.cache/kdx/table/`,
-as `kdx.bin` and `hgc.bin`.
+as `kdx.bin` and `hgc.bin`. A program of your own can share them through the
+[kdx-table](../../crates/kdx-table/README.md) crate.
 
 ```sh
 kdx table fetch              # download the smallest Haxial archives that hold each table

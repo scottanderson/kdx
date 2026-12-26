@@ -13,7 +13,7 @@ use anyhow::{bail, Context, Result};
 use bytes::Bytes;
 use clap::Parser;
 use futures_util::{SinkExt, StreamExt};
-use kdx_client::{table, Connection, Login};
+use kdx_client::{Connection, Login};
 use kdx_codec::{Frame, SessionCodec};
 use kdx_proto::handshake::{Status, GCONSOLE_SUB_VERSION, SUB_PROTOCOL_GCONSOLE};
 use kdx_proto::session::{Header, MessageType, Scramble, Txids};
@@ -65,8 +65,8 @@ async fn main() -> Result<()> {
         return listen(addr, &args).await;
     }
     let table = match &args.table {
-        Some(path) => table::load(Story::Kdx, path)?,
-        None => table::cached(Story::Kdx).context("no cached KDX story; pass --table")?,
+        Some(path) => kdx_table::load(Story::Kdx, path)?,
+        None => kdx_table::cached(Story::Kdx).context("no cached KDX story; pass --table")?,
     };
     let login = Login {
         name: args.login.into_bytes(),
@@ -130,8 +130,8 @@ async fn drain(conn: &mut Connection, wait: Duration) -> Result<()> {
 /// Accepts one client as a GConsole peer, sends the requests, and prints what it sends.
 async fn listen(addr: &str, args: &Args) -> Result<()> {
     let table = match &args.table {
-        Some(path) => table::load(Story::Hgc, path)?,
-        None => table::cached(Story::Hgc).context("no cached GConsole story; pass --table")?,
+        Some(path) => kdx_table::load(Story::Hgc, path)?,
+        None => kdx_table::cached(Story::Hgc).context("no cached GConsole story; pass --table")?,
     };
     let requests = parse_requests(&args.requests)?;
     let key = AccountKey::from_password(args.password.as_bytes());

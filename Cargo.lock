@@ -438,6 +438,7 @@ dependencies = [
  "kdx-codec",
  "kdx-proto",
  "kdx-server",
+ "kdx-table",
  "kdx-test-tables",
  "tokio",
  "tokio-util",
@@ -449,17 +450,14 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
- "flate2",
  "futures-util",
  "getrandom 0.3.4",
  "kdx-codec",
  "kdx-proto",
  "kdx-server",
- "sha2",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "ureq",
 ]
 
 [[package]]
@@ -482,9 +480,9 @@ dependencies = [
  "async-trait",
  "clap",
  "futures-util",
- "kdx-client",
  "kdx-proto",
  "kdx-server",
+ "kdx-table",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -535,12 +533,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kdx-table"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "kdx-proto",
+ "sha2",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "kdx-test-tables"
 version = "0.1.0"
 dependencies = [
  "base64",
- "kdx-client",
  "kdx-proto",
+ "kdx-table",
 ]
 
 [[package]]
@@ -556,6 +565,7 @@ dependencies = [
  "kdx-codec",
  "kdx-proto",
  "kdx-server",
+ "kdx-table",
  "kdx-test-tables",
  "tokio",
  "tokio-util",

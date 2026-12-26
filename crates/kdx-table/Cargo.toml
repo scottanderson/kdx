@@ -1,0 +1,19 @@
+[package]
+name = "kdx-table"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+description = "Finds, downloads, and caches the challenge tables of the KDX handshake"
+
+[dependencies]
+kdx-proto.workspace = true
+flate2 = "1.1.10"
+sha2 = "0.11.0"
+thiserror = "2.0.21"
+ureq = "3.4.2"
+
+[lints]
+workspace = true
