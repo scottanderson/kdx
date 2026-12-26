@@ -16,6 +16,8 @@ use tokio::time::timeout;
 const ADMIN_PASSWORD: &[u8] = b"admin-pw";
 const NOT_FOUND: u32 = 0x1_000c;
 #[cfg(unix)]
+const FILE_MISSING: u32 = 0x3_0067;
+#[cfg(unix)]
 const FOLDER_MISSING: u32 = 0x3_0068;
 const ACCESS_DENIED: u32 = 0x1_0014;
 const GENERAL_NEWS: u32 = 1;
@@ -239,5 +241,35 @@ async fn files() {
         .await
         .unwrap_err();
     assert_eq!(code(&err), FOLDER_MISSING);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn transfers() {
+    let (addr, dir) = start_with_files("transfers").await;
+    let mut admin = login(addr, b"admin", ADMIN_PASSWORD).await.unwrap();
+    let data: Vec<u8> = (0..0x1800u32).map(|i| i as u8).collect();
+    let folder = kdx_proto::msg::FilePath::default();
+    let mut source = std::io::Cursor::new(data.clone());
+    let start = admin
+        .upload(&folder, b"up.bin", data.len() as u64, &mut source)
+        .await
+        .unwrap();
+    assert_eq!(start, 0);
+    assert_eq!(
+        std::fs::read(dir.join("Bases/Default/up.bin")).unwrap(),
+        data
+    );
+
+    let mut sink = std::io::Cursor::new(Vec::new());
+    let path = kdx_proto::msg::FilePath::new(["up.bin"]);
+    let (info, start) = admin.download(&path, 0, &mut sink).await.unwrap();
+    assert_eq!((info.data_size, start), (data.len() as u64, 0));
+    assert_eq!(sink.into_inner(), data);
+    let missing = kdx_proto::msg::FilePath::new(["gone.bin"]);
+    let mut sink = std::io::Cursor::new(Vec::new());
+    let err = admin.download(&missing, 0, &mut sink).await.unwrap_err();
+    assert_eq!(code(&err), FILE_MISSING);
     let _ = std::fs::remove_dir_all(dir);
 }

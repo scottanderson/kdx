@@ -16,6 +16,7 @@ mod files;
 mod folder_access;
 mod messages;
 mod news;
+pub(crate) mod transfers;
 mod user;
 
 /// A handler's answer.
@@ -79,7 +80,8 @@ impl<'a> Ctx<'a> {
         self.push_record(user, kind, detail, FilePath::default());
     }
 
-    fn push_record(&self, user: User, kind: MessageType, detail: &[u8], path: FilePath) {
+    /// Adds a history record about `user` and the file path `path`, once the reply has gone out.
+    pub fn push_record(&self, user: User, kind: MessageType, detail: &[u8], path: FilePath) {
         self.records
             .lock()
             .unwrap_or_else(|e| e.into_inner())

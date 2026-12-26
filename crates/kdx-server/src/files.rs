@@ -5,10 +5,11 @@
 //! must resolve, through any links, to a place inside the base folder. An
 //! alias is a symbolic link to the absolute path of its original.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use kdx_proto::msg::file::{
@@ -28,6 +29,9 @@ const NEW_FOLDERS: [&str; 2] = ["Uploads [UL]", "Admin Dropbox [DB]"];
 
 /// The longest name in a listing.
 const MAX_NAME: usize = 0xff;
+
+/// What the name of an upload's partial file adds to the name.
+const PARTIAL_EXTENSION: &str = ".prt";
 
 /// The most items with one name that the trash holds: the name, then the name with 2 to 30.
 const MAX_TRASH_COPIES: u32 = 30;
@@ -222,6 +226,52 @@ impl Base {
         Ok(entry)
     }
 
+    /// Opens the file `item` to read, or the original of an alias to a file inside the base folder.
+    pub fn open_file(&self, item: &Path) -> Result<(fs::File, u64), Refusal> {
+        let missing = Refusal(code::FILE_MISSING);
+        let target = item.canonicalize().map_err(|_| missing)?;
+        if !target.starts_with(&self.root) {
+            return Err(missing);
+        }
+        // Before it opens: to open a FIFO waits for a writer.
+        if !target.metadata().map_err(refusal)?.is_file() {
+            return Err(Refusal(code::NOT_A_FILE));
+        }
+        let file = fs::File::open(&target).map_err(refusal)?;
+        let size = file.metadata().map_err(refusal)?.len();
+        Ok((file, size))
+    }
+
+    /// Opens or creates the partial file `<name>.prt` of an upload to `place`, and gives its size.
+    ///
+    /// Fails if another upload in `uploads` writes it, or if `place` is taken.
+    pub fn open_partial(
+        &self,
+        place: &Path,
+        uploads: &ActiveUploads,
+    ) -> Result<(fs::File, ActivePartial, u64), Refusal> {
+        let mut name = place.file_name().ok_or(Refusal(code::BAD_NAME))?.to_owned();
+        name.push(PARTIAL_EXTENSION);
+        if name_bytes(&name).len() > MAX_NAME {
+            return Err(Refusal(code::BAD_NAME));
+        }
+        let partial = place.with_file_name(name);
+        // An upload that just ended has its file in place by now.
+        let active = uploads.claim(&partial)?;
+        if place.symlink_metadata().is_ok() {
+            return Err(Refusal(code::NAME_EXISTS));
+        }
+        if partial.symlink_metadata().is_ok_and(|m| !m.is_file()) {
+            return Err(Refusal(code::NAME_EXISTS));
+        }
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        private_file(&mut options);
+        let file = options.open(&partial).map_err(refusal)?;
+        let size = file.metadata().map_err(refusal)?.len();
+        Ok((file, active, size))
+    }
+
     /// What the server says about `item`, which it calls `name`.
     ///
     /// An alias reports its original, unless the original is missing or
@@ -268,6 +318,47 @@ impl Base {
             .ok()
             .filter(|t| t.starts_with(&self.root))
             .unwrap_or_else(|| item.to_path_buf())
+    }
+}
+
+/// The partial files that uploads write now.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ActiveUploads(Arc<Mutex<HashSet<PathBuf>>>);
+
+impl ActiveUploads {
+    /// Marks the partial file at `path` as in use, unless it is already.
+    fn claim(&self, path: &Path) -> Result<ActivePartial, Refusal> {
+        if !self.lock().insert(path.to_path_buf()) {
+            return Err(Refusal(code::NAME_EXISTS));
+        }
+        Ok(ActivePartial {
+            uploads: self.clone(),
+            path: path.to_path_buf(),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// A partial file that no other upload may open until this is dropped.
+#[derive(Debug)]
+pub(crate) struct ActivePartial {
+    uploads: ActiveUploads,
+    path: PathBuf,
+}
+
+impl ActivePartial {
+    /// Renames the complete file to `place`, unless an item is there.
+    pub fn finish(self, place: &Path) -> Result<(), Refusal> {
+        rename_to(&self.path, place)
+    }
+}
+
+impl Drop for ActivePartial {
+    fn drop(&mut self) {
+        self.uploads.lock().remove(&self.path);
     }
 }
 
@@ -370,6 +461,46 @@ pub(crate) fn kind(name: &[u8], attributes: u32) -> Vec<u8> {
     }
 }
 
+/// The name that an upload sent as `name` with kind `kind` gets.
+///
+/// `/` and NUL become `-`, and so do the names `.` and `..`. A `.lnk`
+/// extension goes, and a name with no extension gets the one of its kind.
+pub(crate) fn upload_name(name: &[u8], kind: &[u8]) -> Vec<u8> {
+    let mut name = name[..name.len().min(MAX_NAME)].to_vec();
+    if name == b"." || name == b".." {
+        name = b"-".to_vec();
+    }
+    for byte in &mut name {
+        if *byte == b'/' || *byte == 0 {
+            *byte = b'-';
+        }
+    }
+    if extension(&name).is_some_and(|ext| ext.eq_ignore_ascii_case(b"lnk")) {
+        name.truncate(name.len() - 4);
+    }
+    if extension(&name).is_some() {
+        return name;
+    }
+    let Some(ext) = kind_extension(kind) else {
+        return name;
+    };
+    if name.last() == Some(&b'.') {
+        name.pop();
+    }
+    name.truncate(MAX_NAME - 1 - ext.len());
+    name.push(b'.');
+    name.extend_from_slice(ext);
+    name
+}
+
+/// The extension that fits `kind`, if the server knows one.
+fn kind_extension(kind: &[u8]) -> Option<&[u8]> {
+    if kind.len() > 10 && kind.starts_with(b"exttype/") {
+        return Some(&kind[8..11]);
+    }
+    KIND_EXTENSIONS.iter().find(|k| k.0 == kind).map(|k| k.1)
+}
+
 /// The 1 to 3 bytes after a `.` among the last 4 bytes of `name`, in lower case and padded with spaces.
 fn short_extension(name: &[u8]) -> Option<[u8; 3]> {
     let back = |n: usize| {
@@ -428,6 +559,64 @@ const KINDS: &[(&[u8; 3], &[u8])] = &[
     (b"wav", b"audio/wav"),
     (b"xls", b"app/msexcel"),
     (b"zip", b"archive/zip"),
+];
+
+/// The extension of each kind that the server knows.
+const KIND_EXTENSIONS: &[(&[u8], &[u8])] = &[
+    (b"alias", b"lnk"),
+    (b"alias/folder", b"lnk"),
+    (b"alias/unattached", b"lnk"),
+    (b"app/appleworks", b"cwk"),
+    (b"app/msexcel", b"xls"),
+    (b"app/mspowerpoint", b"ppt"),
+    (b"app/msword", b"doc"),
+    (b"app/pdf", b"pdf"),
+    (b"archive/diskimage", b"dat"),
+    (b"archive/gzip", b"gz"),
+    (b"archive/rar", b"rar"),
+    (b"archive/standard", b"dat"),
+    (b"archive/stuffit", b"sit"),
+    (b"archive/tar", b"tar"),
+    (b"archive/zip", b"zip"),
+    (b"audio/aiff", b"aif"),
+    (b"audio/midi", b"mid"),
+    (b"audio/mpeg", b"mp3"),
+    (b"audio/mpeg4", b"m4a"),
+    (b"audio/standard", b"snd"),
+    (b"audio/wav", b"wav"),
+    (b"data", b"dat"),
+    (b"data/truncated", b"prt"),
+    (b"device", b"dat"),
+    (b"executable/library", b"dat"),
+    (b"executable/plugin", b"dat"),
+    (b"executable/program", b"dat"),
+    (b"executable/settings", b"stg"),
+    (b"folder", b"dat"),
+    (b"folder/dropbox", b"dat"),
+    (b"folder/uploads", b"dat"),
+    (b"font/standard", b"fnt"),
+    (b"font/ttf", b"ttf"),
+    (b"image/bmp", b"bmp"),
+    (b"image/gif", b"gif"),
+    (b"image/icon", b"ikn"),
+    (b"image/jpeg", b"jpg"),
+    (b"image/macpict", b"pct"),
+    (b"image/photoshop", b"psd"),
+    (b"image/png", b"png"),
+    (b"image/standard", b"dat"),
+    (b"image/tiff", b"tif"),
+    (b"system/appearance", b"hap"),
+    (b"text/html", b"htm"),
+    (b"text/plain", b"txt"),
+    (b"text/source", b"txt"),
+    (b"text/standard", b"dat"),
+    (b"url", b"url"),
+    (b"video/avi", b"avi"),
+    (b"video/mpeg", b"mpg"),
+    (b"video/mpeg4", b"mp4"),
+    (b"video/quicktime", b"mov"),
+    (b"video/standard", b"dat"),
+    (b"volume", b"dat"),
 ];
 
 /// Whether `name` can name an item: 1 to 0xff bytes, not `.` or `..`, with no `/` or NUL.
@@ -542,6 +731,16 @@ fn private(builder: &mut fs::DirBuilder) {
 #[cfg(not(unix))]
 const fn private(_: &mut fs::DirBuilder) {}
 
+/// Gives a new file to the server's user alone.
+#[cfg(unix)]
+fn private_file(options: &mut fs::OpenOptions) {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.mode(0o600);
+}
+
+#[cfg(not(unix))]
+const fn private_file(_: &mut fs::OpenOptions) {}
+
 fn create_private_dir_all(folder: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
@@ -570,6 +769,35 @@ mod tests {
         assert_eq!(entries[0].name, b"b");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_is_not_regular_is_refused_before_it_opens() {
+        let root = TempDir::new("files-socket");
+        let path = root.0.join("socket");
+        let _socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let base = Base {
+            root: root.0.clone(),
+        };
+        // To open a socket fails with another error.
+        let refused = base.open_file(&path).unwrap_err();
+        assert_eq!(refused.0, code::NOT_A_FILE);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_servers_user_may_open_an_upload() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = TempDir::new("files-mode");
+        let base = Base {
+            root: root.0.clone(),
+        };
+        let place = root.0.join("up");
+        let (file, ..) = base
+            .open_partial(&place, &ActiveUploads::default())
+            .unwrap();
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
     #[test]
     fn of_two_renames_to_one_name_only_one_succeeds() {
         let dir = TempDir::new("files-renames");
@@ -589,6 +817,23 @@ mod tests {
             assert_ne!(a.is_ok(), b.is_ok());
             fs::remove_file(&place).unwrap();
         }
+    }
+
+    #[test]
+    fn upload_names_are_cleaned_up_and_get_the_extension_of_their_kind() {
+        assert_eq!(upload_name(b"a/b\0c.txt", b""), b"a-b-c.txt");
+        assert_eq!(upload_name(b"..", b""), b"-");
+        assert_eq!(upload_name(b".", b"text/plain"), b"-.txt");
+        assert_eq!(upload_name(b"x.LNK", b""), b"x");
+        assert_eq!(upload_name(b"x.lnk", b"data"), b"x.dat");
+        assert_eq!(upload_name(b"readme", b"text/plain"), b"readme.txt");
+        assert_eq!(upload_name(b"readme.", b"exttype/html"), b"readme.htm");
+        assert_eq!(upload_name(b"readme", b"exttype/"), b"readme");
+        assert_eq!(upload_name(b"readme.md", b"text/plain"), b"readme.md");
+        assert_eq!(upload_name(b"song", b"unknown/kind"), b"song");
+        let long = [b'n'; 0xff];
+        let named = upload_name(&long, b"data");
+        assert_eq!((named.len(), &named[0xfb..]), (0xff, &b".dat"[..]));
     }
 
     #[test]

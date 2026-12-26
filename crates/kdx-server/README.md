@@ -16,9 +16,11 @@ the
 [administration messages](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/administration.md),
 the
 [files](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/files.md)
-of a base folder, and
+of a base folder,
 [folder access](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/folder-access.md),
-and it attaches transfer connections. It applies the
+and
+[downloads and uploads](https://github.com/scottanderson/kdx/blob/main/docs/protocol/transfers.md)
+with their speed limits. It refuses plain transfers. It applies the
 [flood limits and the ban list](https://github.com/scottanderson/kdx/blob/main/docs/protocol/sequences.md#flood-ban)
 of Server 1.620. The other areas are not done yet.
 

@@ -36,6 +36,7 @@ mod state;
 mod testing;
 mod text;
 pub mod time;
+mod transfer;
 
 pub use accept::{AcceptError, Accepted, Acceptor, Pending};
 pub use config::{ConfigError, ServerConfig, DEFAULT_PORT};

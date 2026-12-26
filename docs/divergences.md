@@ -35,8 +35,9 @@ Thus a client that does not read stays in the user list.
 <!-- [I] -->
 
 kdx-server waits for 5 seconds, and then closes the connection and drops what
-is left. This holds for a client that the server disconnects, for its transfer
-connections, and for a shutdown.
+is left. This holds for a client that the server disconnects, and for a
+shutdown. A transfer ends at once with its user, as in the original.
+<!-- [S `FUN_0804a930`] -->
 
 ### News archive
 
@@ -55,3 +56,36 @@ Server 1.620 for Linux follows a symbolic link to its target, wherever the
 target is. <!-- [S `FUN_08095e98`] --> kdx-server keeps each user inside their
 base folder: it refuses a path that a link takes out of the base folder, and
 it shows a link whose target is outside the base folder as an unattached alias.
+
+### Speed limit budgets
+
+Server 1.620 refills the budgets of all limited downloads at once, on one
+timer that runs every 4000 ms while any of them runs. A download that starts
+while the timer runs gets no budget until the next tick.
+<!-- [S `FUN_08050984`, `FUN_08052554`] -->
+kdx-server gives each limited download its own timer, which starts with the
+download and its first budget. The rate stays the same, but a short download
+does not wait for a tick that another download set.
+
+Server 1.620 also works out new limits on that timer, so a change of a class,
+an account, or the settings does not reach the running downloads while none of
+them has a limit. <!-- [S `FUN_08052554`] --> kdx-server works out the limits
+at once.
+
+### Two uploads of one file
+
+Server 1.620 lets two uploads of the same name into a folder write to one
+partial file at the same time. <!-- [S `FUN_08051750`] --> The file can then
+hold a mix of the two. <!-- [I] --> kdx-server refuses the second [415 Upload
+File](protocol/messages/files.md#m415) with 0x30073, name already exists, until
+the first upload ends. After an upload that did not finish, the next one resumes
+it.
+
+### Protocol errors in a transfer
+
+When a client breaks the protocol on a transfer connection, for example with
+an upload fork of the wrong length, Server 1.620 fails the request with
+0x40074. <!-- [S `FUN_08051dec`] --> It probably goes on reading the
+connection, as it does after an error in any other request. <!-- [I] -->
+kdx-server sends the same error and then closes the connection, because after
+such a fault it can't tell where the client's next message starts.

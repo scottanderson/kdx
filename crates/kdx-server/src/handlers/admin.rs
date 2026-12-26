@@ -27,9 +27,6 @@ const UNKNOWN: &[u8] = b"?";
 /// How long the server waits after 174 Shutdown Server before it closes every connection.
 pub(crate) const SHUTDOWN_DELAY: Duration = Duration::from_secs(5);
 
-/// The error of 175 Upgrade Server Software: the new program is missing.
-const FILE_MISSING: u32 = 0x3_0067;
-
 /// 140 Open Connection Monitor.
 pub(super) fn open_monitor(ctx: &Ctx<'_>) -> Reply {
     if ctx.state.set_monitoring(ctx.user_id, true) {
@@ -238,6 +235,7 @@ pub(super) async fn set_settings(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         tracing::warn!("{}: can't keep the settings: {}", ctx.peer, Causes(&err));
     }
     drop(saving);
+    ctx.state.apply_speed_limits(None);
     ctx.record(MessageType::SET_SERVER_SETTINGS, &[]);
     Ok(Reply::Message(
         MessageType::SET_SERVER_SETTINGS_DONE,
@@ -283,7 +281,7 @@ pub(super) fn shutdown(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 /// 175 Upgrade Server Software, which this server refuses as Server 1.620 does without a new program.
 pub(super) const fn upgrade() -> Handled {
-    Err(Refusal(FILE_MISSING))
+    Err(Refusal(code::FILE_MISSING))
 }
 
 /// 180 Server History Join.
@@ -330,6 +328,7 @@ mod tests {
     use crate::limits::Rejection;
     use crate::queue::Outgoing;
     use crate::testing::{self, TestClient};
+    use crate::ServerConfig;
 
     #[test]
     fn the_history_reaches_a_new_member_before_a_later_record() {
@@ -382,6 +381,30 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[tokio::test]
+    async fn a_running_download_gets_the_new_total_speed_limit() {
+        let server = testing::server();
+        let admin = TestClient::login(&server, b"admin").await;
+        let state = server.state();
+        let address = state.user(admin.user_id).unwrap().address;
+        state.update_user(admin.user_id, |u| {
+            u.privileges.remove(Privilege::IgnoreSpeedLimits);
+        });
+        let (own, ..) = state.connect(address).unwrap();
+        assert!(state.attach(own, admin.user_id));
+        assert!(state.start_download(admin.user_id, own, false));
+        let ctx = Ctx::new(state, admin.user_id, address);
+        for total in [0x5000, 0] {
+            let config = ServerConfig {
+                speed_limit: total,
+                ..ServerConfig::default()
+            };
+            let settings = config.to_settings().encode().unwrap();
+            set_settings(&ctx, &settings).await.unwrap();
+            assert_eq!(state.download_limit(own), total);
+        }
     }
 
     #[tokio::test(start_paused = true)]

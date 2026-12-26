@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, Handshake, HandshakeCodec, SessionCodec};
 use kdx_proto::handshake::{Hello, Proof, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX, VERSION};
-use kdx_proto::session::Txids;
+use kdx_proto::session::{Header, Txids};
 use kdx_proto::{AccountKey, ChallengeTable, MessageType};
 use tokio::io::DuplexStream;
 use tokio::task::JoinHandle;
@@ -60,6 +60,16 @@ impl TestClient {
         client
     }
 
+    /// A transfer connection of `user`, who counts as having sent 100 Set Identity.
+    pub(crate) async fn attach(server: &Server, user: &Self) -> Self {
+        let state = server.state();
+        let parent = state.update_user(user.user_id, |u| u.identified = true);
+        let parent = parent.expect("the user is connected");
+        let mut name = vec![0];
+        name.extend_from_slice(&user.user_id.to_be_bytes());
+        Self::connect(server, parent.address, name, &parent.session_key).await
+    }
+
     async fn connect(server: &Server, peer: SocketAddr, name: Vec<u8>, key: &AccountKey) -> Self {
         let (ours, theirs) = tokio::io::duplex(BUFFER);
         let serving = tokio::spawn({
@@ -98,6 +108,19 @@ impl TestClient {
     pub(crate) async fn send(&mut self, kind: MessageType, payload: &[u8]) {
         let message = Frame::Message(self.txids.next(kind), payload.to_vec().into());
         self.framed.send(message).await.unwrap();
+    }
+
+    /// Starts a 417 Upload File (D) of `len` bytes, and sends the first of them.
+    pub(crate) async fn send_data(&mut self, len: u64, data: &[u8]) {
+        let header = Header {
+            len,
+            ..self.txids.next(MessageType::UPLOAD_FILE_DATA)
+        };
+        self.framed.send(Frame::DataHeader(header)).await.unwrap();
+        for block in data.chunks(0x100) {
+            let data = Frame::Data(block.to_vec().into());
+            self.framed.send(data).await.unwrap();
+        }
     }
 
     /// The next message, or `None` when the server closed.
