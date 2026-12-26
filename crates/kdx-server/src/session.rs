@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Frame, SessionCodec};
-use kdx_proto::handshake::{Hello, Status, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX};
+use kdx_proto::handshake::{Hello, ProofStatus, CLIENT_SUB_VERSION, SUB_PROTOCOL_KDX};
 use kdx_proto::msg::admin::{Account, AccountClass, RcvBroadcast};
 use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::user::UserId;
@@ -31,7 +31,7 @@ use crate::state::{SharedState, User};
 use crate::{transfer, Acceptor};
 
 /// The proof status Server 1.620 sends for a failed login.
-const LOGIN_FAILED: Status = Status::Other(1);
+const LOGIN_FAILED: ProofStatus = ProofStatus::Other(1);
 
 /// Takes a connection off the user list when dropped, so a session cut short leaves no user.
 struct Listed {
@@ -202,13 +202,13 @@ where
 }
 
 /// The proof status that refuses a client's hello.
-fn refuse(client: &Hello) -> Option<Status> {
+fn refuse(client: &Hello) -> Option<ProofStatus> {
     if client.sub_protocol != SUB_PROTOCOL_KDX {
-        Some(Status::UnknownProtocol)
+        Some(ProofStatus::UnknownProtocol)
     } else if client.sub_version < CLIENT_SUB_VERSION {
-        Some(Status::TooOld)
+        Some(ProofStatus::TooOld)
     } else if client.sub_version > CLIENT_SUB_VERSION {
-        Some(Status::TooNew)
+        Some(ProofStatus::TooNew)
     } else {
         None
     }

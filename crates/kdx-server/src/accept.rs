@@ -2,7 +2,9 @@
 
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Handshake, HandshakeCodec};
-use kdx_proto::handshake::{Hello, Proof, Status, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX, VERSION};
+use kdx_proto::handshake::{
+    Hello, Proof, ProofStatus, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX, VERSION,
+};
 use kdx_proto::{AccountKey, ChallengeTable};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::codec::Framed;
@@ -36,7 +38,7 @@ pub struct Acceptor<'a> {
     /// The table that the server's challenge and its response to the client's come from.
     pub table: &'a ChallengeTable,
     /// The proof status for a failed login; `None` closes the connection without a proof.
-    pub reject: Option<Status>,
+    pub reject: Option<ProofStatus>,
 }
 
 /// A client that passed the handshake.
@@ -69,7 +71,7 @@ pub enum AcceptError {
         /// The client's hello.
         client: Hello,
         /// The status sent.
-        status: Status,
+        status: ProofStatus,
     },
     /// The login is unknown, its proof does not match, or the client echoed the server's nonce.
     #[error("login \"{}\" failed", .client.name.escape_ascii())]
@@ -122,7 +124,7 @@ impl<'a> Acceptor<'a> {
 
     /// Answers a failed login with a proof that has `status`.
     #[must_use]
-    pub const fn with_reject(self, status: Status) -> Self {
+    pub const fn with_reject(self, status: ProofStatus) -> Self {
         Self {
             reject: Some(status),
             ..self
@@ -137,7 +139,7 @@ impl<'a> Acceptor<'a> {
     pub async fn accept<S, F>(&self, stream: S, key_for: F) -> Result<Accepted<S>, AcceptError>
     where
         S: AsyncRead + AsyncWrite + Unpin,
-        F: FnOnce(&Hello) -> Result<Option<AccountKey>, Status>,
+        F: FnOnce(&Hello) -> Result<Option<AccountKey>, ProofStatus>,
     {
         let pending = self.begin(stream).await?;
         let key = key_for(pending.client());
@@ -193,7 +195,7 @@ where
     /// status that refuses the hello before the client's proof.
     pub async fn finish(
         self,
-        key: Result<Option<AccountKey>, Status>,
+        key: Result<Option<AccountKey>, ProofStatus>,
     ) -> Result<Accepted<S>, AcceptError> {
         let Self {
             acceptor,

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::{Args as _, CommandFactory, FromArgMatches, Parser, Subcommand};
-use kdx_client::{Client, Login, Tracker};
+use kdx_client::{Client, Login, TrackerClient};
 use kdx_proto::msg::admin::{Account, AccountClassIndex};
 use kdx_proto::msg::chat::{ChatId, ChatRecord, ChatText, ChatTopicChanged};
 use kdx_proto::msg::news::{NewsMessage, NewsMessageChange, NewsgroupId};
@@ -434,7 +434,7 @@ async fn tracker_command(action: TrackerAction) -> Result<()> {
         name: conn.login.clone().into_bytes(),
         password: conn.password.clone().unwrap_or_default().into_bytes(),
     };
-    let mut tracker = Tracker::login(tracker_addr(&conn.tracker), &login, table).await?;
+    let mut tracker = TrackerClient::login(tracker_addr(&conn.tracker), &login, table).await?;
     match action {
         TrackerAction::Groups { .. } => {
             for group in tracker.groups().await? {
@@ -483,7 +483,7 @@ fn tracker_addr(addr: &str) -> String {
         .parse::<std::net::IpAddr>()
         .is_ok_and(|ip| ip.is_ipv6())
     {
-        return format!("[{addr}]:{}", Tracker::PORT);
+        return format!("[{addr}]:{}", TrackerClient::PORT);
     }
     let has_port = addr.rsplit_once(':').is_some_and(|(host, port)| {
         port.parse::<u16>().is_ok() && (!host.contains(':') || host.ends_with(']'))
@@ -491,7 +491,7 @@ fn tracker_addr(addr: &str) -> String {
     if has_port {
         addr.to_owned()
     } else {
-        format!("{addr}:{}", Tracker::PORT)
+        format!("{addr}:{}", TrackerClient::PORT)
     }
 }
 

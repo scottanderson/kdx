@@ -3,7 +3,7 @@
 use futures_util::{SinkExt, StreamExt};
 use kdx_codec::{Handshake, HandshakeCodec};
 use kdx_proto::handshake::{
-    Hello, Proof, Status, CLIENT_SUB_VERSION, GCONSOLE_SUB_VERSION, SERVER_SUB_VERSION,
+    Hello, Proof, ProofStatus, CLIENT_SUB_VERSION, GCONSOLE_SUB_VERSION, SERVER_SUB_VERSION,
     SUB_PROTOCOL_GCONSOLE, SUB_PROTOCOL_KDX, VERSION,
 };
 use kdx_proto::{AccountKey, ChallengeTable};
@@ -13,7 +13,7 @@ use tokio_util::codec::Framed;
 
 const NONCE: [u8; 12] = [1; 12];
 
-const fn acceptor(table: &ChallengeTable, reject: Option<Status>) -> Acceptor<'_> {
+const fn acceptor(table: &ChallengeTable, reject: Option<ProofStatus>) -> Acceptor<'_> {
     let acceptor = Acceptor::new(table);
     match reject {
         Some(status) => acceptor.with_reject(status),
@@ -115,7 +115,7 @@ async fn rejects_a_wrong_key_with_the_status() {
         let table = table.clone();
         async move {
             let right = AccountKey::from_password(b"pw");
-            acceptor(&table, Some(Status::Other(1)))
+            acceptor(&table, Some(ProofStatus::Other(1)))
                 .accept(theirs, |_| Ok(Some(right)))
                 .await
         }
@@ -126,7 +126,7 @@ async fn rejects_a_wrong_key_with_the_status() {
     let reply = proof(&mut client, &table, &server_hello, &wrong)
         .await
         .unwrap();
-    assert_eq!(reply.status, Status::Other(1));
+    assert_eq!(reply.status, ProofStatus::Other(1));
     let err = server.await.unwrap().unwrap_err();
     assert!(matches!(err, AcceptError::LoginFailed { .. }), "{err}");
 }
@@ -161,7 +161,7 @@ async fn refuses_a_hello_before_the_proof() {
         let table = table.clone();
         async move {
             acceptor(&table, None)
-                .accept(theirs, |_| Err(Status::TooOld))
+                .accept(theirs, |_| Err(ProofStatus::TooOld))
                 .await
                 .map(|_| ())
         }
@@ -171,13 +171,13 @@ async fn refuses_a_hello_before_the_proof() {
     let Some(Ok(Handshake::Proof(reply))) = client.next().await else {
         panic!("no refusal");
     };
-    assert_eq!(reply.status, Status::TooOld);
+    assert_eq!(reply.status, ProofStatus::TooOld);
     let err = server.await.unwrap().unwrap_err();
     assert!(
         matches!(
             err,
             AcceptError::Refused {
-                status: Status::TooOld,
+                status: ProofStatus::TooOld,
                 ..
             }
         ),

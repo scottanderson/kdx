@@ -24,7 +24,9 @@ use kdx_proto::msg::file::{
     CatalogStatus, CreateFolder, FileData, FileInfo, FileListEntry, FileSearch, FileSearchEntry,
     GenerateCatalog, LaunchFile, MoveItems, MoveToTrash, SetFileInfo, SetVolumeInfo, VolumeInfo,
 };
-use kdx_proto::msg::gconsole::{self, Draw, DrawRecord, Key, Mouse, OpenWindow, Point, Rect};
+use kdx_proto::msg::gconsole::{
+    Draw, DrawRecord, GConsoleColor, Key, Mouse, OpenWindow, Point, Rect,
+};
 use kdx_proto::msg::news::{
     NewsMessage, NewsMessageChange, NewsMessageId, NewsMessages, NewsgroupEntry, NewsgroupId,
     NewsgroupInfo, PostNewsMessage,
@@ -239,7 +241,7 @@ macro_rules! inline {
     )*};
 }
 
-scalars!(u8 u16 u32 u64 i16 bool ErrorCode UserId MessageType Ipv4Addr Color gconsole::Color);
+scalars!(u8 u16 u32 u64 i16 bool ErrorCode UserId MessageType Ipv4Addr Color GConsoleColor);
 inline!(u16 i16 bool UserId);
 
 impl Inline for Vec<u8> {
@@ -352,7 +354,7 @@ impl Value for Privileges {
 }
 
 /// A status shows its byte, then its meaning if the binaries give one.
-impl Value for handshake::Status {
+impl Value for handshake::ProofStatus {
     fn value(&self, name: &str, out: &mut Out) {
         match self {
             Self::Other(byte) => out.line(name, format_args!("{byte:#x}")),

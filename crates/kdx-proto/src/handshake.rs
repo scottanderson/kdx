@@ -18,7 +18,7 @@ pub const PROTOCOL_TXP: [u8; 4] = *b"%TXP";
 /// The sub-protocol used between clients, servers, and trackers.
 pub const SUB_PROTOCOL_KDX: [u8; 4] = *b"%KDX";
 /// The sub-protocol a GConsole peer sends; the client then switches to
-/// [`Story::Hgc`](crate::challenge::Story::Hgc) and
+/// [`Story::GConsole`](crate::challenge::Story::GConsole) and
 /// [`Scramble::GConsole`](crate::session::Scramble::GConsole).
 pub const SUB_PROTOCOL_GCONSOLE: [u8; 4] = *b"%HGC";
 /// The only hello version that current programs accept.
@@ -62,7 +62,7 @@ pub enum HandshakeError {
     NameTooLong(usize),
     /// The peer's proof reports an error.
     #[error("peer rejected the handshake: {0:?}")]
-    Rejected(Status),
+    Rejected(ProofStatus),
     /// The proof does not match the account key or the challenge.
     #[error("authentication failed")]
     AuthFailed,
@@ -193,7 +193,7 @@ impl Hello {
 /// Result code at the end of a [`Proof`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Status {
+pub enum ProofStatus {
     /// The sender accepted our hello.
     Ok,
     /// The sender does not speak our protocol or sub-protocol.
@@ -206,7 +206,7 @@ pub enum Status {
     Other(u8),
 }
 
-impl Status {
+impl ProofStatus {
     /// Converts a wire byte.
     pub const fn from_byte(byte: u8) -> Self {
         match byte {
@@ -230,6 +230,10 @@ impl Status {
     }
 }
 
+/// The earlier name of [`ProofStatus`].
+#[deprecated(note = "use `ProofStatus`")]
+pub type Status = ProofStatus;
+
 /// The second message from each side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proof {
@@ -238,7 +242,7 @@ pub struct Proof {
     /// The challenge table bytes at the offset that the receiver asked for.
     pub response: [u8; RESPONSE_LEN],
     /// Whether the sender accepted the receiver's hello.
-    pub status: Status,
+    pub status: ProofStatus,
 }
 
 impl Proof {
@@ -254,12 +258,12 @@ impl Proof {
         Self {
             auth: compute_auth(key, peer_nonce),
             response,
-            status: Status::Ok,
+            status: ProofStatus::Ok,
         }
     }
 
     /// Builds the proof that rejects a peer's hello.
-    pub fn new_error(peer_nonce: &[u8; NONCE_LEN], status: Status) -> Self {
+    pub fn new_error(peer_nonce: &[u8; NONCE_LEN], status: ProofStatus) -> Self {
         let [_, _, _, _, n0, n1, n2, n3, ..] = *peer_nonce;
         let word = u32::from_le_bytes([n0, n1, n2, n3]) ^ 0x201f_7790;
         Self {
@@ -281,7 +285,7 @@ impl Proof {
         Ok(Self {
             auth: r.array().map_err(short)?,
             response: r.array().map_err(short)?,
-            status: Status::from_byte(r.u8().map_err(short)?),
+            status: ProofStatus::from_byte(r.u8().map_err(short)?),
         })
     }
 
@@ -306,7 +310,7 @@ impl Proof {
         own_nonce: &[u8; NONCE_LEN],
         expected_response: &[u8; RESPONSE_LEN],
     ) -> Result<(), HandshakeError> {
-        if self.status != Status::Ok {
+        if self.status != ProofStatus::Ok {
             return Err(HandshakeError::Rejected(self.status));
         }
         let auth = self.auth.ct_eq(&compute_auth(key, own_nonce));
@@ -402,12 +406,12 @@ mod tests {
 
     #[test]
     fn error_proof_round_trip() {
-        let proof = Proof::new_error(b"0123456789ab", Status::TooOld);
+        let proof = Proof::new_error(b"0123456789ab", ProofStatus::TooOld);
         let decoded = Proof::decode(&proof.encode()).unwrap();
         assert_eq!(decoded, proof);
         assert_eq!(
             decoded.verify(&AccountKey::EMPTY_PASSWORD, b"0123456789ab", &[0; 20]),
-            Err(HandshakeError::Rejected(Status::TooOld))
+            Err(HandshakeError::Rejected(ProofStatus::TooOld))
         );
     }
 }

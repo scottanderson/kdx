@@ -16,12 +16,12 @@ use crate::{open_tcp, Connection, Event, Login};
 ///
 /// Its requests and events are as cancel-safe as those of a [`Client`](crate::Client).
 #[derive(Debug)]
-pub struct Tracker<S = TcpStream> {
+pub struct TrackerClient<S = TcpStream> {
     conn: Connection<S>,
     events: VecDeque<Event>,
 }
 
-impl Tracker {
+impl TrackerClient {
     /// The default TCP and UDP port.
     pub const PORT: u16 = 10800;
 
@@ -35,7 +35,7 @@ impl Tracker {
     }
 }
 
-impl<S: AsyncRead + AsyncWrite + Unpin> Tracker<S> {
+impl<S: AsyncRead + AsyncWrite + Unpin> TrackerClient<S> {
     /// Logs in over `stream`, as [`Connection::connect_over`] does.
     pub async fn login_over(stream: S, login: &Login, table: ChallengeTable) -> Result<Self> {
         Ok(Self {

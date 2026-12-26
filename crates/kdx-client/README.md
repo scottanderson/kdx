@@ -5,7 +5,7 @@ An async library, on tokio, for writing clients of the Haxial KDX protocol.
 - `Connection` runs the handshake and sends raw session messages.
 - `Client` logs in to a server and offers typed requests: users, chats, files,
   news, and accounts.
-- `Tracker` does the same for a tracker.
+- `TrackerClient` does the same for a tracker.
 
 Each one connects over TCP, or takes a connected stream through a function whose
 name ends in `_over`: a proxy's tunnel, or an in-memory stream in a test. Any

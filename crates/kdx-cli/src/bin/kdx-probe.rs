@@ -15,7 +15,7 @@ use clap::Parser;
 use futures_util::{SinkExt, StreamExt};
 use kdx_client::{Connection, Login};
 use kdx_codec::{Frame, SessionCodec};
-use kdx_proto::handshake::{Status, GCONSOLE_SUB_VERSION, SUB_PROTOCOL_GCONSOLE};
+use kdx_proto::handshake::{ProofStatus, GCONSOLE_SUB_VERSION, SUB_PROTOCOL_GCONSOLE};
 use kdx_proto::msg::ServerInfo;
 use kdx_proto::session::{Header, MessageType, Scramble, Txids};
 use kdx_proto::{AccountKey, ChallengeTable, Story};
@@ -133,8 +133,10 @@ async fn drain(conn: &mut Connection, wait: Duration) -> Result<()> {
 /// Accepts one client as a GConsole peer, sends the requests, and prints what it sends.
 async fn listen(addr: &str, args: &Args) -> Result<()> {
     let table = match &args.table {
-        Some(path) => kdx_table::load(Story::Hgc, path)?,
-        None => kdx_table::cached(Story::Hgc).context("no cached GConsole story; pass --table")?,
+        Some(path) => kdx_table::load(Story::GConsole, path)?,
+        None => {
+            kdx_table::cached(Story::GConsole).context("no cached GConsole story; pass --table")?
+        }
     };
     let requests = parse_requests(&args.requests)?;
     let key = AccountKey::from_password(args.password.as_bytes());
@@ -178,7 +180,7 @@ async fn handshake(
     let acceptor = Acceptor::new(table)
         .with_sub_protocol(SUB_PROTOCOL_GCONSOLE)
         .with_sub_version(GCONSOLE_SUB_VERSION)
-        .with_reject(Status::Other(1));
+        .with_reject(ProofStatus::Other(1));
     let accepted = acceptor
         .accept(stream, |client| {
             println!(

@@ -127,3 +127,4 @@ libraries do the work, and the programs only configure them:
 - [Decide if the server sends the license reminder](issues/26-license-reminder.md)
 - [Test voice chat through the server](issues/27-voice.md)
 - [View display](issues/28-view-display.md)
+- [Choose one design for the two settings types](issues/29-settings-types.md)

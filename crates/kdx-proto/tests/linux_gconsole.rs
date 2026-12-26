@@ -2,7 +2,9 @@
 //! `admin`, connected to `kdx-probe --listen` as a GConsole peer.
 
 use kdx_proto::handshake::{Hello, Proof, GCONSOLE_SUB_VERSION, SUB_PROTOCOL_GCONSOLE};
-use kdx_proto::msg::gconsole::{Color, Draw, DrawRecord, Key, Mouse, OpenWindow, Point, Rect};
+use kdx_proto::msg::gconsole::{
+    Draw, DrawRecord, GConsoleColor, Key, Mouse, OpenWindow, Point, Rect,
+};
 use kdx_proto::session::{Header, MessageType, Scramble, SessionCipher};
 use kdx_proto::{AccountKey, Story};
 
@@ -26,7 +28,7 @@ fn of_type(messages: &[(Header, Vec<u8>)], kind: MessageType) -> Vec<&[u8]> {
 
 #[test]
 fn challenge_responses() {
-    let table = kdx_test_tables::table(Story::Hgc);
+    let table = kdx_test_tables::table(Story::GConsole);
     let (client, client_len) = Hello::decode(C2S).unwrap();
     let (peer, peer_len) = Hello::decode(S2C).unwrap();
     assert_eq!(
@@ -48,7 +50,7 @@ fn open_window() {
     let wire = of_type(&sent, MessageType::GCONSOLE_OPEN_WINDOW)[0];
     let open = OpenWindow::decode(wire).unwrap();
     assert_eq!((open.width, open.height), (0x200, 0x180));
-    assert_eq!(open.color, Color(0x0033_6699));
+    assert_eq!(open.color, GConsoleColor(0x0033_6699));
     assert_eq!(open.encode(), wire);
 }
 
@@ -75,7 +77,7 @@ fn draw() {
         DrawRecord::Polygon {
             id: 1,
             value_02: 0,
-            color: Color(0x0000_ff00),
+            color: GConsoleColor(0x0000_ff00),
             origin: Point { x: 0, y: 0 },
             points: vec![
                 Point { x: 0x110, y: 0xa0 },
