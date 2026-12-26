@@ -53,8 +53,13 @@ impl UserRecord {
     /// In `flags`, bit 1, which the server sets: the info text ended with the hidden marker.
     pub const MARKER: u8 = 0x02;
 
-    /// Decodes one record with its padding to 4 and returns it with its length.
-    pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
+    /// Decodes the payload of 100 Set Identity, 102 User Changed, or 103 User Joined.
+    pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
+        Ok(Self::decode_prefix(buf)?.0)
+    }
+
+    /// Decodes the record at the start of `buf` and returns it with its padded length.
+    pub fn decode_prefix(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         let user_id = UserId(r.u32()?);
@@ -94,7 +99,7 @@ impl UserRecord {
     pub fn decode_list(mut buf: &[u8]) -> Result<Vec<Self>, DecodeError> {
         let mut list = Vec::new();
         while !buf.is_empty() {
-            let (record, len) = Self::decode(buf)?;
+            let (record, len) = Self::decode_prefix(buf)?;
             list.push(record);
             buf = buf.get(pad4(len)..).unwrap_or_default();
         }

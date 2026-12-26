@@ -21,7 +21,7 @@ struct Side {
 }
 
 fn side(stream: &[u8]) -> Side {
-    let (hello, hello_len) = Hello::decode(stream).unwrap();
+    let (hello, hello_len) = Hello::decode_prefix(stream).unwrap();
     let proof = Proof::decode(&stream[hello_len..]).unwrap();
     Side {
         hello,
@@ -124,7 +124,7 @@ fn payloads() {
         let payload = payload.as_slice();
         match header.kind {
             MessageType::SET_IDENTITY => {
-                let (me, len) = UserRecord::decode(payload).unwrap();
+                let (me, len) = UserRecord::decode_prefix(payload).unwrap();
                 assert_eq!(len, payload.len());
                 assert_eq!(me.user_id, UserId(0));
                 assert_eq!(me.nick, b"kdx@gitbran.ch");

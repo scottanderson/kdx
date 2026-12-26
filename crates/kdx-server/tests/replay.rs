@@ -84,7 +84,7 @@ fn normalize(kind: MessageType, payload: &[u8]) -> String {
             return format!("{kind} {news:?}");
         }
         MessageType::NEWS_MESSAGE => {
-            let (mut message, _) = NewsMessage::decode(payload).unwrap();
+            let mut message = NewsMessage::decode(payload).unwrap();
             normalize_message(&mut message);
             return format!("{kind} {message:?}");
         }

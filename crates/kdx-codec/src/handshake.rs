@@ -55,7 +55,7 @@ impl Decoder for HandshakeCodec {
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Handshake>, Error> {
         match self.next {
-            Step::Hello => match Hello::decode(src) {
+            Step::Hello => match Hello::decode_prefix(src) {
                 Ok((hello, len)) => {
                     let key = src.get_u32();
                     src.advance(len - 4);

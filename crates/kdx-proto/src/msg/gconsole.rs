@@ -124,13 +124,13 @@ impl OpenWindow {
     }
 
     /// Encodes the payload.
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> [u8; Self::LEN] {
         let mut w = Writer::with_capacity(Self::LEN);
         w.u16(self.width)
             .u16(self.height)
             .u32(self.color.0)
             .bytes(&self.rest)
-            .finish()
+            .finish_array()
     }
 }
 

@@ -160,7 +160,7 @@ fn values_that_need_text_decode() {
 #[test]
 fn settings_records_decode() {
     let wire = TrackerEntry::default().encode().unwrap();
-    assert!(TrackerEntry::decode(&wire).is_ok());
+    assert!(TrackerEntry::decode_prefix(&wire).is_ok());
     let wire = AddressRule::default().encode().unwrap();
-    assert!(AddressRule::decode(&wire).is_ok());
+    assert!(AddressRule::decode_prefix(&wire).is_ok());
 }

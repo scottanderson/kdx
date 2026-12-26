@@ -346,7 +346,7 @@ impl State {
                     servers: state.registry.len() as u32,
                     ..TrackerStats::default()
                 };
-                Reply::Message(MessageType::TRACKERSERV_STATISTICS, stats.encode())
+                Reply::Message(MessageType::TRACKERSERV_STATISTICS, stats.encode().to_vec())
             }
             _ => Reply::None,
         }

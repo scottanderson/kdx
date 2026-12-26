@@ -68,7 +68,7 @@ fn read_one() {
     assert_eq!((id.group_id, id.message_id), (NewsgroupId(1), 2));
     assert_eq!(id.encode(), wire);
     let (_, wire) = one(&session, MessageType::NEWS_MESSAGE);
-    let (message, _) = NewsMessage::decode(wire).unwrap();
+    let message = NewsMessage::decode(wire).unwrap();
     assert_eq!(message.message_id, 2);
     assert_eq!(message.poster, b"kdx-rs");
     assert_eq!(message.login, b"admin");

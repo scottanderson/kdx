@@ -9,7 +9,7 @@ pub const PASSWORD: &[u8] = b"lab-only-pw!1";
 
 /// Decrypts every message after the hello and proof of one stream.
 pub fn messages(stream: &[u8], cipher: &SessionCipher) -> Vec<(Header, Vec<u8>)> {
-    let (_, hello_len) = Hello::decode(stream).unwrap();
+    let (_, hello_len) = Hello::decode_prefix(stream).unwrap();
     let mut at = hello_len + Proof::LEN;
     let mut out = Vec::new();
     while at < stream.len() {

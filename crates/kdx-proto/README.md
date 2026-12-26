@@ -17,6 +17,8 @@ notifications that one end sends, and never gives 0.
 
 Codecs decode a payload and encode it again byte for byte, keeping the bytes
 they do not understand. `Decoded` also keeps bytes that follow a message.
+A payload that belongs to only one message type implements `msg::Payload`, whose
+`TYPE` names it, so generic code can take the type and the payload together.
 
 ```rust
 use kdx_proto::msg::chat::ChatId;

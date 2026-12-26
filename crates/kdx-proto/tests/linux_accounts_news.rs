@@ -124,8 +124,8 @@ fn create_set_and_delete_newsgroup() {
 fn guest_login() {
     let c2s = include_bytes!("fixtures/linux-accounts-news-36078.c2s.bin");
     let s2c = include_bytes!("fixtures/linux-accounts-news-36078.s2c.bin");
-    let (client, client_len) = Hello::decode(c2s).unwrap();
-    let (server, server_len) = Hello::decode(s2c).unwrap();
+    let (client, client_len) = Hello::decode_prefix(c2s).unwrap();
+    let (server, server_len) = Hello::decode_prefix(s2c).unwrap();
     // Frame 94: no login name.
     assert!(client.name.is_empty());
     // Frames 98 and 99: both proofs use the empty password's key.

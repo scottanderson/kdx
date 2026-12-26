@@ -38,7 +38,7 @@ fn skpk() {
         assert_eq!(skpk.dcc_port, 10600);
         assert_eq!(skpk.connection_id, connection_id);
         assert_eq!(skpk.client_version, 1620);
-        assert_eq!(skpk.encode(), wire);
+        assert_eq!(skpk.encode()[..], wire);
     }
 }
 

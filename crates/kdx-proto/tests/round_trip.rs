@@ -53,7 +53,7 @@ macro_rules! fixture {
 fn reencode(kind: MessageType, p: &[u8]) -> Option<Vec<u8>> {
     type M = MessageType;
     let out = match kind {
-        M::USER_CHANGED | M::USER_JOINED => UserRecord::decode(p).unwrap().0.encode(),
+        M::USER_CHANGED | M::USER_JOINED => UserRecord::decode(p).unwrap().encode(),
         M::USER_INFO => UserInfo::decode(p).unwrap().encode(),
         M::CONNECTION_MONITOR_INFO => {
             MonitoredConnection::encode_list(&MonitoredConnection::decode_list(p).unwrap())
@@ -67,7 +67,7 @@ fn reencode(kind: MessageType, p: &[u8]) -> Option<Vec<u8>> {
             AccountListEntry::encode_list(&AccountListEntry::decode_list(p).unwrap())
         }
         M::NEWS_MESSAGES => NewsMessages::decode(p).unwrap().encode(),
-        M::NEWS_MESSAGE => NewsMessage::decode(p).unwrap().0.encode(),
+        M::NEWS_MESSAGE => NewsMessage::decode(p).unwrap().encode(),
         M::POST_NEWS_MESSAGE => PostNewsMessage::decode(p).unwrap().encode(),
         M::DELETE_NEWSGROUP | M::GET_NEWSGROUP | M::GET_NEWS_MESSAGES => {
             Ok(NewsgroupId::decode(p).unwrap().encode().to_vec())
@@ -279,7 +279,7 @@ fn nonzero_gaps_round_trip() {
     };
     let wire = with(user.encode().unwrap(), 3);
     gaps("102", wire, &[5..0x0a, 0x1b..0x1c, 0x1d..0x20], |p| {
-        UserRecord::decode(p).unwrap().0.encode().unwrap()
+        UserRecord::decode(p).unwrap().encode().unwrap()
     });
     let wire = UserDeparted::default().encode().to_vec();
     gaps("104", wire, &[5..8], |p| {
@@ -326,8 +326,8 @@ fn nonzero_gaps_round_trip() {
         client_version: 0,
         ignored: [0; 6],
     };
-    gaps("117", skpk.encode(), &[0x2a..0x30], |p| {
-        Skpk::decode(p).unwrap().encode()
+    gaps("117", skpk.encode().to_vec(), &[0x2a..0x30], |p| {
+        Skpk::decode(p).unwrap().encode().to_vec()
     });
     gaps(
         "1002",
@@ -713,7 +713,7 @@ fn nonzero_gaps_round_trip() {
     };
     let message_gaps = [0x10..0x18, 0x1a..0x1c, 0x1f..0x20, 0x21..0x24];
     gaps("610", message.encode().unwrap(), &message_gaps, |p| {
-        NewsMessage::decode(p).unwrap().0.encode().unwrap()
+        NewsMessage::decode(p).unwrap().encode().unwrap()
     });
     let messages = NewsMessages {
         messages: vec![message],
@@ -813,9 +813,9 @@ fn nonzero_gaps_round_trip() {
     );
     gaps(
         "721",
-        TrackerStats::default().encode(),
+        TrackerStats::default().encode().to_vec(),
         &[0x18..0x20, 0x2c..0x38],
-        |p| TrackerStats::decode(p).unwrap().encode(),
+        |p| TrackerStats::decode(p).unwrap().encode().to_vec(),
     );
 
     // GConsole: the padding after a record, and a record longer than its kind.

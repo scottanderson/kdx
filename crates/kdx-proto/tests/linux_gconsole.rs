@@ -29,8 +29,8 @@ fn of_type(messages: &[(Header, Vec<u8>)], kind: MessageType) -> Vec<&[u8]> {
 #[test]
 fn challenge_responses() {
     let table = kdx_test_tables::table(Story::GConsole);
-    let (client, client_len) = Hello::decode(C2S).unwrap();
-    let (peer, peer_len) = Hello::decode(S2C).unwrap();
+    let (client, client_len) = Hello::decode_prefix(C2S).unwrap();
+    let (peer, peer_len) = Hello::decode_prefix(S2C).unwrap();
     assert_eq!(
         (peer.sub_protocol, peer.sub_version),
         (SUB_PROTOCOL_GCONSOLE, GCONSOLE_SUB_VERSION)

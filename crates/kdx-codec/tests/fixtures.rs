@@ -145,7 +145,7 @@ fn decode(
 /// Decrypts the messages after the hello and proof with `kdx-proto` alone, as the proto tests do.
 fn reference(stream: &[u8], key: &AccountKey, scramble: Scramble) -> Vec<(Header, Vec<u8>)> {
     let cipher = SessionCipher::new(key).with_scramble(scramble);
-    let (_, hello_len) = Hello::decode(stream).unwrap();
+    let (_, hello_len) = Hello::decode_prefix(stream).unwrap();
     let mut at = hello_len + Proof::LEN;
     let mut out = Vec::new();
     while at < stream.len() {
@@ -243,7 +243,7 @@ fn reencode_byte_for_byte() {
 fn without_download_padding(stream: &[u8], key: &AccountKey, scramble: Scramble) -> Vec<u8> {
     let cipher = SessionCipher::new(key).with_scramble(scramble);
     let mut out = stream.to_vec();
-    let (_, hello_len) = Hello::decode(stream).unwrap();
+    let (_, hello_len) = Hello::decode_prefix(stream).unwrap();
     let mut at = hello_len + Proof::LEN;
     while at < stream.len() {
         let header = cipher
@@ -271,7 +271,7 @@ fn transfer_padding() {
         let key = key(name);
         let stream = read(name, dir);
         let cipher = SessionCipher::new(&key);
-        let (_, hello_len) = Hello::decode(&stream).unwrap();
+        let (_, hello_len) = Hello::decode_prefix(&stream).unwrap();
         let mut at = hello_len + Proof::LEN;
         let mut messages = Vec::new();
         while at < stream.len() {

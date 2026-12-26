@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use kdx_proto::msg::user::UserId;
-use kdx_proto::msg::{FilePath, Privilege, Status};
+use kdx_proto::msg::{EncodeError, FilePath, Payload, Privilege, Status};
 use kdx_proto::{ErrorCode, MessageType};
 
 use crate::error::Refusal;
@@ -32,6 +32,13 @@ pub(crate) enum Reply {
     Message(MessageType, Vec<u8>),
     /// 1 Status success with this value.
     Success(u32),
+}
+
+impl Reply {
+    /// A reply with `payload`, of the type that carries it.
+    fn of<P: Payload>(payload: &P) -> Result<Self, EncodeError> {
+        Ok(Self::Message(P::TYPE, payload.encode()?))
+    }
 }
 
 pub(crate) type Handled = Result<Reply, Refusal>;

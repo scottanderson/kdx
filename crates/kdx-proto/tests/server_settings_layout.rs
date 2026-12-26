@@ -130,7 +130,7 @@ fn tracker_entry_strings_follow_the_twelve_lengths() {
         record.extend(std::iter::repeat_n(b'a' + i, usize::from(i) + 1));
     }
     record.resize(record.len().next_multiple_of(4), 0);
-    let (entry, len) = TrackerEntry::decode(&record).unwrap();
+    let (entry, len) = TrackerEntry::decode_prefix(&record).unwrap();
     assert_eq!(len, record.len());
     assert_eq!(entry.name, b"a");
     assert_eq!(entry.comments, b"bb");

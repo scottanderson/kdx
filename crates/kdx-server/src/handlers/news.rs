@@ -236,14 +236,14 @@ pub(super) fn messages(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
             permissions: NewsMessages::POST,
             ..NewsMessages::default()
         };
-        return Ok(Reply::Message(MessageType::NEWS_MESSAGES, header.encode()?));
+        return Ok(Reply::of(&header)?);
     } else {
         return Err(Refusal(ErrorCode::ACCESS_DENIED));
     };
     let name = group.name.clone();
     drop(inner);
     ctx.record(MessageType::GET_NEWS_MESSAGES, &name);
-    Ok(Reply::Message(MessageType::NEWS_MESSAGES, reply.encode()?))
+    Ok(Reply::of(&reply)?)
 }
 
 /// 609 Get News Message.
@@ -262,10 +262,7 @@ pub(super) fn message(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         .rev()
         .find(|m| m.message_id == id.message_id)
         .ok_or(Refusal(ErrorCode::NOT_FOUND))?;
-    Ok(Reply::Message(
-        MessageType::NEWS_MESSAGE,
-        as_seen(&user, message).encode()?,
-    ))
+    Ok(Reply::of(&as_seen(&user, message))?)
 }
 
 /// The bytes that `message` takes in a group's archive.

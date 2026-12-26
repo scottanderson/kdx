@@ -190,8 +190,7 @@ async fn a_guest_logs_in_and_others_see_it() {
         .find(|u| u.user_id == visitor.info.user_id)
         .unwrap();
     assert_eq!(me.nick, b"visitor", "Guest has Use Any Name");
-    let (joined, _) =
-        UserRecord::decode(&event(&mut boss, MessageType::USER_JOINED).await).unwrap();
+    let joined = UserRecord::decode(&event(&mut boss, MessageType::USER_JOINED).await).unwrap();
     assert_eq!(joined.user_id, visitor.info.user_id);
     assert_eq!(joined.nick, b"visitor");
 }
@@ -244,8 +243,7 @@ async fn a_later_identity_goes_to_everyone() {
         .await
         .unwrap();
     for client in [&mut boss, &mut visitor] {
-        let (record, _) =
-            UserRecord::decode(&event(client, MessageType::USER_CHANGED).await).unwrap();
+        let record = UserRecord::decode(&event(client, MessageType::USER_CHANGED).await).unwrap();
         assert_eq!(record.nick, b"newname");
         assert_eq!(record.info, b"back soon");
         assert_eq!(record.flags, UserRecord::FADE, "the client sets only bit 2");

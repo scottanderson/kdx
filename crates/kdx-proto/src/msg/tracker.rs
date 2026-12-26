@@ -249,7 +249,7 @@ impl TrackerStats {
     }
 
     /// Encodes the payload.
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> [u8; Self::LEN] {
         Writer::with_capacity(Self::LEN)
             .u64(self.start_time)
             .u64(self.connections_accepted)
@@ -259,7 +259,7 @@ impl TrackerStats {
             .u32(self.connections)
             .u32(self.servers)
             .bytes(&self.ignored_2c)
-            .finish()
+            .finish_array()
     }
 }
 

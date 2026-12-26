@@ -401,14 +401,14 @@ fn dissect(
             .first_frame()
             .or_else(|| streams.iter().find_map(Stream::first_frame))
             .unwrap_or(0);
-        let (hello, len) = match Hello::decode(&stream.data).with_context(|| format!("{dir} hello"))
-        {
-            Ok(decoded) => decoded,
-            Err(err) => {
-                items.push(stop(frame, dir, err));
-                return Some(Vec::new());
-            }
-        };
+        let (hello, len) =
+            match Hello::decode_prefix(&stream.data).with_context(|| format!("{dir} hello")) {
+                Ok(decoded) => decoded,
+                Err(err) => {
+                    items.push(stop(frame, dir, err));
+                    return Some(Vec::new());
+                }
+            };
         items.push(Item {
             detail: field_lines(&hello),
             ..item(frame, dir, What::Hello)
