@@ -22,7 +22,7 @@ pub struct Newsgroup {
     /// Classes that may post.
     pub post_classes: u32,
     /// Bytes 0x20 to 0x23 of the record, which the server keeps and sends back.
-    pub classes_20: [u8; 4],
+    pub ignored_20: [u8; 4],
     /// The archive size in KiB, from 4 to 1024.
     pub size_limit_kib: u16,
     /// Name, at most 0x3f bytes.
@@ -42,7 +42,7 @@ impl Default for Newsgroup {
             time: 0,
             read_classes: 0,
             post_classes: 0,
-            classes_20: [0; 4],
+            ignored_20: [0; 4],
             size_limit_kib: 50,
             name: Vec::new(),
             description: Vec::new(),

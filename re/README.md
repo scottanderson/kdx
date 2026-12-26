@@ -250,6 +250,11 @@ Message types the protocol reference does not cover yet are listed in
 | `0x0805e324` | read the news file when the server starts |
 | `0x0805e790` | write all the newsgroups and their messages to the news file |
 | `0x0805ed88` | move old news into `News Archives` past 1.5 × the archive size |
+| `0x0805c8f8` / `0x0805ce60` / `0x0805cc24` | [600 Create Newsgroup](../docs/protocol/messages/news.md#m600) / [604 Set Newsgroup](../docs/protocol/messages/news.md#m604) / [602 Get Newsgroup](../docs/protocol/messages/news.md#m602) handlers |
+| `0x0805d038` / `0x0805d2e8` | [605 Get Newsgroup List](../docs/protocol/messages/news.md#m605) / [607 Get News Messages](../docs/protocol/messages/news.md#m607) handlers |
+| `0x0805d54c` / `0x0805d758` | [609 Get News Message](../docs/protocol/messages/news.md#m609) / [611 Post News Message](../docs/protocol/messages/news.md#m611) handlers |
+| `0x0805f09c` / `0x0805f230` | copy news records into [608 News Messages](../docs/protocol/messages/news.md#m608) / [610 News Message](../docs/protocol/messages/news.md#m610), without the login unless privilege 74 |
+| `0x0805e324` / `0x0805e790` | load / save the news file (`%KDX` `NUUZ`, version 2) |
 | `0x0805a110` | [222 Get Chat DCC Addresses](../docs/protocol/messages/chat.md#m222) |
 | `0x08058710` / `0x08058d74` / `0x08058eac` | [202 Join Chat](../docs/protocol/messages/chat.md#m202) / [207 Send Chat Text](../docs/protocol/messages/chat.md#m207) / [209 Set Chat Topic](../docs/protocol/messages/chat.md#m209); each checks one class bitmap of the chat |
 | `0x080591ac` / `0x080594dc` | [211 Chat Invite](../docs/protocol/messages/chat.md#m211) / [214 Get Chat List](../docs/protocol/messages/chat.md#m214) |
@@ -321,10 +326,14 @@ their TOC slots are `lwz rN,off(r2)` from the data section's start. Ghidra
 | `KDXClientBETA5-Lnx` | `0x0809607c` / `0x08096188` | GConsole: send [4200 Key](../docs/protocol/messages/gconsole.md#m4200) / [4201 Mouse](../docs/protocol/messages/gconsole.md#m4201) |
 | `KDXClientBETA5-Lnx` | `0x08069578` | tracker connection: sends [700 Get Tracker Group List](../docs/protocol/messages/tracker.md#m700)<br>dispatches:<br>[1 Status](../docs/protocol/messages/status.md#m1)<br>[107 Server Greeting](../docs/protocol/messages/session.md#m107)<br>[116 Your Address](../docs/protocol/messages/session.md#m116)<br>[701 Tracker Group List](../docs/protocol/messages/tracker.md#m701)<br>[703 Tracker Server List](../docs/protocol/messages/tracker.md#m703)<br>[711 TrackerServ Settings Info](../docs/protocol/messages/tracker.md#m711)<br>[713 Set TrackerServ Settings Done](../docs/protocol/messages/tracker.md#m713)<br>[721 TrackerServ Statistics](../docs/protocol/messages/tracker.md#m721) |
 | `KDXClientBETA5-Lnx` | `0x08068bcc` / `0x08068da0` / `0x08069ac4` | [701 Tracker Group List](../docs/protocol/messages/tracker.md#m701) handler / [703 Tracker Server List](../docs/protocol/messages/tracker.md#m703) handler / send [702 Get Tracker Server List](../docs/protocol/messages/tracker.md#m702) |
+| `KDXClientBETA5-Lnx` | `0x08089034` / `0x0808889c` | send [600 Create Newsgroup](../docs/protocol/messages/news.md#m600) or [604 Set Newsgroup](../docs/protocol/messages/news.md#m604) / send [611 Post News Message](../docs/protocol/messages/news.md#m611) |
+| `KDXClientBETA5-Lnx` | `0x080898d0` / `0x08089bb4` | [603 Newsgroup Info](../docs/protocol/messages/news.md#m603) / [606 Newsgroup List](../docs/protocol/messages/news.md#m606) handlers |
+| `KDXClientBETA5-Lnx` | `0x08089f4c` / `0x0808a300` | [608 News Messages](../docs/protocol/messages/news.md#m608) / [610 News Message](../docs/protocol/messages/news.md#m610) handlers |
 | `KDXClient1600-Win` | `0x0046d0b0` / `0x0046d430` | create connection object / set its payload limit |
 | `KDXClient1600-Win` | `0x00401000` | message type → name (jump table at `0x004c2c18`) |
 | `KDXClient1600-Win` | `0x0046e860` / `0x0046ed70` | session: receive and validate header (0x40075 if over the limit) / send header only |
 | `KDXClient1600-Win` | `0x00402310` | connect to a server; sets the payload limit to 0x100000 |
+| `KDXClient1600-Win` | `0x004347c0` | send [600 Create Newsgroup](../docs/protocol/messages/news.md#m600) or [604 Set Newsgroup](../docs/protocol/messages/news.md#m604) |
 | `KDXClient1600-Win` | `0x0041b970` / `0x00448830` | send [905 View Display Keyboard](../docs/protocol/messages/view-display.md#m905) keyboard / GConsole [4200 Key](../docs/protocol/messages/gconsole.md#m4200) |
 | `KDXClient1600-Win` | `0x00463870` / `0x00463970` | modifier bits from the key state / key code to character; both index the key code table at `0x004ff1e8` |
 | `KDXServer1600-Win` | `0x004170a0` | message type → name (jump table at `0x00471a18`) |

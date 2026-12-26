@@ -135,7 +135,7 @@ pub fn newsgroups(time: u64) -> Vec<Newsgroup> {
         time,
         read_classes: u32::MAX,
         post_classes: u32::MAX,
-        classes_20: [1, 0, 0, 0],
+        ignored_20: [1, 0, 0, 0],
         name: b"General News".to_vec(),
         messages: vec![welcome],
         ..Newsgroup::default()

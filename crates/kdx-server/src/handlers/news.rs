@@ -70,7 +70,7 @@ fn sent_group(payload: &[u8]) -> Result<NewsgroupInfo, Refusal> {
 fn apply(group: &mut Newsgroup, sent: &NewsgroupInfo) {
     group.read_classes = sent.read_classes;
     group.post_classes = sent.post_classes;
-    group.classes_20 = sent.ignored_20;
+    group.ignored_20 = sent.ignored_20;
     group.size_limit_kib = sent
         .size_limit_kib
         .clamp(SIZE_LIMITS_KIB.0, SIZE_LIMITS_KIB.1);
@@ -136,7 +136,7 @@ pub(super) fn get(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         time: group.time,
         read_classes: group.read_classes,
         post_classes: group.post_classes,
-        ignored_20: group.classes_20,
+        ignored_20: group.ignored_20,
         message_count: count_u16(group.messages.len()),
         size_limit_kib: group.size_limit_kib,
         name: group.name.clone(),
