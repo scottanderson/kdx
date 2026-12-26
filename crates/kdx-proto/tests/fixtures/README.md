@@ -196,6 +196,17 @@ A's DCC listener. Both are Client 1.620 for Linux.
 | 45702 | the primary connection, with no password: both [117 SKPK](../../../../docs/protocol/messages/session.md#m117)s, [100 Set Identity](../../../../docs/protocol/messages/session.md#m100), and [300 Send Private Message](../../../../docs/protocol/messages/private-messages.md#m300) |
 | 43114 | B's server connection, logged in as guest with no password: both [223 Chat DCC Addresses](../../../../docs/protocol/messages/chat.md#m223) |
 
+`win-view-display-<port>.c2s.bin` and `.s2c.bin` come from
+`captures/win-view-display.pcapng`, where Client 1.620 for Linux logged in as
+admin to Server 1.600 for Windows under Wine. The view display connection uses
+the session key from 52144's
+[105 Server Info](../../../../docs/protocol/messages/session.md#m105).
+
+| Port | Messages |
+|---|---|
+| 52144 | the login connection |
+| 36564 | [900 Open View Display](../../../../docs/protocol/messages/view-display.md#m900)<br>[902 View Display Params](../../../../docs/protocol/messages/view-display.md#m902)<br>one [903 View Display Update](../../../../docs/protocol/messages/view-display.md#m903)<br>moves and a click in [904 View Display Mouse](../../../../docs/protocol/messages/view-display.md#m904)<br>`abc` in [905 View Display Keyboard](../../../../docs/protocol/messages/view-display.md#m905) |
+
 `kdx-dissect --audit` re-encodes each payload it decodes and flags the
 types with no codec (`no codec`) or whose bytes don't come back byte for
 byte (`mismatch`, a codec bug). The codecs keep padding and unknown bytes,

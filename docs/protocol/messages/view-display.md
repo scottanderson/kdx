@@ -45,15 +45,33 @@ If a viewer's send queue grows past 0x800000 bytes, the server drops the viewer
 with 0x40076.
 
 ## <a id="m901"></a>901 Close View Display
-Initiator: Client. It has no handler. To close the display, the client closes
-the connection, and sends no [901 Close View Display](#m901). <!-- [O frame 420]
--->
+Initiator: none. No client sends it, and no server handles it. <!-- [S] -->
+To close the display, the client closes the connection. <!-- [O frame 420] -->
+Client 1.620 beta 5 and Client 1.600 for Windows send only
+[900 Open View Display](#m900),
+[904 View Display Mouse](#m904), and
+[905 View Display Keyboard](#m905)
+on the connection. <!-- [S client `FUN_0806f9d8`,
+`FUN_0806fc68`, `FUN_0806f1f4`, client `FUN_0041c210`, `FUN_0041c430`,
+`FUN_0041b970`] --> The transfer dispatchers of Server 1.620 and Server 1.600
+for Windows have no case for it. <!-- [S `FUN_08052194`, `FUN_00407ef0`] -->
+
+The servers use the number only as a kind of history record. When a view display
+connection ends, the server writes a record of kind 901 (0x385), as it writes
+0xba or 0xbb when a download or upload is cut off. <!-- [S `FUN_0804a930`,
+`FUN_00401310`] --> When the display opens, it writes a record of kind 900.
+<!-- [S `FUN_0805c0f0`, `FUN_00418dc0`] --> Each record also goes to the
+clients that are joined to the history, in [183 Server History
+Added](administration.md#m183). <!-- [S `FUN_08061d80`] --> Server 1.620 for
+Linux never writes these two records, because its [900 Open View
+Display](#m900) fails before that point. <!-- [S `FUN_0805c0f0`,
+`FUN_080996d8`] -->
 
 Struct `CloseViewDisplay` (dynamic):<a id="sCloseViewDisplay"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | rest | `u8[]` | `ignored` | Unknown, because nothing sends or handles it. |
+| 0x00 | rest | `u8[]` | `ignored` | Nothing sends or reads it. <!-- [S] --> |
 
 ## <a id="m902"></a>902 View Display Params
 Initiator: Server. Reply to [900 Open View Display](#m900).
@@ -63,7 +81,12 @@ Struct `ViewDisplayParams` (16 bytes):<a id="sViewDisplayParams"></a>
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
 | 0x00 | 4 | `u32` | `flags` | Bit 0 is set if the viewer can control the display (Control Display, 67). Admin gets 1. <!-- [O frame 107] --> |
-| 0x04 | 12 | `u8[12]` | `ignored` | 0 as sent. |
+| 0x04 | 12 | `u8[12]` | `ignored` | Unused: the servers write 0, and the clients don't read it. <!-- [S] --> |
+
+Both servers set only bit 0 of `flags`, and write the other 12 bytes as 0.
+<!-- [S `FUN_0805c0f0`, `FUN_00418dc0`] --> Both clients check that the payload
+has at least 16 bytes, and then read only bit 0 of byte 3. <!-- [S client
+`FUN_0806f9d8`, client `FUN_0041c060`] -->
 
 ## <a id="m903"></a>903 View Display Update
 Initiator: Server. It comes after [902 View Display Params](#m902) in reply to
@@ -145,11 +168,11 @@ Struct `ViewDisplayMouse` (12 bytes):<a id="sViewDisplayMouse"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 4 | `u32` | `modifiers` | As in [905 View Display Keyboard](#m905). The bits of Client 1.620 beta 5 are unknown. <!-- [I] --> |
+| 0x00 | 4 | `u32` | `modifiers` | As in [905 View Display Keyboard](#m905), and two click bits from Client 1.620 beta 5. <!-- [S client `FUN_08116c10`] --> |
 | 0x04 | 2 | `u16` | `x` | In screen pixels. |
 | 0x06 | 2 | `u16` | `y` |  |
-| 0x08 | 2 | `u16` | `wheel` | The event field that [4201 Mouse](gconsole.md#m4201) sends as its wheel. 0 for clicks and moves. <!-- [O] --> |
-| 0x0a | 1 | `u8` | `button` | 1 left, 2 right, 3 middle <!-- [S `FUN_00420270`] --> |
+| 0x08 | 2 | `i16` | `wheel` | For kind 4: 0x78 (120) for a step up, 0xff88 (-120) for a step down. 0 for clicks and moves. <!-- [S client `FUN_08116c10`; O] --> |
+| 0x0a | 1 | `u8` | `button` | 1 left, 2 right, 3 middle; 0 for moves. <!-- [S `FUN_00420270`, client `FUN_08116c10`] --> |
 | 0x0b | 1 | `u8` | `kind` | 1 down, 2 up, 3 move, 4 wheel <!-- [S `FUN_0805c344`] --> |
 
 A click is kind 1, then kind 2, both with button 1. Moves have button 0. <!-- [O
@@ -158,12 +181,29 @@ the next [903 View Display Update](#m903) in less than 100 ms. If [902 View
 Display Params](#m902) did not allow control, the client sends nothing, and
 shows "You do not have access to control" on a click.
 
+Client 1.620 beta 5 fills the fields from X events: <!-- [S client
+`FUN_08116c10`, `FUN_0806fc68`] -->
+
+- X buttons 1, 2, and 3 (left, middle, right) become buttons 1, 3, and 2.
+- The wheel, X buttons 4 and 5, becomes kind 4 with button 4 (up) or 5 (down)
+  and a wheel of 120 or -120. The client does this for the button release as
+  well as the press, so each step of the wheel probably sends two kind 4
+  messages. <!-- [S client `FUN_08113a14`; I] -->
+- A button press within 450 ms and 4 pixels of the one before sets modifier bit
+  0x10000 for the second click, and 0x20000 for the third.
+- Kind 3 comes from a move, and also when the pointer enters the view.
+
+Client 1.600 for Windows fills the same fields from its own events, with the
+same kinds. <!-- [S client `FUN_0041c430`] -->
+
 The server changes the message back into the client's input event: kinds 1 to 4
 become events 9, 10, 13, and 14. <!-- [S `FUN_0805c344`, `FUN_00418fc0`] -->
 Server 1.600 for Windows plays the event with `mouse_event`, with x and y scaled
 by its screen size to the absolute range 0 to 0xffff. <!-- [S `FUN_00420270`]
---> Modifier bit 0x10 makes any button the right button. The Windows server
-ignores kind 4, the wheel, and the Linux server ignores all of the message.
+--> Modifier bit 0x10 makes any button the right button, so a click with the
+Windows key held is a right click. The Windows server ignores kind 4, the
+wheel, the click bits, and the other modifiers. The Linux server ignores all of
+the message.
 
 ## <a id="m905"></a>905 View Display Keyboard
 Initiator: Client, on the view display connection. Privilege: Control
@@ -173,16 +213,42 @@ Struct `ViewDisplayKeyboard` (12 bytes):<a id="sViewDisplayKeyboard"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | 4 | `u32` | `modifiers` | From Client 1.600: Ctrl 0x21, Alt 2, Shift 8, Caps Lock 4, Windows 0x30. <!-- [S client `FUN_00463870`] --> The bits of Client 1.620 beta 5 are unknown. <!-- [I] --> |
-| 0x04 | 2 | `u16` | `character` | <!-- [O] --> |
-| 0x06 | 2 | `u16` | `key_code` | From Client 1.620, `a` is 4, `b` 5, and `c` 6. <!-- [O] --> |
-| 0x08 | 3 | `u8[3]` | `ignored` | 0 as sent. |
+| 0x00 | 4 | `u32` | `modifiers` | Control 0x21, Alt 2, Caps Lock 4, Shift 8, Windows or Super 0x30, from both clients. <!-- [S client `FUN_08116398`, client `FUN_00463870`] --> |
+| 0x04 | 2 | `u16` | `character` | The character typed, such as 0x61 for `a`; 0 on key up. <!-- [S client `FUN_0811667c`; O] --> |
+| 0x06 | 2 | `u16` | `key_code` | From Client 1.620, `a` is 4, `b` 5, and `c` 6, and 0 on key up; see below. <!-- [O] --> |
+| 0x08 | 3 | `u8[3]` | `ignored` | Unused: the clients write 0, and the servers don't read it. <!-- [S] --> |
 | 0x0b | 1 | `u8` | `kind` | 1 key down, 2 key up, 3 key repeat. <!-- [S `FUN_0805c498`] --> |
+
+Both clients write bytes 0x08 to 0x0a as 0. <!-- [S client `FUN_0806f1f4`,
+client `FUN_0041b970`] --> Neither server reads them. <!-- [S
+`FUN_0805c498`, `FUN_00419110`] -->
+
+Client 1.620 beta 5 maps the X modifier state: Control to 0x21, Lock to 4, Shift
+to 8, Mod1 (Alt) to 2, and Mod4 (Super) to 0x30. <!-- [S client `FUN_08116398`]
+--> These are the same bits as those of Client 1.600 for Windows. X gives the
+state from before the event, so a key down of Shift itself has no Shift bit.
+<!-- [I] --> The same bits go in [904 View Display Mouse](#m904). <!-- [S client
+`FUN_08116c10`] --> Control and Windows both set 0x20, so a reader tells them
+apart by all the bits of each: 0x21 is Control, and 0x30 is Windows. <!-- [I] -->
+
+Client 1.620 beta 5 sends only kinds 1 and 2: X gives a held key as more key
+downs and key ups, and the client makes no kind 3.
+<!-- [S client `FUN_0811667c`] --> Client 1.600 for Windows sends kind 3 for a
+key down message whose repeat count is 2 or more. <!-- [S client `FUN_00461850`]
+--> Windows usually gives each repeat its own key down message with a count of
+1, so kind 3 is probably rare. <!-- [I] -->
 
 When the user types `abc`, the client sends `0061 0004`, `0062 0005`, and `0063
 0006` with kind 1. After each one comes a kind 2 that is zero except for the
 kind. <!-- [O frames 312 to 322] --> After kind 1, the server sends the next
 [903 View Display Update](#m903) in less than 100 ms.
+
+The key ups in frames 314, 318, and 322 have key code 0. <!-- [O] --> This
+disagrees with the client's code: for a key up, Client 1.620 beta 5 looks up the
+keysym of the key again and sends its usage, so the key up of `a` should carry
+4. <!-- [S client `FUN_0811667c`] --> The cause is not known. Possibly the key map
+changed between key down and key up, as it can when a tool types the keys.
+<!-- [I] -->
 
 The server changes kinds 1 to 3 back into events 5, 6, and 7. <!-- [S
 `FUN_0805c498`, `FUN_00419110`] --> Server 1.600 for Windows ignores the
