@@ -7,6 +7,7 @@ a server built on them, compatible with the original KDX Server 1.620, Client
 - `README.md`: the repository layout
 - `docs/PLAN.md`: phases, licensing, and open work
 - `docs/protocol/*.md`: the protocol spec
+- `docs/divergences.md`: where our programs differ from the originals
 - `lab/README.md`: how to run the original programs and capture traffic
 - `re/README.md`: the Ghidra tooling and a table of server address landmarks
 - `vendor/MANIFEST.md`: where each Haxial archive comes from, with checksums
@@ -69,6 +70,8 @@ Put details in those files. Keep this file to rules.
 - Put each verified fact in `docs/protocol/`, never in `re/out/`. Add new
   landmarks to the table in `re/README.md`.
 - Mark a fact as verified only after a test or a capture confirms it.
+- When our programs differ from the originals on purpose, log the difference
+  in `docs/divergences.md`.
 - Wrap Markdown prose at 80 columns. An evidence tag or other HTML comment
   doesn't count toward the 80, so a short claim can keep its tag on the same
   line. When a sentence lists several links, start each link on its own line

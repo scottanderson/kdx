@@ -58,7 +58,7 @@ mod tests {
         let admin = TestClient::login(&server, b"admin").await;
         let state = server.state();
         let peer = state.user(admin.user_id).unwrap().address;
-        let (user_id, mut rx, _closing) = state.connect(peer);
+        let (user_id, mut rx, ..) = state.connect(peer).unwrap();
         let ctx = Ctx::new(state, admin.user_id, peer);
         let message = PrivateMessage {
             user_id,

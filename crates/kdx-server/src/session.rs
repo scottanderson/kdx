@@ -11,12 +11,12 @@ use kdx_codec::{Frame, SessionCodec};
 use kdx_proto::handshake::{
     Hello, Status, CLIENT_SUB_VERSION, SERVER_SUB_VERSION, SUB_PROTOCOL_KDX,
 };
-use kdx_proto::msg::admin::{Account, AccountClass};
+use kdx_proto::msg::admin::{Account, AccountClass, RcvBroadcast};
+use kdx_proto::msg::server_info::AddressRule;
 use kdx_proto::msg::{Privilege, UserRecord};
 use kdx_proto::session::{Header, Incoming, Txids};
 use kdx_proto::{AccountKey, MessageType};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
 use tokio_util::codec::Framed;
 
@@ -24,7 +24,9 @@ use crate::account::{account_color, account_with_class, effective_privileges};
 use crate::error::{Causes, StoreError};
 use crate::event::ServerEvent;
 use crate::handlers::{self, Ctx, Reply};
-use crate::state::{Outgoing, SharedState, User};
+use crate::limits::{self, FloodStep, RequestFlood};
+use crate::queue::{self, Outgoing};
+use crate::state::{SharedState, User};
 use crate::Acceptor;
 
 /// The proof status Server 1.620 sends for a failed login.
@@ -47,7 +49,13 @@ pub(crate) async fn serve<S>(state: Arc<SharedState>, stream: S, peer: SocketAdd
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    let (user_id, rx, mut closing) = state.connect(peer);
+    let (user_id, rx, full, mut closing) = match state.connect(peer) {
+        Ok(connected) => connected,
+        Err(reason) => {
+            tracing::info!("{peer}: refused: {reason:?}");
+            return;
+        }
+    };
     let _listed = Listed {
         state: &state,
         user_id,
@@ -55,23 +63,25 @@ where
     let ctx = Ctx::new(&state, user_id, peer);
     tokio::select! {
         () = connection(&ctx, stream, rx) => {}
+        () = full.wait() => tracing::info!("{peer}: user {user_id}: send queue full"),
         () = closing.wait() => tracing::info!("{peer}: user {user_id} did not read in time"),
     }
     ctx.flush_records();
 }
 
 /// Logs a connection in and serves it until it closes.
-async fn connection<S>(ctx: &Ctx<'_>, stream: S, rx: UnboundedReceiver<Outgoing>)
+async fn connection<S>(ctx: &Ctx<'_>, stream: S, rx: queue::Receiver)
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let Ctx { user_id, peer, .. } = *ctx;
+    let flood = RequestFlood::new(ctx.state.seconds());
     let handshake_timeout = ctx.state.config().handshake_timeout;
     match timeout(handshake_timeout, login(ctx, stream)).await {
         Err(_) => tracing::debug!("{peer}: handshake timed out"),
         Ok(None) => {}
         Ok(Some((framed, Login::Account))) => {
-            if let Err(err) = run(ctx, framed, rx).await {
+            if let Err(err) = run(ctx, framed, rx, flood).await {
                 tracing::debug!("{peer}: user {user_id}: {err}");
             }
             tracing::info!("{peer}: user {user_id} left");
@@ -257,6 +267,9 @@ async fn log_in(ctx: &Ctx<'_>, name: &[u8], key: &AccountKey) -> bool {
         class_index: account.class_index,
         privileges,
         session_key,
+        flood_limit: class
+            .as_ref()
+            .map_or(limits::DEFAULT_FLOOD_LIMIT, |c| c.flood_protection),
         ..before
     });
     if !privileges.contains(Privilege::UseAnyName) && !account.name.is_empty() {
@@ -289,7 +302,8 @@ fn is_activity(kind: MessageType) -> bool {
 async fn run<S>(
     ctx: &Ctx<'_>,
     mut framed: Session<S>,
-    mut rx: UnboundedReceiver<Outgoing>,
+    mut rx: queue::Receiver,
+    mut flood: RequestFlood,
 ) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -310,6 +324,23 @@ where
                     Err(kdx_codec::Error::Truncated) => return Ok(()),
                     Err(err) => return Err(err.to_string().into()),
                 };
+                let limit = ctx.user().map_or(limits::DEFAULT_FLOOD_LIMIT, |u| u.flood_limit);
+                let warning = match flood.count(limit, ctx.state.seconds()) {
+                    None => None,
+                    Some(FloodStep::Warning) => Some(ctx.state.providers().policy.flood_warning()),
+                    Some(FloodStep::FinalWarning) => Some(ctx.state.providers().policy.flood_final_warning()),
+                    Some(FloodStep::Ban) => {
+                        ban_flooder(ctx).await;
+                        return Ok(());
+                    }
+                };
+                if let Some(text) = warning {
+                    let notice = RcvBroadcast {
+                        text: text[..text.len().min(0xff)].to_vec(),
+                        ..RcvBroadcast::default()
+                    };
+                    send(&mut framed, txids.next(MessageType::RCV_BROADCAST_MESSAGE), notice.encode().into()).await?;
+                }
                 let Incoming::Request(request) = header.classify() else {
                     continue;
                 };
@@ -352,8 +383,29 @@ where
     }
 }
 
+/// Bans the address of a user who went on flooding, for 2 hours.
+async fn ban_flooder(ctx: &Ctx<'_>) {
+    let Some(user) = ctx.user() else {
+        return;
+    };
+    tracing::info!("{}: user {} banned for flooding", ctx.peer, ctx.user_id);
+    let mut address = ctx.peer.ip().to_string().into_bytes();
+    address.truncate(0x7f);
+    let rule = AddressRule {
+        expires: crate::time::now() + FLOOD_BAN_MS,
+        address,
+        name: user.record.nick,
+        comments: ctx.state.providers().policy.flood_ban_comments().to_vec(),
+        ..AddressRule::default()
+    };
+    ctx.state.add_rule(rule).await;
+}
+
+/// How long a flood ban lasts: 2 hours, in milliseconds.
+const FLOOD_BAN_MS: u64 = 7_200_000;
+
 /// Serves a transfer connection, which no request type uses yet, until it or its user closes.
-async fn run_transfer<S>(mut framed: Session<S>, mut rx: UnboundedReceiver<Outgoing>) -> Result<()>
+async fn run_transfer<S>(mut framed: Session<S>, mut rx: queue::Receiver) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {

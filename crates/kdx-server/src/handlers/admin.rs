@@ -161,10 +161,7 @@ async fn ban(ctx: &Ctx<'_>, requester: &User, target: &User, seconds: u32) {
         comments,
         ..AddressRule::default()
     };
-    let config = ctx.state.update_config(|c| c.address_rules.push(rule));
-    if let Err(err) = ctx.state.providers().settings.save(&config).await {
-        tracing::warn!("{}: can't keep the ban: {}", ctx.peer, Causes(&err));
-    }
+    ctx.state.add_rule(rule).await;
 }
 
 /// 152 Get User Info.
@@ -330,7 +327,8 @@ mod tests {
 
     use super::*;
     use crate::closing::GRACE;
-    use crate::state::Outgoing;
+    use crate::limits::Rejection;
+    use crate::queue::Outgoing;
     use crate::testing::{self, TestClient};
 
     #[test]
@@ -338,7 +336,7 @@ mod tests {
         let server = testing::server();
         let state = server.state();
         let address = "192.0.2.1:5".parse().unwrap();
-        let (user_id, mut rx, _) = state.connect(address);
+        let (user_id, mut rx, ..) = state.connect(address).unwrap();
         state.log_in(state.user(user_id).unwrap());
         join_history(&Ctx::new(state, user_id, address)).unwrap();
         state.record(user_id, MessageType::GET_USER_INFO, &[]);
@@ -353,6 +351,37 @@ mod tests {
                 MessageType::SERVER_HISTORY_ADDED
             ]
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_ban_holds_for_an_address_from_a_dual_stack_listener() {
+        const MAPPED: &str = "[::ffff:192.0.2.9]:5";
+        let server = testing::server();
+        let mut events = server.state().subscribe();
+        let mut admin = TestClient::login(&server, b"admin").await;
+        let target = TestClient::login_from(MAPPED, &server, b"guest").await;
+        let request = DisconnectUser {
+            user_id: target.user_id,
+            ban_seconds: 60,
+            ..DisconnectUser::default()
+        };
+        admin
+            .request(MessageType::DISCONNECT_USER, &request.encode().unwrap())
+            .await;
+        target.serving.await.unwrap();
+        let (_ours, theirs) = tokio::io::duplex(1);
+        server.serve(theirs, MAPPED.parse().unwrap()).await;
+        let mut last = None;
+        while let Ok(event) = events.try_recv() {
+            last = Some(event);
+        }
+        assert!(matches!(
+            last,
+            Some(ServerEvent::Rejected {
+                reason: Rejection::Banned,
+                ..
+            })
+        ));
     }
 
     #[tokio::test(start_paused = true)]

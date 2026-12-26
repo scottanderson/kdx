@@ -483,19 +483,25 @@ pub(super) fn dcc_addresses(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
 
 #[cfg(test)]
 mod tests {
+    use std::net::SocketAddr;
+
     use kdx_proto::msg::user::UserDeparted;
 
     use super::*;
-    use crate::state::Outgoing;
+    use crate::queue::Outgoing;
     use crate::testing;
 
     #[test]
     fn a_member_list_has_no_user_whose_departure_came_first() {
         let server = testing::server();
         let state = server.state();
-        let address = "192.0.2.1:5".parse().unwrap();
-        let log_in = || {
-            let (user_id, rx, _) = state.connect(address);
+        // Each user comes from their own address, so that no limit refuses them.
+        let address = |n: u16| {
+            let [high, low] = n.to_be_bytes();
+            SocketAddr::from(([10, 0, high, low], 5))
+        };
+        let log_in = |n| {
+            let (user_id, rx, ..) = state.connect(address(n)).unwrap();
             let mut user = state.user(user_id).unwrap();
             user.privileges.insert(Privilege::Override);
             state.log_in(user);
@@ -505,12 +511,12 @@ mod tests {
             chat_id: PUBLIC_CHAT,
             ..JoinChat::default()
         };
-        let as_user = |user_id| Ctx::new(state, user_id, address);
-        let (reader, mut rx) = log_in();
+        let as_user = |user_id| Ctx::new(state, user_id, address(0));
+        let (reader, mut rx) = log_in(0);
         std::thread::scope(|s| {
             let leaving = s.spawn(|| {
-                for _ in 0..500 {
-                    let (user_id, _rx) = log_in();
+                for n in 1..=500 {
+                    let (user_id, _rx) = log_in(n);
                     super::join(&as_user(user_id), &join.encode()).unwrap();
                     state.remove(user_id);
                 }

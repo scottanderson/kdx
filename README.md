@@ -36,7 +36,7 @@ for each claim.
 | `kdx-tracker` | The tracker library, with its program | [crates/kdx-tracker/README.md](crates/kdx-tracker/README.md) |
 | `kdx-dissect` | The capture dissector | [crates/kdx-dissect/README.md](crates/kdx-dissect/README.md) |
 | `kdx-test-tables` | Gives the tests the challenge tables | [crates/kdx-test-tables/README.md](crates/kdx-test-tables/README.md) |
-| `kdx-server` | The server library; so far, login, the user list, accounts, chat, news, and administration | [crates/kdx-server/README.md](crates/kdx-server/README.md) |
+| `kdx-server` | The server library; so far, login, the user list, accounts, chat, news, administration, and the limits | [crates/kdx-server/README.md](crates/kdx-server/README.md) |
 | `kdx-daemon` | Empty placeholder for the server program | [crates/kdx-daemon/README.md](crates/kdx-daemon/README.md) |
 
 The libraries are the main product: any Rust program can speak KDX with a
@@ -56,6 +56,8 @@ them on the crates in their own projects.
   and [GConsole](docs/protocol/gconsole.md): one page for each kind of
   connection.
 - [Plan](docs/PLAN.md): the phases and what is open.
+- [Divergences](docs/divergences.md): where our programs differ from the
+  originals on purpose.
 - [Contributing](CONTRIBUTING.md): the checks, doc conventions, commits, and
   legal rules.
 - [Lab](lab/README.md): run the original programs in a sandbox and capture their

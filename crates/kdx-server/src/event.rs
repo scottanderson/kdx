@@ -4,6 +4,8 @@ use std::net::SocketAddr;
 
 use kdx_proto::msg::admin::HistoryRecord;
 
+use crate::limits::Rejection;
+
 /// Something that happened, sent to each [`SharedState::subscribe`](crate::SharedState::subscribe) receiver.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -16,6 +18,13 @@ pub enum ServerEvent {
         login: Vec<u8>,
         /// The client's address.
         address: SocketAddr,
+    },
+    /// The server closed a new connection before its handshake.
+    Rejected {
+        /// The client's address.
+        address: SocketAddr,
+        /// Why.
+        reason: Rejection,
     },
     /// A client failed the handshake.
     LoginFailed {
