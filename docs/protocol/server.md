@@ -16,14 +16,31 @@ This is the main connection, between a client and a KDX server on TCP port
    `captures/linux-first-connect.pcapng` frames 8, 10] -->
 2. The login name selects the account. An empty name is the `guest` account. A
    name of `0x00` and a 4-byte user ID attaches a transfer connection to a user
-   who is logged in; see [transfers.md](transfers.md). <!-- [S `FUN_0805270c`]
-   -->
+   who has sent [100 Set Identity](messages/session.md#m100); see
+   [transfers.md](transfers.md). <!-- [S `FUN_0805270c`] --> The login checks
+   are in [handshake.md](handshake.md#login-names).
 3. Messages follow. Each is a 16-byte header and a payload, encrypted with the
    account key; see [framing.md](framing.md). <!-- [S; O] -->
 4. The client sends [100 Set Identity](messages/session.md#m100), and the server
    answers with the user list and the server info.
    [sequences.md](sequences.md#login) gives the full exchange. <!-- [O
    `captures/linux-first-connect.pcapng` frames 23, 24] -->
+
+The server puts each connection in its user list as soon as it accepts it,
+before the handshake: <!-- [S `FUN_08052ad0`] -->
+
+- The connection gets the next user ID from a 16-bit counter that starts at 1,
+  wraps to 1 after 0xffff, and skips the IDs that connections in the list
+  already have.
+- Its nick is "unnamed", made unique as [Nicks](messages/session.md#nicks)
+  says, and its background color is `ff ff ff`.
+- [101 User List](messages/session.md#m101) shows it from then on. Until the
+  handshake ends, messages to it are lost. <!-- [S `FUN_0804ad64`] -->
+- When it closes, all users get [104 User Departed](messages/session.md#m104),
+  even if it never logged in. <!-- [S `FUN_0804a930`] -->
+
+A transfer connection leaves the list when it attaches to its user; see
+[transfers.md](transfers.md#connecting). <!-- [S `FUN_0805270c`] -->
 
 ## Requests and replies
 

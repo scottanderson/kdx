@@ -1,6 +1,6 @@
 # The server core and login
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 Add a `Server` to `kdx-server`, with what every connection needs:
@@ -47,3 +47,28 @@ Serve these as well:
 
 Done when `kdx-client` logs in to it as guest and as admin, in a test, and gets
 the login sequence above.
+
+## Comments
+
+Done. The docs gained what the handlers of Server 1.620 do that they lacked:
+
+- [100 Set Identity](../../../docs/protocol/messages/session.md#m100): the
+  malformed payloads it ignores, the fields it takes, the greeting condition,
+  and how nicks are made unique.
+- The user list holds every connection from the moment the server accepts it
+  (`docs/protocol/server.md`), and
+  [104 User Departed](../../../docs/protocol/messages/session.md#m104) goes out
+  when any of them closes.
+- The login checks (`docs/protocol/handshake.md`) and the privileges at login,
+  with the Override expansion (`docs/protocol/privileges.md`).
+- A transfer connection needs a user who has sent
+  [100 Set Identity](../../../docs/protocol/messages/session.md#m100).
+
+`kdx-server` has a `Server` with the core. The tests in
+`crates/kdx-server/tests/server.rs` log in as guest and as admin with
+`kdx-client`, and check the login sequence in order. They run on loopback TCP,
+not a duplex stream, because `kdx-client` connects only by address.
+
+Left for the issues of their areas: the history records (07), the per-address
+limit, the ban list, and flood protection (08), and the license reminder that
+[118 (unnamed)](../../../docs/protocol/messages/session.md#m118) feeds (15).

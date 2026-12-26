@@ -20,8 +20,9 @@ to that port instead. <!-- [S client `FUN_08052cc0`] -->
      Info](messages/session.md#m105) offset 0x24.
    - The account key is the 32 bytes at [105 Server
      Info](messages/session.md#m105) offset 0x00, not a password hash.
-2. The server accepts the login only if that user is logged in, connects from
-   the same IP address, and is not itself an attached connection. The attached
+2. The server accepts the login only if that user has sent [100 Set
+   Identity](messages/session.md#m100), connects from the same IP address, and
+   is not itself an attached connection. <!-- [S `FUN_0805270c`] --> The attached
    connection gets its own user ID, but it has the privileges and base folder of
    its parent. The server log calls it a transfer, and logs `Transfer
    Disconnect` when it closes. <!-- [O] -->

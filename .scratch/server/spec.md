@@ -9,8 +9,9 @@ direction of the differential test.
 
 - `kdx-proto` has codecs for almost every payload a server sends or reads, and
   the message docs give each handler's privilege and its replies.
-- `kdx-server` has only `Acceptor`, the server's side of the handshake. The
-  tracker and `kdx-probe` use it.
+- `kdx-server` has `Acceptor`, the server's side of the handshake, which the
+  tracker and `kdx-probe` use, and the core of issue 01: the login, the user
+  list, and the session messages.
 - `kdx-daemon` is a placeholder.
 - `kdx-tracker` is the model: one session task for each connection, shared
   state behind a lock, and replies checked against a capture of the original.

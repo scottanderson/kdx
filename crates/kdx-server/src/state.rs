@@ -1,0 +1,537 @@
+//! What every session shares: the user list and the providers.
+
+use std::net::SocketAddr;
+use std::sync::{Mutex, MutexGuard, RwLock};
+use std::time::SystemTime;
+
+use bytes::Bytes;
+use kdx_proto::msg::user::UserDeparted;
+use kdx_proto::msg::{Color, EncodeError, Privilege, Privileges, UserRecord};
+use kdx_proto::{AccountKey, ChallengeTable, MessageType};
+use tokio::sync::{broadcast, mpsc, watch};
+
+use crate::closing::{self, Closer, Closing, GRACE};
+use crate::config::{ConfigError, ServerConfig};
+use crate::error::StartError;
+use crate::event::ServerEvent;
+use crate::providers::Providers;
+
+/// A connection in the user list, as the server sees it.
+///
+/// A connection joins the list when it connects, before its handshake, and
+/// leaves it when it closes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct User {
+    /// User ID.
+    pub user_id: u32,
+    /// The record in the user list; `user_id` and `account_color` are the server's.
+    pub record: UserRecord,
+    /// Whether the connection passed the handshake.
+    pub logged_in: bool,
+    /// Whether the user sent 100 Set Identity, so the others got 103 User Joined.
+    pub identified: bool,
+    /// The account's login.
+    pub login: Vec<u8>,
+    /// The account's privileges.
+    pub privileges: Privileges,
+    /// The client's address.
+    pub address: SocketAddr,
+    /// When the connection opened.
+    pub connected: SystemTime,
+    /// When the user last sent a request that counts as activity.
+    pub active: SystemTime,
+    /// The key that transfer connections log in with.
+    pub(crate) session_key: AccountKey,
+    /// What the client said in 118 about its registration.
+    pub registration: Registration,
+}
+
+/// What a client said in 118 about its registration.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Registration {
+    /// The client has not sent 118.
+    #[default]
+    Unknown,
+    /// The client says it is registered.
+    Registered,
+    /// The client says it is not registered.
+    Unregistered,
+}
+
+impl User {
+    /// A connection that has not logged in yet: "unnamed", with a white background.
+    fn new(user_id: u32, address: SocketAddr) -> Self {
+        let now = SystemTime::now();
+        Self {
+            user_id,
+            record: UserRecord {
+                user_id,
+                background_color: Color {
+                    r: 0xff,
+                    g: 0xff,
+                    b: 0xff,
+                },
+                nick: b"unnamed".to_vec(),
+                ..UserRecord::default()
+            },
+            logged_in: false,
+            identified: false,
+            login: Vec::new(),
+            privileges: Privileges::NONE,
+            address,
+            connected: now,
+            active: now,
+            session_key: AccountKey([0; AccountKey::LEN]),
+            registration: Registration::Unknown,
+        }
+    }
+
+    /// Whether the user has `privilege`.
+    pub const fn can(&self, privilege: Privilege) -> bool {
+        self.privileges.contains(privilege)
+    }
+
+    /// The nick in the user list.
+    pub fn nick(&self) -> &[u8] {
+        &self.record.nick
+    }
+}
+
+/// What a session gets from the rest of the server.
+#[derive(Debug)]
+pub(crate) enum Outgoing {
+    /// A notification.
+    Message(MessageType, Bytes),
+    /// Close the connection after what is queued.
+    Close,
+}
+
+#[derive(Debug)]
+struct Entry {
+    user: User,
+    tx: mpsc::UnboundedSender<Outgoing>,
+    closer: Closer,
+    /// The transfer connections attached to this user.
+    transfers: Vec<Transfer>,
+}
+
+#[derive(Debug)]
+struct Transfer {
+    user_id: u32,
+    tx: mpsc::UnboundedSender<Outgoing>,
+    closer: Closer,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Inner {
+    next_user_id: u16,
+    /// The user list, in the order the connections arrived.
+    users: Vec<Entry>,
+}
+
+impl Inner {
+    fn entry(&self, user_id: u32) -> Option<&Entry> {
+        self.users.iter().find(|e| e.user.user_id == user_id)
+    }
+
+    fn entry_mut(&mut self, user_id: u32) -> Option<&mut Entry> {
+        self.users.iter_mut().find(|e| e.user.user_id == user_id)
+    }
+
+    /// `wanted` made fit for the user list, and unique among the users other than `user_id`.
+    ///
+    /// The nick is cut to 0x3f bytes and filtered, and becomes "unnamed" if
+    /// nothing is left. If another user has it, a number from 2 to 99 goes
+    /// after its first 0x3d bytes, counted before the filter.
+    fn unique_nick(&self, user_id: u32, wanted: &[u8]) -> Vec<u8> {
+        let wanted = &wanted[..wanted.len().min(0x3f)];
+        let mut nick = crate::text::filter(wanted, 0xff);
+        if nick.is_empty() {
+            nick = b"unnamed".to_vec();
+        }
+        let base = wanted.len().min(0x3d).min(nick.len());
+        let taken = |nick: &[u8]| {
+            self.users
+                .iter()
+                .any(|e| e.user.user_id != user_id && e.user.record.nick == nick)
+        };
+        for n in 2..=99 {
+            if !taken(&nick) {
+                break;
+            }
+            nick.truncate(base);
+            nick.extend_from_slice(n.to_string().as_bytes());
+        }
+        nick
+    }
+
+    fn in_use(&self, user_id: u32) -> bool {
+        self.users
+            .iter()
+            .any(|e| e.user.user_id == user_id || e.transfers.iter().any(|t| t.user_id == user_id))
+    }
+}
+
+/// The state that all sessions of a server share.
+///
+/// An application reaches it through [`Server::state`](crate::Server::state)
+/// to list users, follow events, change the settings, and shut the server
+/// down.
+pub struct SharedState {
+    config: RwLock<ServerConfig>,
+    providers: Providers,
+    /// Held from reading an account to writing it, so one change does not undo another.
+    pub(crate) changing_accounts: tokio::sync::Mutex<()>,
+    pub(crate) table: ChallengeTable,
+    inner: Mutex<Inner>,
+    events: broadcast::Sender<ServerEvent>,
+    started: SystemTime,
+    shutdown: watch::Sender<bool>,
+}
+
+impl std::fmt::Debug for SharedState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedState")
+            .field("config", &self.config())
+            .field("started", &self.started)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SharedState {
+    pub(crate) fn new(
+        config: ServerConfig,
+        providers: Providers,
+        table: ChallengeTable,
+    ) -> Result<Self, StartError> {
+        config.check()?;
+        Ok(Self {
+            config: RwLock::new(config),
+            providers,
+            changing_accounts: tokio::sync::Mutex::new(()),
+            table,
+            inner: Mutex::new(Inner::default()),
+            events: broadcast::channel(256).0,
+            started: SystemTime::now(),
+            shutdown: watch::channel(false).0,
+        })
+    }
+
+    /// The current settings.
+    pub fn config(&self) -> ServerConfig {
+        self.config
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Replaces the settings; new logins see them at once.
+    ///
+    /// Refuses settings whose name, description, or address is longer than
+    /// its limit, so that every login still gets 105 Server Info.
+    pub fn set_config(&self, config: ServerConfig) -> Result<(), ConfigError> {
+        config.check()?;
+        *self.config.write().unwrap_or_else(|e| e.into_inner()) = config;
+        Ok(())
+    }
+
+    /// The providers.
+    pub const fn providers(&self) -> &Providers {
+        &self.providers
+    }
+
+    /// When the server started.
+    pub const fn started(&self) -> SystemTime {
+        self.started
+    }
+
+    /// A receiver for the events from now on.
+    pub fn subscribe(&self) -> broadcast::Receiver<ServerEvent> {
+        self.events.subscribe()
+    }
+
+    /// The user list, in the order the connections arrived.
+    pub fn users(&self) -> Vec<User> {
+        self.lock().users.iter().map(|e| e.user.clone()).collect()
+    }
+
+    /// One user.
+    pub fn user(&self, user_id: u32) -> Option<User> {
+        self.lock().entry(user_id).map(|e| e.user.clone())
+    }
+
+    /// Closes every connection and makes [`Server::run`](crate::Server::run) return.
+    ///
+    /// Clients get 5 seconds to read what is queued for them.
+    pub fn shutdown(&self) {
+        // A connection that the list lacks here sees the shutdown when it joins the list.
+        self.shutdown.send_replace(true);
+        let ids: Vec<u32> = self.lock().users.iter().map(|e| e.user.user_id).collect();
+        for id in ids {
+            self.close(id);
+        }
+    }
+
+    /// Whether [`Self::shutdown`] ran.
+    pub fn is_shutting_down(&self) -> bool {
+        *self.shutdown.borrow()
+    }
+
+    pub(crate) fn shutdown_signal(&self) -> watch::Receiver<bool> {
+        self.shutdown.subscribe()
+    }
+
+    pub(crate) fn emit(&self, event: ServerEvent) {
+        let _ = self.events.send(event);
+    }
+
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Adds a new connection to the user list, and returns its ID, queue, and deadline.
+    ///
+    /// IDs count up from 1 as 16-bit numbers, and skip the ones in use.
+    pub(crate) fn connect(
+        &self,
+        address: SocketAddr,
+    ) -> (u32, mpsc::UnboundedReceiver<Outgoing>, Closing) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (closer, closing) = closing::channel();
+        let mut inner = self.lock();
+        let user_id = loop {
+            inner.next_user_id = inner.next_user_id.wrapping_add(1).max(1);
+            let id = u32::from(inner.next_user_id);
+            if !inner.in_use(id) {
+                break id;
+            }
+        };
+        let mut user = User::new(user_id, address);
+        user.record.nick = inner.unique_nick(user_id, b"unnamed");
+        if self.is_shutting_down() {
+            closer.close_within(GRACE);
+        }
+        inner.users.push(Entry {
+            user,
+            tx,
+            closer,
+            transfers: Vec::new(),
+        });
+        (user_id, rx, closing)
+    }
+
+    /// Marks a connection as logged in, with the account's details in `user`.
+    pub(crate) fn log_in(&self, user: User) {
+        if let Some(entry) = self.lock().entry_mut(user.user_id) {
+            entry.user = User {
+                logged_in: true,
+                ..user
+            };
+        }
+    }
+
+    /// Moves connection `user_id` out of the user list, to be a transfer connection of `parent`.
+    ///
+    /// Returns false if either has gone.
+    pub(crate) fn attach(&self, user_id: u32, parent: u32) -> bool {
+        let mut inner = self.lock();
+        let Some(at) = inner.users.iter().position(|e| e.user.user_id == user_id) else {
+            return false;
+        };
+        if inner.entry(parent).is_none() {
+            return false;
+        }
+        let entry = inner.users.remove(at);
+        let parent = inner.entry_mut(parent).expect("checked above");
+        parent.transfers.push(Transfer {
+            user_id,
+            tx: entry.tx,
+            closer: entry.closer,
+        });
+        true
+    }
+
+    /// Removes a connection when it closes.
+    ///
+    /// A connection in the user list takes its transfer connections with it,
+    /// and the others get 104 User Departed.
+    pub(crate) fn remove(&self, user_id: u32) {
+        let mut inner = self.lock();
+        if let Some(at) = inner.users.iter().position(|e| e.user.user_id == user_id) {
+            let entry = inner.users.remove(at);
+            drop(inner);
+            for transfer in entry.transfers {
+                let _ = transfer.tx.send(Outgoing::Close);
+                transfer.closer.close_within(GRACE);
+            }
+            let departed = UserDeparted {
+                user_id,
+                kind: 7,
+                ..UserDeparted::default()
+            };
+            self.send_all(MessageType::USER_DEPARTED, &departed.encode(), None);
+            self.emit(ServerEvent::Disconnected { user_id });
+            return;
+        }
+        for entry in &mut inner.users {
+            entry.transfers.retain(|t| t.user_id != user_id);
+        }
+    }
+
+    /// Gives a user the nick `wanted`, made unique; see [`Inner::unique_nick`].
+    pub(crate) fn set_nick(&self, user_id: u32, wanted: &[u8]) {
+        let mut inner = self.lock();
+        let nick = inner.unique_nick(user_id, wanted);
+        if let Some(entry) = inner.entry_mut(user_id) {
+            entry.user.record.nick = nick;
+        }
+    }
+
+    pub(crate) fn update_user(&self, user_id: u32, change: impl FnOnce(&mut User)) -> Option<User> {
+        let mut inner = self.lock();
+        let entry = inner.entry_mut(user_id)?;
+        change(&mut entry.user);
+        Some(entry.user.clone())
+    }
+
+    /// Sends a notification to one user; one who has not logged in loses it.
+    pub(crate) fn send_to(&self, user_id: u32, kind: MessageType, payload: impl Into<Bytes>) {
+        if let Some(entry) = self.lock().entry(user_id).filter(|e| e.user.logged_in) {
+            let _ = entry.tx.send(Outgoing::Message(kind, payload.into()));
+        }
+    }
+
+    /// Sends a notification to every user who has logged in, except `except`.
+    pub(crate) fn send_all(&self, kind: MessageType, payload: &[u8], except: Option<u32>) {
+        self.send_where(kind, payload, |u| Some(u.user_id) != except);
+    }
+
+    /// Sends a notification to every user who has logged in and for whom `filter` holds.
+    pub(crate) fn send_where(
+        &self,
+        kind: MessageType,
+        payload: &[u8],
+        filter: impl Fn(&User) -> bool,
+    ) {
+        let payload = Bytes::copy_from_slice(payload);
+        let inner = self.lock();
+        for entry in &inner.users {
+            if entry.user.logged_in && filter(&entry.user) {
+                let _ = entry.tx.send(Outgoing::Message(kind, payload.clone()));
+            }
+        }
+    }
+
+    /// Closes a connection after what is queued, or after [`GRACE`] if its client doesn't read.
+    pub(crate) fn close(&self, user_id: u32) {
+        if let Some(entry) = self.lock().entry(user_id) {
+            let _ = entry.tx.send(Outgoing::Close);
+            entry.closer.close_within(GRACE);
+        }
+    }
+
+    /// Sends 101 User List to one user.
+    ///
+    /// It is queued before the list can change again, so a later change reaches the user after it.
+    pub(crate) fn send_user_list(&self, user_id: u32) -> Result<(), EncodeError> {
+        let inner = self.lock();
+        let records: Vec<UserRecord> = inner.users.iter().map(|e| e.user.record.clone()).collect();
+        let list = UserRecord::encode_list(&records)?;
+        if let Some(entry) = inner.entry(user_id) {
+            let _ = entry
+                .tx
+                .send(Outgoing::Message(MessageType::USER_LIST, list.into()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_nicks(nicks: &[&[u8]]) -> Inner {
+        let address = SocketAddr::from(([127, 0, 0, 1], 1));
+        let mut inner = Inner::default();
+        for (n, nick) in nicks.iter().enumerate() {
+            let mut user = User::new(n as u32 + 1, address);
+            user.record.nick = nick.to_vec();
+            inner.users.push(Entry {
+                user,
+                tx: mpsc::unbounded_channel().0,
+                closer: closing::channel().0,
+                transfers: Vec::new(),
+            });
+        }
+        inner
+    }
+
+    #[test]
+    fn a_message_before_the_login_is_lost() {
+        let table = ChallengeTable::default();
+        let state = SharedState::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
+        let (user_id, mut rx, _) = state.connect(SocketAddr::from(([127, 0, 0, 1], 1)));
+        state.send_to(user_id, MessageType::PING, Vec::new());
+        assert!(rx.try_recv().is_err());
+        state.log_in(state.user(user_id).unwrap());
+        state.send_to(user_id, MessageType::PING, Vec::new());
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Outgoing::Message(MessageType::PING, _))
+        ));
+    }
+
+    #[test]
+    fn a_user_list_has_no_user_whose_departure_came_first() {
+        let table = ChallengeTable::default();
+        let state = SharedState::new(ServerConfig::default(), Providers::kdx(b""), table).unwrap();
+        let address = SocketAddr::from(([127, 0, 0, 1], 1));
+        let (reader, mut rx, _) = state.connect(address);
+        state.log_in(state.user(reader).unwrap());
+        std::thread::scope(|s| {
+            let leaving = s.spawn(|| {
+                for _ in 0..500 {
+                    let (user_id, _rx, _) = state.connect(address);
+                    state.remove(user_id);
+                }
+            });
+            while !leaving.is_finished() {
+                state.send_user_list(reader).unwrap();
+            }
+        });
+        let mut departed = Vec::new();
+        while let Ok(Outgoing::Message(kind, payload)) = rx.try_recv() {
+            if kind == MessageType::USER_DEPARTED {
+                departed.push(UserDeparted::decode(&payload).unwrap().user_id);
+            } else {
+                let users = UserRecord::decode_list(&payload).unwrap();
+                assert!(users.iter().all(|u| !departed.contains(&u.user_id)));
+            }
+        }
+        assert_eq!(departed.len(), 500);
+    }
+
+    #[test]
+    fn a_nick_is_cleaned_and_made_unique() {
+        let inner = with_nicks(&[b"bob", b"bob2", b"unnamed"]);
+        assert_eq!(inner.unique_nick(9, b"b\to\r\nb"), b"bob3");
+        assert_eq!(
+            inner.unique_nick(1, b"bob"),
+            b"bob",
+            "a user does not clash with itself"
+        );
+        assert_eq!(inner.unique_nick(9, b"\r\n"), b"un2");
+        assert_eq!(inner.unique_nick(9, b"caf\xc3"), b"caf");
+        assert_eq!(inner.unique_nick(9, &[b'x'; 0x50]), [b'x'; 0x3f]);
+    }
+
+    #[test]
+    fn the_number_replaces_the_end_of_a_long_nick() {
+        let long = [b'x'; 0x3f];
+        let inner = with_nicks(&[&long]);
+        let mut expected = vec![b'x'; 0x3d];
+        expected.push(b'2');
+        assert_eq!(inner.unique_nick(9, &long), expected);
+    }
+}
