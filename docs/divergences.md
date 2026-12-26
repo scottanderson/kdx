@@ -107,3 +107,14 @@ settings takes effect at once. <!-- [S `FUN_080531f0`, `FUN_0805f34c`] -->
 kdx-daemon keeps the alternate port in the settings, but nothing listens on it.
 It opens the other two ports when it starts, so a new port takes effect at the
 next start.
+
+### Processes
+
+Server 1.620 stops a process of its host when a client asks with
+[804 Exit/Terminate Process](protocol/messages/processes.md#m804).
+<!-- [S `FUN_0805b8f4`, `FUN_08090c6c`] -->
+kdx-server never stops a process of its host, since that would let a remote
+user act on the host. It checks the privilege and the payload as Server 1.620
+does, so a malformed request gets the same error. A request that passes the
+checks gets 0x10005, the error the original gives on Linux for bit 2. The
+original stops the process for bit 0 or bit 1.

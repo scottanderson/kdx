@@ -40,7 +40,8 @@ speed limits. The docs gained:
 Where our server differs:
 
 - It refuses a plain transfer with 0x10005 when the user has privilege bit 65,
-  because the codec has no plain data stream. Issue 15 lists plain transfers.
+  because the codec has no plain data stream. [Issue 22](22-plain-transfers.md)
+  is to serve plain transfers.
 - A request that comes during a download gets its answer after the download.
 - If the client breaks the protocol during a transfer, such as with a fork of
   the wrong length, the server sends the error and closes the connection.

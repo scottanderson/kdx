@@ -271,10 +271,19 @@ when they succeed. <!-- [S; O] -->
 it gives the connection that carries it, the sender, and the page that describes
 it. The names come from the name table in the server. <!-- [S] FUN_08049d14,
 jump table at 0x080abc6c. --> In those names, (R) means reply, (D) data, (C)
-complete, and (S) status. The server ignores a type that it does not know, and
-sends no reply. <!-- [S] --> Types [4000 to 4201](messages/gconsole.md) belong to GConsole,
-not to the server, so their names are provisional; see
-[gconsole.md](gconsole.md).
+complete, and (S) status.
+
+The server ignores a type that it does not know, and sends no reply.
+<!-- [S `FUN_0804fdac`] -->
+This includes a type that only a transfer connection carries, such as
+[412 Download File](messages/files.md#m412), when it comes on the session
+connection. <!-- [S `FUN_0804fdac`, `FUN_08052194`] --> A client that waits for
+a reply to such a type probably waits forever. <!-- [I] --> A known type whose
+handler fails gets a [1 Status](messages/status.md#m1) error.
+<!-- [S `FUN_0804fdac`] catch at 0x0805090c. -->
+
+Types [4000 to 4201](messages/gconsole.md) belong to GConsole, not to the
+server, so their names are provisional; see [gconsole.md](gconsole.md).
 
 ## Not yet documented
 

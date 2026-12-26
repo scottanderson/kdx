@@ -121,6 +121,8 @@ Struct `ExitTerminateProcess` (12 bytes):<a id="sExitTerminateProcess"></a>
 | 0x04 | 4 | `u32` | `pid` |  |
 | 0x08 | 4 | `u32` | `value_08` | Must be 0 on Linux, or nothing happens. On a Mac, `pid` and this field are the 8-byte process serial number. <!-- [S server `FUN_10010fe0`] Server 1.000 --> |
 
+A request shorter than 12 bytes gets 0x10002. <!-- [S `FUN_0805b8f4`] -->
+
 On Linux, kill sends SIGKILL to the PID, and exit sends SIGTERM. On Linux, bit 2
 gets 0x10005 (unsupported). If `kill()` fails, the reply is the OS error. If it
 succeeds, there is no reply, and the server logs `Terminate Process` and writes
