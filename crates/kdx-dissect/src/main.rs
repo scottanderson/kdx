@@ -650,10 +650,10 @@ fn registration(frame: usize, src: SocketAddr, dst: SocketAddr, datagram: &[u8])
 fn summary(kind: MessageType, payload: &[u8]) -> Result<Option<String>> {
     let user = |u: &UserRecord| {
         format!(
-            "user {} {} status {} flags {:#04x} icon {} bytes info {}",
+            "user {} {} mini icon {} flags {:#04x} icon {} bytes info {}",
             u.user_id,
             quoted(&u.nick),
-            u.status,
+            u.mini_icon,
             u.flags,
             u.icon.len(),
             quoted(&u.info)

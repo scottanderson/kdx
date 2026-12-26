@@ -48,7 +48,7 @@ fn upgrade_server_software() {
             module: 0x46,
             line: 0x198,
             extra: 0,
-            value_14: 0,
+            ignored: 0,
         }
     );
 }

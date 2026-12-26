@@ -24,8 +24,8 @@ pub enum Status {
         line: u32,
         /// A value the raise site passes along.
         extra: u32,
-        /// Bytes 0x14 to 0x17; 0 from the server.
-        value_14: u32,
+        /// Bytes 0x14 to 0x17; 0 from the server; no reader looks at them.
+        ignored: u32,
     },
     /// The request failed; Tracker 1.110's short form.
     TrackerError {
@@ -61,7 +61,7 @@ impl Status {
                 module: r.at(8).u32()?,
                 line: r.at(0x0c).u32()?,
                 extra: r.at(0x10).u32()?,
-                value_14: r.at(0x14).u32()?,
+                ignored: r.at(0x14).u32()?,
             });
         }
         if code == 0 {
@@ -84,8 +84,8 @@ impl Status {
                 module,
                 line,
                 extra,
-                value_14,
-            } => &[code, request.0, module, line, extra, value_14],
+                ignored,
+            } => &[code, request.0, module, line, extra, ignored],
             Self::TrackerError { code, request } => &[code, request.0],
         };
         words.iter().flat_map(|w| w.to_be_bytes()).collect()
@@ -126,7 +126,7 @@ mod tests {
                 module: 0x46,
                 line: 0x98,
                 extra: 0,
-                value_14: 0,
+                ignored: 0,
             }
         );
     }

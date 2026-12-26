@@ -27,12 +27,20 @@ bytes from the server, with the handshakes. <!-- [O] -->
   build, such as Server 1.000 for Mac or Server 1.600 for Mac OS X, it is the
   same byte of `p` big-endian. <!-- [S `FUN_100604e0`, `FUN_0003c5bc`] -->
   Receivers ignore it.
-- **Transfer data padding:** Client 1.620 for Linux pads the data after a [417
-  Upload File (D)](messages/files.md#m417) header in the same way, with the txid
-  of that header. <!-- [O `captures/linux-files.pcapng` frame 47] --> Server
-  1.620 pads the data after a [414 Download File (D)](messages/files.md#m414)
-  header with a different repeated 32-bit value. <!-- [O
-  `captures/linux-files.pcapng` frames 69, 113] -->
+- **Transfer data padding:** the data after a header that was sent alone is
+  padded with the same fill, but from the connection's txid counter, not from
+  the header's txid. The counter is the last txid that the sender picked for a
+  message of its own on that connection. <!-- [S `FUN_08086a9c`, client
+  `FUN_080eb800`] --> Client 1.620 for Linux sends each [417 Upload File
+  (D)](messages/files.md#m417) with a new txid, so its fill matches the header.
+  <!-- [O `captures/linux-files.pcapng` frame 47] --> Server 1.620 sends the
+  data fork's [414 Download File (D)](messages/files.md#m414) as a reply, with
+  the txid of [412 Download File](messages/files.md#m412). Its fill comes from a
+  counter that the server has not used yet on the transfer connection. The txid
+  of the resource fork's [414 Download File (D)](messages/files.md#m414), which
+  comes next with a new txid, is one more than that counter. <!-- [O
+  `captures/linux-files.pcapng` frames 69, 71, 113, 116] --> A
+  connection's counter starts at a random value. <!-- [S `FUN_08085328`] -->
 
 ## Header scramble
 
@@ -88,10 +96,16 @@ of the wire format. <!-- [S `FUN_080868b4`, `FUN_08086108`] -->
 | Chat text in [207 Send Chat Text](messages/chat.md#m207) | 0x1000 <!-- [S `FUN_08058d74`] --> | The server cuts the message, which can split a multi-byte character. | [encodings.md](encodings.md#strings) |
 
 The sender also has a path that sends only a header, and then chunks that are
-encrypted separately. <!-- [S `FUN_080868b4`, `FUN_08086a9c`] --> The server
-sends each [414 Download File (D)](messages/files.md#m414) through this path,
-with the fork's remaining length as a 64-bit value. <!-- [S `FUN_08050984`,
-`FUN_080512b4`] FUN_08050984 at 0x0805101f -->
+encrypted separately. <!-- [S `FUN_080868b4`, `FUN_08086a9c`] --> Only the last
+chunk can end in a partial block, which gets the [padding](#encryption). The
+server sends each [414 Download File (D)](messages/files.md#m414) through this
+path, with the fork's remaining length as a 64-bit value. Each chunk of data but
+the last is a multiple of 0x1000 bytes. <!-- [S `FUN_08050984`, `FUN_080512b4`]
+FUN_08050984 at 0x0805101f --> The client sends each [417 Upload File
+(D)](messages/files.md#m417) through its own copy of the path. <!-- [S client
+`FUN_080eb618`, `FUN_080eb800`, `FUN_08077d9c`, `FUN_08078e1c`] --> That is why
+one header covers a whole fork. <!-- [O `captures/kdx-cli.pcapng` frames 133,
+190, 244] -->
 
 ## Across versions
 

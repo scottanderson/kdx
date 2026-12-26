@@ -72,3 +72,8 @@ not a duplex stream, because `kdx-client` connects only by address.
 Left for the issues of their areas: the history records (07), the per-address
 limit, the ban list, and flood protection (08), and the license reminder that
 [118 (unnamed)](../../../docs/protocol/messages/session.md#m118) feeds (15).
+
+Our server and client make each hello nonce of 12 random bytes. Server 1.620
+and Client 1.620 put the time in bytes 2 to 6 and random bytes in the rest
+(`docs/protocol/handshake.md`). [Issue 19](19-hello-nonce.md) is to do the
+same.

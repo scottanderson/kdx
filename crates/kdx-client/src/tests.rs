@@ -154,7 +154,7 @@ async fn login_and_requests() {
             module: 0,
             line: 0,
             extra: 0,
-            value_14: 0,
+            ignored: 0,
         };
         send(
             &mut session,

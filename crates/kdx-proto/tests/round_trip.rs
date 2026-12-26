@@ -262,7 +262,7 @@ fn nonzero_gaps_round_trip() {
         module: 0,
         line: 0,
         extra: 0,
-        value_14: 0,
+        ignored: 0,
     };
     gaps("1", error.encode(), &[0x14..0x18], |p| {
         Status::decode(p).unwrap().encode()

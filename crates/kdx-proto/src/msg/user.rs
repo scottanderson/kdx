@@ -9,9 +9,9 @@ use crate::wire::{len_u16, len_u8, pad4, Reader, Writer};
 pub struct UserRecord {
     /// Server-assigned user ID; 0 in 100 Set Identity.
     pub user_id: u32,
-    /// Status value, also set by 110 Set Mini User Icon.
-    pub status: u8,
-    /// Bytes 0x05 to 0x09; meaning unknown.
+    /// Index of the user's mini icon, which 110 Set Mini User Icon sets.
+    pub mini_icon: u8,
+    /// Bytes 0x05 to 0x09; 0 from both sides, and no reader looks at them.
     pub ignored_05: [u8; 5],
     /// TCP port of the client's client-to-client (DCC) listener; 0 if it has none.
     pub client_port: u16,
@@ -21,13 +21,13 @@ pub struct UserRecord {
     pub background_color: Color,
     /// Color of the strip at the left of the row; the server sets it from the class or account.
     pub account_color: Color,
-    /// Flag bits: bit 2 (from the client) fades the background to the text color, bit 1 is the server's hidden-marker flag.
+    /// Flag bits: [`Self::FADE`] from the client and [`Self::MARKER`] from the server.
     pub flags: u8,
-    /// Byte 0x1b; meaning unknown.
+    /// Byte 0x1b; 0 from both sides, and no reader looks at it.
     pub ignored_1b: u8,
-    /// Icon bitmap; empty when the server leaves it out.
+    /// User icon, a 32x32 bitmap with a palette; empty when the server leaves it out.
     pub icon: Vec<u8>,
-    /// Extra data, skipped by the server.
+    /// Extra data, empty from both sides and skipped by both.
     pub extra: Vec<u8>,
     /// Nickname.
     pub nick: Vec<u8>,
@@ -42,13 +42,17 @@ impl UserRecord {
     pub const HEADER_LEN: usize = 0x1c;
     /// Longest icon the server accepts.
     pub const MAX_ICON_LEN: usize = 0x708;
+    /// In `flags`, bit 2, which the client sets: fade the background to the text color.
+    pub const FADE: u8 = 0x04;
+    /// In `flags`, bit 1, which the server sets: the info text ended with the hidden marker.
+    pub const MARKER: u8 = 0x02;
 
     /// Decodes one record with its padding to 4 and returns it with its length.
     pub fn decode(buf: &[u8]) -> Result<(Self, usize), DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
         let user_id = r.u32()?;
-        let status = r.at(4).u8()?;
+        let mini_icon = r.at(4).u8()?;
         let ignored_05 = r.array()?;
         let client_port = r.at(0x0a).u16()?;
         let icon_len = r.at(0x0c).u16()?;
@@ -63,7 +67,7 @@ impl UserRecord {
         r.at(Self::HEADER_LEN);
         let record = Self {
             user_id,
-            status,
+            mini_icon,
             ignored_05,
             client_port,
             text_color,
@@ -98,7 +102,7 @@ impl UserRecord {
         }
         let mut w = Writer::new();
         w.u32(self.user_id)
-            .u8(self.status)
+            .u8(self.mini_icon)
             .bytes(&self.ignored_05)
             .at(0x0a)
             .u16(self.client_port)

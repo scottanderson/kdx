@@ -35,14 +35,16 @@ pub enum Frame {
 /// stream: the decoder yields [`Frame::DataHeader`], then the data in
 /// [`Frame::Data`] chunks of at most 64 KiB, so a large file is never held
 /// whole. Every other header is decoded with its payload as one
-/// [`Frame::Message`]. The encoder pads the last block of data with the
-/// header's txid fill, as Client 1.620 does.
+/// [`Frame::Message`]. The encoder pads the last block of data with the fill
+/// of the last txid it sent in a request, as Server 1.620 and Client 1.620 do.
 #[derive(Debug, Clone)]
 pub struct SessionCodec {
     cipher: SessionCipher,
     max_len: u32,
     read: Read,
     write: Option<Write>,
+    /// The txid of the last request encoded, which picks the fill of data.
+    last_request_txid: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -67,6 +69,7 @@ impl SessionCodec {
             max_len,
             read: Read::Header,
             write: None,
+            last_request_txid: 0,
         }
     }
 
@@ -187,6 +190,7 @@ impl Encoder<Frame> for SessionCodec {
                 if payload.len() as u64 > Header::MAX_LEN {
                     return Err(Error::TooLong(payload.len() as u64));
                 }
+                self.note_txid(header);
                 dst.extend_from_slice(&self.cipher.seal(header, &payload));
             }
             Frame::DataHeader(header) => {
@@ -194,10 +198,11 @@ impl Encoder<Frame> for SessionCodec {
                 if header.len > Header::MAX_LEN {
                     return Err(Error::TooLong(header.len));
                 }
+                self.note_txid(header);
                 dst.extend_from_slice(&self.cipher.seal_header(header));
                 if header.len > 0 {
                     self.write = Some(Write {
-                        fill: padding_fill(header.txid),
+                        fill: padding_fill(self.last_request_txid),
                         left: header.len,
                         tail: BytesMut::new(),
                     });
@@ -233,6 +238,12 @@ impl Encoder<Frame> for SessionCodec {
 }
 
 impl SessionCodec {
+    const fn note_txid(&mut self, header: Header) {
+        if !header.is_reply() {
+            self.last_request_txid = header.txid;
+        }
+    }
+
     const fn check_no_stream(&self) -> Result<(), Error> {
         match &self.write {
             Some(write) => Err(Error::DataPending(write.left)),

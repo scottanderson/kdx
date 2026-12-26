@@ -15,12 +15,6 @@ use crate::time;
 /// The longest info text the server keeps.
 const MAX_INFO: usize = 0x7f;
 
-/// The flag bit that a client sets in its own record.
-const CLIENT_FLAGS: u8 = 0x04;
-
-/// The flag bit that marks a record whose info ended with the hidden marker.
-const MARKER_FLAG: u8 = 0x02;
-
 /// The length of the hidden marker at the end of the info text.
 const MARKER_LEN: usize = 0x17;
 
@@ -47,10 +41,10 @@ pub(super) fn set_identity(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
         let r = &mut u.record;
         r.text_color = sent.text_color;
         r.background_color = sent.background_color;
-        r.flags = (r.flags & !(CLIENT_FLAGS | MARKER_FLAG))
-            | (sent.flags & CLIENT_FLAGS)
-            | if marked { MARKER_FLAG } else { 0 };
-        r.status = sent.status;
+        r.flags = (r.flags & !(UserRecord::FADE | UserRecord::MARKER))
+            | (sent.flags & UserRecord::FADE)
+            | if marked { UserRecord::MARKER } else { 0 };
+        r.mini_icon = sent.mini_icon;
         r.client_port = sent.client_port;
         if has_icon {
             r.icon = sent.icon;
@@ -157,8 +151,8 @@ pub(super) fn set_mini_user_icon(ctx: &Ctx<'_>, payload: &[u8]) -> Handled {
     };
     let mut changed = false;
     ctx.state.update_user(ctx.user_id, |u| {
-        changed = u.record.status != icon.status;
-        u.record.status = icon.status;
+        changed = u.record.mini_icon != icon.status;
+        u.record.mini_icon = icon.status;
     });
     if changed {
         let notice = MiniUserIconChanged {

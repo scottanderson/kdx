@@ -24,7 +24,7 @@ The server ignores the message, with no reply, if the payload is shorter than
 0x1c bytes, if the lengths in it run past its end, or if `icon_len` is 0x709 or
 more. Otherwise it takes these fields of the record: <!-- [S `FUN_0804b304`] -->
 
-- `text_color`, `background_color`, `status`, and `client_port`.
+- `text_color`, `background_color`, `mini_icon`, and `client_port`.
 - Bit 2 of `flags`. The server clears bit 1, and sets it again only for the
   hidden marker; see [User record](../encodings.md#user-record). It keeps the
   other bits as they were.
@@ -193,19 +193,19 @@ bookmark. <!-- [S client `FUN_08052cc0`, client `FUN_080587c0`, client
 Initiator: Server. <!-- [O] --> Part of the [login
 sequence](../sequences.md#login).
 
-The payload is the server's icon bitmap, the same bytes as the icon section of
-the settings blob; see [171 Server Settings Info](administration.md#m171). For a
-32×32 icon pasted from the user icon, it is 524 bytes that start `01 20 20 04 00
-01 00 00 00 ff cc 00`, the same as the icon section of the [171 Server Settings
-Info](administration.md#m171) in frame 221. <!-- [O
-`captures/linux-server-settings.pcapng` frames 83, 221] -->
+The payload is the server's [icon bitmap](../encodings.md#icon-bitmap), the
+same bytes as the icon section of the settings blob; see [171 Server Settings
+Info](administration.md#m171). For a 32×32 icon pasted from the user icon, it is
+524 bytes that start `01 20 20 04 00 01 00 00 00 ff cc 00`, the same as the icon
+section of the [171 Server Settings Info](administration.md#m171) in frame
+221. <!-- [O `captures/linux-server-settings.pcapng` frames 83, 221] -->
 `kdx_proto::msg::server_info::ServerIcon` holds the bytes.
 
 Struct `ServerIcon` (dynamic):<a id="sServerIcon"></a>
 
 | Off | Size | Type | Field | Notes |
 |---|---|---|---|---|
-| 0x00 | rest | `u8[]` | `icon` | The bitmap. |
+| 0x00 | rest | `u8[]` | `icon` | An [`IconBitmap`](../encodings.md#sIconBitmap). |
 
 ## <a id="m107"></a>107 Server Greeting
 Initiator: Server. <!-- [S `FUN_0804b738`; O] --> Part of the [login

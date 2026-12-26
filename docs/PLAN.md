@@ -119,7 +119,7 @@ Notes on the table:
   [118 (unnamed)](protocol/messages/session.md#m118),
   [152 Get User Info](protocol/messages/administration.md#m152), and
   [153 User Info](protocol/messages/administration.md#m153)
-  are documented. The icon bitmap format is not yet.
+  are documented, with both icon formats.
 - Files: `linux-catalog-volumes` captures
   [420 Launch File](protocol/messages/files.md#m420),
   [422 Volume Info](protocol/messages/files.md#m422),
