@@ -11,6 +11,10 @@ Decide which of these the first release needs:
   - [451 Generate Catalog (S)](../../../docs/protocol/messages/files.md#m451)
   - [452 File Search](../../../docs/protocol/messages/files.md#m452)
   - [453 File Search (R)](../../../docs/protocol/messages/files.md#m453)
+- Volumes, and launching files, which issue 05 left out:
+  - [420 Launch File](../../../docs/protocol/messages/files.md#m420)
+  - [422 Volume Info](../../../docs/protocol/messages/files.md#m422)
+  - [423 Set Volume Info](../../../docs/protocol/messages/files.md#m423)
 - Processes:
   - [800 Open Process Monitor](../../../docs/protocol/messages/processes.md#m800)
   - [801 Close Process Monitor](../../../docs/protocol/messages/processes.md#m801)

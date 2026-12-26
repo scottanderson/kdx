@@ -12,8 +12,12 @@ private messages, broadcasts,
 [news](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/news.md),
 the
 [connection monitor](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/monitoring.md),
-and the
+the
 [administration messages](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/administration.md),
+the
+[files](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/files.md)
+of a base folder, and
+[folder access](https://github.com/scottanderson/kdx/blob/main/docs/protocol/messages/folder-access.md),
 and it attaches transfer connections. It applies the
 [flood limits and the ban list](https://github.com/scottanderson/kdx/blob/main/docs/protocol/sequences.md#flood-ban)
 of Server 1.620. The other areas are not done yet.
@@ -31,17 +35,23 @@ can replace one at a time:
 - `SettingsProvider` keeps the settings when an administrator changes them or a
   user is banned, and gives them back to `Server::new`, which puts them over the
   `ServerConfig` it got. `InMemorySettingsProvider` keeps them in memory.
+- `FolderAccessProvider` keeps the folder access items.
+  `InMemoryFolderAccessProvider` keeps them in memory.
 - `ServerPolicy` sets the version and the default texts. `KdxPolicy` uses the
   original's values.
 
+`Providers::files` is not pluggable. It holds a `FileStore`, which serves the
+files under a folder of base folders on the local file system, and keeps a
+trash folder. It is `None` by default, and then each user sees an empty root.
+
 The storage traits are async: each `impl` of one takes the
-`#[kdx_server::async_trait]` attribute. `Server::new` reads the
-settings, chats, and newsgroups, and returns an error if a provider can't read
-them, so a server never starts with nothing and then saves that over the stored
-records.
+`#[kdx_server::async_trait]` attribute. `Server::new` reads the settings, chats,
+newsgroups, and folder access items, and returns an error if a provider can't
+read them, so a server never starts with nothing and then saves that over the
+stored records.
 
 `Providers::kdx` puts these together, in memory, with the accounts, classes,
-chats, and newsgroups of a new KDX Server.
+chats, newsgroups, and folder access items of a new KDX Server.
 
 An application, such as a GUI, watches and controls a running server through
 `Server::state`. It lists the users, follows `ServerEvent`s, changes the

@@ -1304,12 +1304,12 @@ pub struct FolderAccessItem {
     pub icon: u32,
     /// Bytes 0x08 to 0x0f; meaning unknown.
     pub ignored_08: [u8; 8],
-    /// Meaning unknown; 0 in the lab.
+    /// A copy of byte 0xac of the item's record; meaning unknown.
     pub ignored_10: u8,
     /// Item name.
     pub name: Vec<u8>,
-    /// A second string; empty in the lab.
-    pub second: Vec<u8>,
+    /// The item's owner login.
+    pub owner: Vec<u8>,
     /// Description.
     pub description: Vec<u8>,
     /// Bytes after the description up to the next multiple of 4, as received; empty in a new item.
@@ -1328,7 +1328,7 @@ impl FolderAccessItem {
             let icon = r.u32()?;
             let ignored_08 = r.array()?;
             let ignored_10 = r.u8()?;
-            let [name, second, description] = r.array::<3>()?.map(usize::from);
+            let [name, owner, description] = r.array::<3>()?.map(usize::from);
             r.at(Self::HEADER_LEN);
             Ok(Self {
                 flags,
@@ -1336,7 +1336,7 @@ impl FolderAccessItem {
                 ignored_08,
                 ignored_10,
                 name: r.vec(name)?,
-                second: r.vec(second)?,
+                owner: r.vec(owner)?,
                 description: r.vec(description)?,
                 padding: r.padding(),
             })
@@ -1352,15 +1352,65 @@ impl FolderAccessItem {
                 .bytes(&item.ignored_08)
                 .u8(item.ignored_10)
                 .u8(len_u8(&item.name, "item name")?)
-                .u8(len_u8(&item.second, "second string")?)
+                .u8(len_u8(&item.owner, "owner login")?)
                 .u8(len_u8(&item.description, "description")?)
                 .at(Self::HEADER_LEN);
-            for s in [&item.name, &item.second, &item.description, &item.padding] {
+            for s in [&item.name, &item.owner, &item.description, &item.padding] {
                 w.bytes(s);
             }
             Ok(())
         })?;
         Ok(w.finish())
+    }
+}
+
+/// A permission of a folder access rule, as in [`FolderAccess::class_rules`].
+///
+/// A rule holds the permissions in its top u16, with bit 0 in the top bit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum FolderRight {
+    /// Can See Folder, which every other permission needs.
+    SeeFolder = 0,
+    /// See Folder Content: list the folder.
+    SeeContent = 1,
+    /// Read/Download Files.
+    Read = 2,
+    /// Create/Upload Files.
+    CreateFiles = 3,
+    /// Create/Upload Folders.
+    CreateFolders = 4,
+    /// Move In.
+    MoveIn = 5,
+    /// Move Out.
+    MoveOut = 6,
+    /// Alias In.
+    AliasIn = 7,
+    /// Alias Out.
+    AliasOut = 8,
+    /// Duplicate In.
+    DuplicateIn = 9,
+    /// Duplicate Out.
+    DuplicateOut = 10,
+    /// Delete Items.
+    Delete = 11,
+    /// Rename.
+    Rename = 12,
+    /// Set Item Attributes.
+    SetAttributes = 13,
+    /// Modify File Contents.
+    ModifyContents = 14,
+}
+
+impl FolderRight {
+    /// The bit of this permission in a rule.
+    pub const fn mask(self) -> u32 {
+        0x8000_0000 >> self as u8
+    }
+
+    /// Whether `rule` has this permission.
+    pub const fn in_rule(self, rule: u32) -> bool {
+        rule & self.mask() != 0
     }
 }
 
@@ -1373,14 +1423,12 @@ pub struct FolderAccess {
     pub flags: u32,
     /// Icon, such as 0x2c for Dropbox.
     pub icon: u32,
-    /// Probably the owner's rule; permission bits in the top u16.
-    pub rule: u32,
-    /// One rule per account class: permission bits in the top u16, bit 0 first.
+    /// One rule per account class, by class index: [`FolderRight`] bits in the top u16.
     pub class_rules: [u32; 32],
+    /// The rule for a user whose login is the item's owner.
+    pub owner_rule: u32,
     /// Bytes 0x90 to 0xac; meaning unknown.
     pub ignored_90: [u8; 0x1d],
-    /// Meaning unknown; 0 in the lab.
-    pub ignored_b0: u8,
     /// Bytes 0xb2 to 0xb7; meaning unknown.
     pub ignored_b2: [u8; 6],
     /// Item name, the tag in a folder name, such as `DB`.
@@ -1389,6 +1437,8 @@ pub struct FolderAccess {
     pub owner: Vec<u8>,
     /// Description.
     pub description: Vec<u8>,
+    /// The string whose length is at 0xb0, before the current name; the server does not read it.
+    pub ignored_b0: Vec<u8>,
     /// In 1105, the name of the item to change.
     pub current_name: Vec<u8>,
     /// Bytes after the strings, uninitialized padding to 4 on the wire; empty in a new record.
@@ -1410,14 +1460,14 @@ impl FolderAccess {
         let ignored_00 = r.u32()?;
         let flags = r.u32()?;
         let icon = r.u32()?;
-        let rule = r.u32()?;
         let mut class_rules = [0; 32];
         for class_rule in &mut class_rules {
             *class_rule = r.u32()?;
         }
+        let owner_rule = r.at(0x8c).u32()?;
         let ignored_90 = r.at(0x90).array()?;
         let [name, owner, description] = r.at(0xad).array::<3>()?.map(usize::from);
-        let ignored_b0 = r.u8()?;
+        let ignored_b0 = usize::from(r.u8()?);
         let current_name = usize::from(r.u8()?);
         let ignored_b2 = r.array()?;
         r.at(Self::HEADER_LEN);
@@ -1425,14 +1475,14 @@ impl FolderAccess {
             ignored_00,
             flags,
             icon,
-            rule,
             class_rules,
+            owner_rule,
             ignored_90,
-            ignored_b0,
             ignored_b2,
             name: r.vec(name)?,
             owner: r.vec(owner)?,
             description: r.vec(description)?,
+            ignored_b0: r.vec(ignored_b0)?,
             current_name: r.vec(current_name)?,
             padding: r.rest().to_vec(),
         })
@@ -1441,25 +1491,24 @@ impl FolderAccess {
     /// Encodes the payload, padded to 4 with zeros past the stored padding.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut w = Writer::new();
-        w.u32(self.ignored_00)
-            .u32(self.flags)
-            .u32(self.icon)
-            .u32(self.rule);
+        w.u32(self.ignored_00).u32(self.flags).u32(self.icon);
         for &rule in &self.class_rules {
             w.u32(rule);
         }
-        Ok(w.at(0x90)
+        Ok(w.at(0x8c)
+            .u32(self.owner_rule)
             .bytes(&self.ignored_90)
             .u8(len_u8(&self.name, "item name")?)
             .u8(len_u8(&self.owner, "owner login")?)
             .u8(len_u8(&self.description, "description")?)
-            .u8(self.ignored_b0)
+            .u8(len_u8(&self.ignored_b0, "string at 0xb0")?)
             .u8(len_u8(&self.current_name, "current name")?)
             .bytes(&self.ignored_b2)
             .at(Self::HEADER_LEN)
             .bytes(&self.name)
             .bytes(&self.owner)
             .bytes(&self.description)
+            .bytes(&self.ignored_b0)
             .bytes(&self.current_name)
             .bytes(&self.padding)
             .pad4()

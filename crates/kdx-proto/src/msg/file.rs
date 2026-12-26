@@ -3,10 +3,73 @@
 use super::{DecodeError, EncodeError, FilePath};
 use crate::wire::{len_u16, len_u32, len_u8, widen, Reader, Writer};
 
-/// The attributes value of a file.
+/// In `attributes`, a file.
 pub const ATTR_FILE: u32 = 1;
-/// The attributes value of a folder.
-pub const ATTR_FOLDER: u32 = 0x0100_0002;
+/// In `attributes`, a folder.
+pub const ATTR_FOLDER: u32 = 2;
+/// In `attributes`, an alias.
+pub const ATTR_ALIAS: u32 = 4;
+/// In `attributes`, a device.
+pub const ATTR_DEVICE: u32 = 0x10;
+/// In `attributes`, with [`ATTR_ALIAS`]: the original is missing.
+pub const ATTR_UNATTACHED: u32 = 0x20;
+/// In `attributes`, with [`ATTR_ALIAS`]: the original is a folder.
+pub const ATTR_ALIAS_FOLDER: u32 = 0x40;
+/// In `attributes` of a 401 File List entry: the folder's tag names a folder access item.
+pub const ATTR_HAS_ITEM: u32 = 0x0100_0000;
+
+/// The well-known kinds and their codes, as in `kind_code` of 401 File List.
+const KIND_CODES: &[(&[u8], u8)] = &[
+    (b"data", 0x01),
+    (b"data/truncated", 0x02),
+    (b"folder", 0x03),
+    (b"folder/dropbox", 0x04),
+    (b"folder/uploads", 0x05),
+    (b"alias", 0x06),
+    (b"alias/unattached", 0x07),
+    (b"alias/folder", 0x08),
+    (b"text/plain", 0x10),
+    (b"text/source", 0x11),
+    (b"text/html", 0x12),
+    (b"executable/program", 0x14),
+    (b"executable/library", 0x15),
+    (b"image/jpeg", 0x1f),
+    (b"image/tiff", 0x20),
+    (b"image/gif", 0x21),
+    (b"image/bmp", 0x22),
+    (b"image/png", 0x23),
+    (b"image/photoshop", 0x24),
+    (b"audio/wav", 0x29),
+    (b"audio/aiff", 0x2a),
+    (b"audio/mpeg", 0x2c),
+    (b"audio/mpeg4", 0x2d),
+    (b"video/mpeg", 0x33),
+    (b"video/quicktime", 0x34),
+    (b"video/avi", 0x35),
+    (b"video/mpeg4", 0x36),
+    (b"archive/zip", 0x3d),
+    (b"archive/gzip", 0x3e),
+    (b"archive/tar", 0x3f),
+    (b"archive/stuffit", 0x40),
+    (b"archive/rar", 0x42),
+    (b"font/standard", 0x46),
+    (b"font/ttf", 0x47),
+    (b"app/pdf", 0x4b),
+    (b"app/msword", 0x4d),
+    (b"app/msexcel", 0x4e),
+    (b"app/mspowerpoint", 0x4f),
+    (b"system/appearance", 0x64),
+];
+
+/// The kind that `code` stands for in a 401 File List entry, such as `text/plain` for 0x10.
+pub fn kind_for_code(code: u8) -> Option<&'static [u8]> {
+    KIND_CODES.iter().find(|k| k.1 == code).map(|k| k.0)
+}
+
+/// The code of a well-known kind, which a 401 File List entry sends in place of the text.
+pub fn code_for_kind(kind: &[u8]) -> Option<u8> {
+    KIND_CODES.iter().find(|k| k.0 == kind).map(|k| k.1)
+}
 
 /// The payload of 414 Download File (D) and 417 Upload File (D): the bytes of one fork, unframed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,7 +97,7 @@ pub struct FileListEntry {
     pub modified: u64,
     /// Bytes 0x18 to 0x1f; meaning unknown.
     pub ignored_18: [u8; 8],
-    /// [`ATTR_FILE`] or [`ATTR_FOLDER`].
+    /// [`ATTR_FILE`], [`ATTR_FOLDER`], or another of the `ATTR_` bits.
     pub attributes: u32,
     /// Bytes 0x24 to 0x2d; meaning unknown.
     pub ignored_24: [u8; 10],
@@ -44,13 +107,13 @@ pub struct FileListEntry {
     pub access_item: u16,
     /// Bytes 0x32 and 0x33; meaning unknown.
     pub ignored_32: [u8; 2],
-    /// Meaning unknown; 4 or 5 in the lab.
-    pub ignored_34: u8,
+    /// The code of a well-known kind, which then leaves `kind` empty; 0 for any other kind.
+    pub kind_code: u8,
     /// Byte 0x37; meaning unknown.
     pub ignored_37: u8,
     /// Item name.
     pub name: Vec<u8>,
-    /// For files, probably a type derived from the extension, such as `exttype/bin`.
+    /// The kind, such as `exttype/bin`; empty when `kind_code` gives it.
     pub kind: Vec<u8>,
     /// Bytes after the kind up to the next multiple of 4, uninitialized on the wire; empty in a new entry.
     pub padding: Vec<u8>,
@@ -60,9 +123,9 @@ impl FileListEntry {
     /// Size of the fixed part before the name.
     pub const HEADER_LEN: usize = 0x38;
 
-    /// Whether the entry is a folder.
+    /// Whether the entry is a folder: it has [`ATTR_FOLDER`].
     pub const fn is_folder(&self) -> bool {
-        self.attributes & 2 != 0
+        self.attributes & ATTR_FOLDER != 0
     }
 
     /// Decodes the payload of 401 File List; an empty payload is an empty folder.
@@ -86,7 +149,7 @@ impl FileListEntry {
             let ignored_2e = r.at(0x2e).u16()?;
             let access_item = r.at(0x30).u16()?;
             let ignored_32 = r.at(0x32).array()?;
-            let ignored_34 = r.at(0x34).u8()?;
+            let kind_code = r.at(0x34).u8()?;
             let name_len = r.u8()?;
             let kind_len = r.u8()?;
             let ignored_37 = r.u8()?;
@@ -101,7 +164,7 @@ impl FileListEntry {
                 ignored_2e,
                 access_item,
                 ignored_32,
-                ignored_34,
+                kind_code,
                 ignored_37,
                 name: r.vec(usize::from(name_len))?,
                 kind: r.vec(usize::from(kind_len))?,
@@ -130,7 +193,7 @@ impl FileListEntry {
                 .u16(entry.ignored_2e)
                 .u16(entry.access_item)
                 .bytes(&entry.ignored_32)
-                .u8(entry.ignored_34)
+                .u8(entry.kind_code)
                 .u8(len_u8(&entry.name, "file name")?)
                 .u8(len_u8(&entry.kind, "kind")?)
                 .u8(entry.ignored_37)
@@ -147,10 +210,10 @@ impl FileListEntry {
 /// 410 File/Folder Info.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileInfo {
-    /// Meaning unknown; 0x39 in the lab.
-    pub ignored_00: u32,
-    /// Meaning unknown; 0xbf in the lab.
-    pub ignored_04: u32,
+    /// What the server's file system supports; 0x39 on Linux.
+    pub capabilities: u32,
+    /// What the user may change: 0xbe with Set File/Folder Attributes, and 1 with Rename.
+    pub rights: u32,
     /// Size in bytes.
     pub size: u64,
     /// Creation time in milliseconds.
@@ -159,10 +222,14 @@ pub struct FileInfo {
     pub modified: u64,
     /// Bytes 0x20 to 0x27; meaning unknown.
     pub ignored_20: [u8; 8],
-    /// Meaning unknown; 2 for a folder in the lab.
-    pub ignored_28: u32,
-    /// Bytes 0x2c to 0x3c; meaning unknown.
-    pub ignored_2c: [u8; 0x11],
+    /// Attributes, as in 401 File List: 1 for a file and 2 for a folder.
+    pub attributes: u32,
+    /// Bytes 0x2c to 0x35; meaning unknown.
+    pub ignored_2c: [u8; 0x0a],
+    /// The number of items in a folder.
+    pub item_count: u16,
+    /// Bytes 0x38 to 0x3c; meaning unknown.
+    pub ignored_38: [u8; 5],
     /// Byte 0x3f; meaning unknown.
     pub ignored_3f: u8,
     /// Item name.
@@ -181,27 +248,31 @@ impl FileInfo {
     pub fn decode(buf: &[u8]) -> Result<Self, DecodeError> {
         let mut r = Reader::new(buf);
         r.need(Self::HEADER_LEN)?;
-        let ignored_00 = r.u32()?;
-        let ignored_04 = r.u32()?;
+        let capabilities = r.u32()?;
+        let rights = r.u32()?;
         let size = r.at(8).u64()?;
         let created = r.at(0x10).u64()?;
         let modified = r.at(0x18).u64()?;
         let ignored_20 = r.at(0x20).array()?;
-        let ignored_28 = r.at(0x28).u32()?;
+        let attributes = r.at(0x28).u32()?;
         let ignored_2c = r.at(0x2c).array()?;
+        let item_count = r.at(0x36).u16()?;
+        let ignored_38 = r.at(0x38).array()?;
         let name_len = r.at(0x3d).u8()?;
         let kind_len = r.u8()?;
         let ignored_3f = r.u8()?;
         r.at(Self::HEADER_LEN);
         Ok(Self {
-            ignored_00,
-            ignored_04,
+            capabilities,
+            rights,
             size,
             created,
             modified,
             ignored_20,
-            ignored_28,
+            attributes,
             ignored_2c,
+            item_count,
+            ignored_38,
             ignored_3f,
             name: r.vec(usize::from(name_len))?,
             kind: r.vec(usize::from(kind_len))?,
@@ -212,15 +283,18 @@ impl FileInfo {
     /// Encodes the payload.
     pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         Ok(Writer::new()
-            .u32(self.ignored_00)
-            .u32(self.ignored_04)
+            .u32(self.capabilities)
+            .u32(self.rights)
             .u64(self.size)
             .u64(self.created)
             .u64(self.modified)
             .at(0x20)
             .bytes(&self.ignored_20)
-            .u32(self.ignored_28)
+            .u32(self.attributes)
             .bytes(&self.ignored_2c)
+            .at(0x36)
+            .u16(self.item_count)
+            .bytes(&self.ignored_38)
             .at(0x3d)
             .u8(len_u8(&self.name, "file name")?)
             .u8(len_u8(&self.kind, "kind")?)
@@ -823,7 +897,7 @@ pub struct FileSearchEntry {
     pub modified: u64,
     /// Bytes 0x1c to 0x1f; meaning unknown.
     pub ignored_1c: [u8; 4],
-    /// [`ATTR_FILE`] or [`ATTR_FOLDER`].
+    /// [`ATTR_FILE`], [`ATTR_FOLDER`], or another of the `ATTR_` bits.
     pub attributes: u32,
     /// Bytes 0x24 to 0x2d; meaning unknown.
     pub ignored_24: [u8; 10],
@@ -831,8 +905,8 @@ pub struct FileSearchEntry {
     pub ignored_2e: u16,
     /// Bytes 0x30 to 0x33; meaning unknown.
     pub ignored_30: [u8; 4],
-    /// Meaning unknown; 0x10 for a file in the lab.
-    pub ignored_34: u8,
+    /// The code of a well-known kind, as in 401 File List.
+    pub kind_code: u8,
     /// Byte 0x35; meaning unknown.
     pub ignored_35: u8,
     /// Byte 0x37; meaning unknown.
@@ -870,7 +944,7 @@ impl FileSearchEntry {
             let ignored_24 = r.at(0x24).array()?;
             let ignored_2e = r.at(0x2e).u16()?;
             let ignored_30 = r.at(0x30).array()?;
-            let ignored_34 = r.at(0x34).u8()?;
+            let kind_code = r.at(0x34).u8()?;
             let ignored_35 = r.u8()?;
             let name_len = r.u8()?;
             let ignored_37 = r.u8()?;
@@ -886,7 +960,7 @@ impl FileSearchEntry {
                 ignored_24,
                 ignored_2e,
                 ignored_30,
-                ignored_34,
+                kind_code,
                 ignored_35,
                 ignored_37,
                 name,
@@ -917,7 +991,7 @@ impl FileSearchEntry {
                 .bytes(&entry.ignored_24)
                 .u16(entry.ignored_2e)
                 .bytes(&entry.ignored_30)
-                .u8(entry.ignored_34)
+                .u8(entry.kind_code)
                 .u8(entry.ignored_35)
                 .u8(len_u8(&entry.name, "file name")?)
                 .u8(entry.ignored_37)
