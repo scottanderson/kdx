@@ -84,6 +84,8 @@ Struct `FolderAccess` (dynamic):<a id="sFolderAccess"></a>
 |  | `ignored_b2_len` | `str[6]` | `ignored_b2` | No reader. <!-- [S] --> |
 |  | pad4 | `u8[]` | `padding` | Not initialized by the client. <!-- [S client `FUN_0805e6d4`] --> |
 
+The strings follow in the order of their lengths. <!-- [S `FUN_080572f0`, `FUN_08057634`] -->
+
 The 11 bytes at 0xad to 0xb7 are all string lengths. The server checks that the
 payload length is 0xb8 plus their sum, padded to a multiple of 4, and gets
 0x1000a if not. <!-- [S `FUN_080572f0`, `FUN_08057634`] --> No reader uses the
@@ -345,6 +347,8 @@ Struct `FolderAccessItem` (dynamic):<a id="sFolderAccessItem"></a>
 |  | `owner_len` | `str` | `owner` | The item's owner login. Empty in the lab. <!-- [S; O] --> |
 |  | `description_len` | `str` | `description` | `If a folder and its parents…` |
 |  | pad4 | `u8[]` | `padding` | 0 as sent. <!-- [S] --> |
+
+The strings follow in the order that the table shows. <!-- [S `FUN_080578d8`] -->
 
 The server copies `flags`, `icon`, byte 0xac, and the first three strings of
 each record. It writes nothing else, so the rest of the entry keeps the zeros of

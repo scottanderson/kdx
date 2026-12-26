@@ -178,6 +178,8 @@ Struct `ServerInfo` (dynamic):<a id="sServerInfo"></a>
 |  | `description_len` | `str` | `description` | At most 0xff bytes. |
 |  | `address_len` | `str` | `address` | At most 0x7f bytes. The address in the server settings (+0x1d8); see below. <!-- [S `FUN_0804b114`] --> |
 
+The strings follow in the order that the table shows. <!-- [S server `FUN_0804b114`, client `FUN_08052cc0`] -->
+
 The whole message is at most 0x400 bytes.
 
 `session_key` is the key that a transfer connection logs in with, in place of

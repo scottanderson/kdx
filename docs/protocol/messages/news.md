@@ -48,6 +48,8 @@ Struct `NewsgroupInfo` (dynamic):<a id="sNewsgroupInfo"></a>
 | 0x40 | `name_len` | `str` | `name` | `General News`. At most 0x3f bytes. |
 |  | `description_len` | `str` | `description` | At most 0x7f bytes. |
 
+The strings follow in the order that the table shows. <!-- [S `FUN_0805c8f8`, `FUN_0805cc24`, `FUN_0805ce60`] -->
+
 The request is a [603 Newsgroup Info](#m603) record, which this section defines
 as `NewsgroupInfo`. The server ignores the ID at 0x00, and picks one. If it
 succeeds, the reply is [1 Status](status.md#m1) 0x258, and the server writes a
@@ -276,6 +278,8 @@ and deleted (frames 59, 321, and 460). The description length is 4 for `desc`
 (`captures/linux-accounts-news.pcapng` frame 63), and 0x12 for `edited
 description` (frame 76). <!-- [O] -->
 
+The strings follow in the order that the table shows. <!-- [S `FUN_0805d038`] -->
+
 ## <a id="m607"></a>607 Get News Messages
 Initiator: Client. <!-- [S `FUN_0805d2e8`; O] -->
 
@@ -330,7 +334,7 @@ Struct `NewsMessage` (dynamic):<a id="sNewsMessage"></a>
 |  | pad4 | `u8[]` | `padding` | Padding to a multiple of 4. Uninitialized memory, or 0. |
 
 The strings come in the order poster, login, subject, body, but the body length
-comes before the other three. <!-- [O `captures/kdx-news.pcapng` frame 138] -->
+comes before the other three. <!-- [S `FUN_0805d758`; O `captures/kdx-news.pcapng` frame 138] -->
 
 The server computes the permissions from the user's privileges and the group's
 class bitmaps. <!-- [S `FUN_0805d2e8`; O `captures/kdx-news.pcapng` frames 77,

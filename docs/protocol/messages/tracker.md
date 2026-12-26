@@ -68,6 +68,8 @@ the count, and in each record the servers, the two lengths, and the strings. So
 The client reads only the servers, the lengths, and the strings. <!-- [S client
 `FUN_08068bcc`] -->
 
+The strings follow in the order that the table shows. <!-- [S `FUN_0804abf4`] -->
+
 ## <a id="m702"></a>702 Get Tracker Server List
 
 Initiator: Client. <!-- [S `FUN_0804adcc`, client `FUN_08069ac4`; O frames 36,
@@ -144,6 +146,8 @@ held. <!-- [S `FUN_0804adcc`, `FUN_080a15d0`] --> The client reads the first-see
 time, the flags, the users, the four lengths, the address, the name, and the
 description. It uses `extra_len` only to find the next record. <!-- [S client
 `FUN_08068da0`] -->
+
+The strings follow in the order that the table shows. <!-- [S `FUN_0804adcc`] -->
 
 `kdx-proto` re-encodes [701 Tracker Group List](#m701), [702 Get Tracker Server
 List](#m702), and [703 Tracker Server List](#m703) from frames 34, 36, 37, 57,
@@ -230,6 +234,8 @@ Struct `GeneralSettings` (dynamic):<a id="sGeneralSettings"></a>
 |  | `description_len` | `str` | `description` |  |
 |  | pad4 | `u8[]` | `padding` |  |
 
+The strings follow in the order that the table shows. <!-- [S `FUN_0804d63c`] -->
+
 Flags bit 0 is Register with Trackers (tracker +0x1a4), and bit 1 is Enable
 Greeting (tracker +0x22c). <!-- [S `FUN_0804d63c`] --> The flags are a u32:
 Enable Greeting alone is `00 00 00 02`. <!-- [O frame 82] --> The tracker clears
@@ -297,6 +303,8 @@ never reads the bytes before 0x14. <!-- [S client `FUN_0808ae34`, client
 `FUN_0808ac18`] --> So the bytes at 0x00 and 0x08 and the `ignored_19` string
 have no reader.
 
+The strings follow in the order that the table shows. <!-- [S `FUN_0804e81c`] -->
+
 ### Groups
 
 The section is a run of group records. A record is 0x1c bytes plus the strings,
@@ -321,6 +329,8 @@ Struct `SettingsGroup` (dynamic):<a id="sSettingsGroup"></a>
 |  | `ignored_1a_len` | `str` | `ignored_1a` | Unused. |
 |  | `ignored_1b_len` | `str` | `ignored_1b` | Unused. |
 |  | pad4 | `u8[]` | `padding` |  |
+
+The name comes first, and the description follows it. <!-- [S `FUN_0804d63c`] -->
 
 The tracker sets a group's flag (0x0c in memory) when its name contains
 `tracker` in any case. <!-- [S `FUN_0804aa30`, `FUN_0808274c`] --> So `Trackers`
