@@ -98,6 +98,7 @@ State lineage names the capture whose server state this one started from.
 | [kdx-accounts.md](kdx-accounts.md) | `kdx` CLI account management as admin | Account and class messages sent by this repository's client | [first-connect](first-connect.md) |
 | [kdx-cli.md](kdx-cli.md) | `kdx` CLI browse, download, and upload runs | Check the client against a real server, including a 600000-byte transfer | [first-connect](first-connect.md) |
 | [kdx-cli-tracker.md](kdx-cli-tracker.md) | `kdx` CLI and `kdx-probe` against a fresh tracker | Tracker registration and browsing from the CLI | fresh server and tracker |
+| [kdx-daemon-gui.md](kdx-daemon-gui.md) | Linux client 1.620 beta 5 against `kdx-daemon` | Check our server against the original GUI client | fresh `kdx-daemon` |
 | [kdx-news.md](kdx-news.md) | `kdx` CLI news and chat runs as admin and guest | News messages sent by this repository's client | [first-connect](first-connect.md) |
 | [kdx-tracker.md](kdx-tracker.md) | `kdx-probe` against `kdx-tracker` from this repository | Check our tracker against a real server | fresh server and tracker |
 | [kdx-tracker-gui.md](kdx-tracker-gui.md) | Linux client 1.620 beta 5 browsing `kdx-tracker` | Check our tracker against the original GUI client | [kdx-cli-tracker](kdx-cli-tracker.md) |

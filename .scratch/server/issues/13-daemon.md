@@ -1,6 +1,6 @@
 # The kdx-daemon program
 
-Status: claimed
+Status: done
 Type: task
 Blocked by: 01, 12
 
@@ -19,3 +19,5 @@ README tells an operator how to start it.
   in the data folder too, and users browse the files in it. The daemon also
   listens on the file transfer port of the settings. Still to do: run it in
   `lab/kdx-lab` in place of Server 1.620.
+- 2027-01-01: Client 1.620 beta 5 ran against it in `lab/kdx-lab`
+  (`captures/kdx-daemon-gui.md`).

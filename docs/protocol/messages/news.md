@@ -469,6 +469,7 @@ The subject comes before the body, but the body length comes first. <!-- [S
 
 A LF separates two lines of the body, as in the first message of a new Server
 1.620. <!-- [O `captures/linux-first-connect.pcapng` frame 127] -->
+Client 1.620 beta 5 sends LF too. <!-- [O `captures/kdx-daemon-gui.pcapng` frame 97] -->
 
 The client clears the 0x10 bytes before the strings, and then fills in the group
 ID and the two lengths, so 0x04 to 0x0b and 0x0f are 0. The server reads only
