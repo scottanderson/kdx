@@ -340,11 +340,12 @@ async fn main() -> Result<()> {
                 Some(body) => body,
                 None => std::io::read_to_string(std::io::stdin())?,
             };
-            // KDX separates lines with CR.
-            let body = body.trim_end_matches(['\r', '\n']);
-            let body = body.replace("\r\n", "\r").replace('\n', "\r");
             client
-                .post_news(NewsgroupId(group), subject.as_bytes(), body.as_bytes())
+                .post_news(
+                    NewsgroupId(group),
+                    subject.as_bytes(),
+                    news_body(&body).as_bytes(),
+                )
                 .await?;
         }
         Command::DeleteNews { group, message } => {
@@ -723,6 +724,12 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Ends each line in LF, as KDX does, and drops the line ends at the end.
+fn news_body(text: &str) -> String {
+    let body = text.replace("\r\n", "\n").replace('\r', "\n");
+    body.trim_end_matches('\n').to_owned()
+}
+
 fn print_news(message: &NewsMessage) {
     println!(
         "#{} {} — {}\n\n{}\n",
@@ -809,6 +816,11 @@ mod tests {
         assert_eq!(name_text(b"Erik\xd5s"), "Erik\\xd5s");
         assert_eq!(name_text(b"a/b\\c\r"), "a\\x2fb\\\\c\\x0d");
         assert_eq!(name_text("\u{85}".as_bytes()), "\\xc2\\x85");
+    }
+
+    #[test]
+    fn news_lines_end_in_lf() {
+        assert_eq!(news_body("one\r\ntwo\rthree\n\r\n"), "one\ntwo\nthree");
     }
 
     #[test]
