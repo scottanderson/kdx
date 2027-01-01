@@ -1,7 +1,7 @@
 # kdx
 
-Rust libraries for the Haxial KDX protocol, with a client, a tracker, and later
-a server built on them, compatible with the original KDX Server 1.620, Client
+Rust libraries for the Haxial KDX protocol, with a client, a tracker, and a
+server built on them, compatible with the original KDX Server 1.620, Client
 1.600, and Tracker 1.110.
 
 - `README.md`: the repository layout

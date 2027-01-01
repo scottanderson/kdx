@@ -218,4 +218,6 @@ captures. `NO_CODEC` in `crates/kdx-dissect/tests/captures.rs` lists the types
 without one, which is none now, and the test fails when the list changes.
 
 ## Open decisions
-- None currently.
+- Where `kdx-daemon` keeps its state for good: in its own format, as it does
+  now, or in the original server's files. Server issue
+  [12](../.scratch/server/issues/12-storage.md) has the options.

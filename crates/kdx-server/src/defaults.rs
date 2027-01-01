@@ -111,9 +111,9 @@ pub fn chats() -> Vec<ChatRecord> {
     ]
 }
 
-/// The body of the first news message; lines end in CR.
+/// The body of the first news message; lines end in LF.
 const WELCOME: &[u8] =
-    b"Welcome to this KDX server.\r\rThis is the first message of General News. \
+    b"Welcome to this KDX server.\n\nThis is the first message of General News. \
 An administrator can delete it, and can make other newsgroups.";
 
 /// General News (1), which every class may read and post to, with one message from `KDX`.

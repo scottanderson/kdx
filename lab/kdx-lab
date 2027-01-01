@@ -172,7 +172,7 @@ cmd_down() {
     local netns p
     netns="$(readlink "/proc/$pid/ns/net")"
     for p in /proc/[0-9]*; do
-      [[ "$(readlink "$p/ns/net" 2>/dev/null)" == "$netns" ]] && kill "${p#/proc/}" 2>/dev/null
+      [[ "$(readlink "$p/ns/net" 2>/dev/null)" == "$netns" ]] && kill "${p#/proc/}" 2>/dev/null || true
     done
   fi
   rm -f "$RUN/ns.pid"
@@ -218,10 +218,13 @@ cmd_server() {
   install_bin "$UPGRADE_HELPER_BIN" "$RUN/server"
   run_console server "$SERVER_BIN" "$@"
 }
-# The GUI programs get the WSLg X socket.
+# The GUI programs get one X socket: $KDX_LAB_X_SOCKET, or WSLg's.
 x11_args() {
-  [[ -S /tmp/.X11-unix/X0 ]] || die "no X server socket at /tmp/.X11-unix/X0 (WSLg not running?)"
-  x11=(--ro-bind /tmp/.X11-unix/X0 /tmp/.X11-unix/X0 --setenv DISPLAY :0)
+  local socket="${KDX_LAB_X_SOCKET:-/tmp/.X11-unix/X0}"
+  local name="${socket##*/}"
+  [[ "$name" =~ ^X[0-9]+$ ]] || die "the X socket must be named X and a number, such as X99: $socket"
+  [[ -S "$socket" ]] || die "no X server socket at $socket (WSLg or Xvfb not running?)"
+  x11=(--ro-bind "$socket" "/tmp/.X11-unix/$name" --setenv DISPLAY ":${name#X}")
 }
 
 # Run a Windows program from $dir under Wine, with its own prefix in $state.

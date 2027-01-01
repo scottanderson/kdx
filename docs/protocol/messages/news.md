@@ -461,11 +461,15 @@ Struct `PostNewsMessage` (dynamic):<a id="sPostNewsMessage"></a>
 | 0x0e | 1 | `u8` | `subject_len` |  |
 | 0x0f | 1 | `u8` | `ignored_0f` | Unused. 0. <!-- [S `FUN_0805d758`, client `FUN_0808889c`; O] --> |
 | 0x10 | `subject_len` | `str` | `subject` | The server keeps at most 0x80 bytes. |
-|  | `body_len` | `str` | `body` | Lines end in CR. The server keeps at most 0x4000 bytes. |
+|  | `body_len` | `str` | `body` | Lines end in LF; see below. The server keeps at most 0x4000 bytes. |
 |  | rest | `u8[]` | `rest` | Any bytes after the body. |
 
 The subject comes before the body, but the body length comes first. <!-- [S
 `FUN_0805d758`] -->
+
+A LF separates two lines of the body, as in the first message of a new Server
+1.620. <!-- [O `captures/linux-first-connect.pcapng` frame 127] -->
+Client 1.620 beta 5 sends LF too. <!-- [O `captures/kdx-daemon-gui.pcapng` frame 97] -->
 
 The client clears the 0x10 bytes before the strings, and then fills in the group
 ID and the two lengths, so 0x04 to 0x0b and 0x0f are 0. The server reads only

@@ -11,11 +11,18 @@ use kdx_proto::msg::chat::{ChatId, ChatRecord, ChatText, ChatTopicChanged};
 use kdx_proto::msg::news::{NewsMessage, NewsMessageChange, NewsgroupId};
 use kdx_proto::msg::tracker::TrackerStats;
 use kdx_proto::msg::user::UserId;
-use kdx_proto::msg::{FilePath, PrivateMessage, UserRecord};
+use kdx_proto::msg::{Color, FilePath, PrivateMessage, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, ChallengeTable, Story};
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
+
+/// White, since the text is black.
+const USER_BACKGROUND: Color = Color {
+    r: 0xff,
+    g: 0xff,
+    b: 0xff,
+};
 
 #[derive(Parser)]
 #[command(about = "A KDX client")]
@@ -250,6 +257,7 @@ async fn main() -> Result<()> {
     };
     let me = UserRecord {
         nick: conn.nick.into_bytes(),
+        background_color: USER_BACKGROUND,
         ..UserRecord::default()
     };
     let mut client = Client::login(&conn.server, &login, &me, table).await?;
@@ -340,11 +348,12 @@ async fn main() -> Result<()> {
                 Some(body) => body,
                 None => std::io::read_to_string(std::io::stdin())?,
             };
-            // KDX separates lines with CR.
-            let body = body.trim_end_matches(['\r', '\n']);
-            let body = body.replace("\r\n", "\r").replace('\n', "\r");
             client
-                .post_news(NewsgroupId(group), subject.as_bytes(), body.as_bytes())
+                .post_news(
+                    NewsgroupId(group),
+                    subject.as_bytes(),
+                    news_body(&body).as_bytes(),
+                )
                 .await?;
         }
         Command::DeleteNews { group, message } => {
@@ -723,6 +732,12 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Ends each line in LF, as KDX does, and drops the line ends at the end.
+fn news_body(text: &str) -> String {
+    let body = text.replace("\r\n", "\n").replace('\r', "\n");
+    body.trim_end_matches('\n').to_owned()
+}
+
 fn print_news(message: &NewsMessage) {
     println!(
         "#{} {} — {}\n\n{}\n",
@@ -809,6 +824,11 @@ mod tests {
         assert_eq!(name_text(b"Erik\xd5s"), "Erik\\xd5s");
         assert_eq!(name_text(b"a/b\\c\r"), "a\\x2fb\\\\c\\x0d");
         assert_eq!(name_text("\u{85}".as_bytes()), "\\xc2\\x85");
+    }
+
+    #[test]
+    fn news_lines_end_in_lf() {
+        assert_eq!(news_body("one\r\ntwo\rthree\n\r\n"), "one\ntwo\nthree");
     }
 
     #[test]

@@ -48,7 +48,6 @@ Left:
   history in memory, and gives the archived news messages to the provider,
   which drops them.
 - `kdx-formats` (issue 10) is not merged, so the first option can't start yet.
-- `docs/PLAN.md` has no entry for the decision under Open decisions.
 
 Open questions for the human:
 
