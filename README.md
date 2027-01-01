@@ -1,8 +1,8 @@
 # kdx
 
 Rust libraries for the Haxial KDX protocol, with a command-line client, a
-tracker, and later a server built on them. All work with the original KDX
-programs (Server 1.620, Client 1.600, Tracker 1.110).
+tracker, and a server built on them. All work with the original KDX programs
+(Server 1.620, Client 1.600, Tracker 1.110).
 
 **New here? Read [the protocol reference](docs/protocol/README.md).** It
 describes how KDX connections work and every message on them, with the evidence
@@ -14,6 +14,7 @@ for each claim.
 |---|---|---|---|
 | `kdx` | `kdx-cli` | Command-line client: browse, download, upload, chat, news, accounts | [docs/cli/kdx.md](docs/cli/kdx.md) |
 | `kdx-probe` | `kdx-cli` | Send raw requests to a server and dump the replies | [docs/cli/kdx-probe.md](docs/cli/kdx-probe.md) |
+| `kdx-daemon` | `kdx-daemon` | A server that keeps its accounts, news, and files in a data folder | [crates/kdx-daemon/README.md](crates/kdx-daemon/README.md) |
 | `kdx-tracker` | `kdx-tracker` | A tracker: servers register over UDP, clients browse over TCP | [docs/tracker/kdx-tracker.md](docs/tracker/kdx-tracker.md) |
 | `kdx-dissect` | `kdx-dissect` | Decode KDX connections in a pcap or pcapng capture | [docs/dissect/kdx-dissect.md](docs/dissect/kdx-dissect.md) |
 

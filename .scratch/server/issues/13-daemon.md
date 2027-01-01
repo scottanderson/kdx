@@ -2,7 +2,7 @@
 
 Status: done
 Type: task
-Blocked by: 01, 12
+Blocked by: 01
 
 Turn `kdx-daemon` into a program: a settings file, the ports (10700 and the
 file transfer port), the challenge table, logging, and a clean shutdown.

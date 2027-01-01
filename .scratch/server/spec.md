@@ -52,7 +52,8 @@ handlers and writing the missing behavior into `docs/protocol/`, tagged as
 4. The original's files in `kdx-formats` (10), the lab suite (11), and the
    storage decision (12), which needs 10. 01 doesn't need 12: it starts with
    accounts in memory.
-5. The program (13), which needs 12, and the differential tests (14).
+5. The program (13), which keeps a format of its own until 12 decides, and the
+   differential tests (14).
 6. Tracker registration (`tracker` 06) once 13 is in.
 7. The rest (15) last.
 
