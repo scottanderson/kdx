@@ -172,7 +172,7 @@ cmd_down() {
     local netns p
     netns="$(readlink "/proc/$pid/ns/net")"
     for p in /proc/[0-9]*; do
-      [[ "$(readlink "$p/ns/net" 2>/dev/null)" == "$netns" ]] && kill "${p#/proc/}" 2>/dev/null
+      [[ "$(readlink "$p/ns/net" 2>/dev/null)" == "$netns" ]] && kill "${p#/proc/}" 2>/dev/null || true
     done
   fi
   rm -f "$RUN/ns.pid"
