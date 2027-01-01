@@ -11,11 +11,18 @@ use kdx_proto::msg::chat::{ChatId, ChatRecord, ChatText, ChatTopicChanged};
 use kdx_proto::msg::news::{NewsMessage, NewsMessageChange, NewsgroupId};
 use kdx_proto::msg::tracker::TrackerStats;
 use kdx_proto::msg::user::UserId;
-use kdx_proto::msg::{FilePath, PrivateMessage, UserRecord};
+use kdx_proto::msg::{Color, FilePath, PrivateMessage, UserRecord};
 use kdx_proto::session::MessageType;
 use kdx_proto::{AccountKey, ChallengeTable, Story};
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
+
+/// White, since the text is black.
+const USER_BACKGROUND: Color = Color {
+    r: 0xff,
+    g: 0xff,
+    b: 0xff,
+};
 
 #[derive(Parser)]
 #[command(about = "A KDX client")]
@@ -250,6 +257,7 @@ async fn main() -> Result<()> {
     };
     let me = UserRecord {
         nick: conn.nick.into_bytes(),
+        background_color: USER_BACKGROUND,
         ..UserRecord::default()
     };
     let mut client = Client::login(&conn.server, &login, &me, table).await?;
