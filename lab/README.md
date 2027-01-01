@@ -12,9 +12,9 @@ traffic. Docker isn't needed. The isolation comes from two layers:
   directory mounted at `/kdx` (`lab/run/<component>/`). The binary is copied
   fresh into that directory on every start.
 
-The GUI clients also get the WSLg X socket (`/tmp/.X11-unix/X0`). X11 offers no
-isolation between its clients, so don't type anything sensitive into other
-windows while a client is running.
+The GUI clients also get the WSLg X socket (`/tmp/.X11-unix/X0`), or the one
+that `KDX_LAB_X_SOCKET` names. X11 offers no isolation between its clients, so
+don't type anything sensitive into other windows while a client is running.
 
 Requires: `bwrap`, `unshare`/`nsenter`, `dumpcap`/`tshark`, 32-bit Wine (for
 the Windows client), and unprivileged user namespaces. On Ubuntu 24.04:
@@ -68,6 +68,24 @@ for each new one.
 Two Linux clients share the lab's loopback, so only the first can listen for DCC
 on TCP 10600. The second logs a harmless error and can still call the first;
 give it another port only if the first must call it.
+
+## A private display
+
+A display of its own keeps the GUI clients away from your windows, and lets
+`xdotool` drive them while you work. WSLg mounts `/tmp/.X11-unix` read-only, so
+start `Xvfb` with another folder in its place, and name that folder's socket:
+
+```sh
+mkdir -p lab/run/x11
+bwrap --dev-bind / / --bind lab/run/x11 /tmp/.X11-unix \
+  Xvfb :99 -screen 0 1600x1200x24 -nolisten tcp &
+KDX_LAB_X_SOCKET=lab/run/x11/X99 lab/kdx-lab client linux
+DISPLAY=:99 import -window root screen.png
+```
+
+`Xvfb` has no window manager, so give a window the focus with
+`xdotool windowfocus` before each click or key. Without the focus, the client
+ignores both.
 
 ## Server first run
 
